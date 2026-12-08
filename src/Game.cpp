@@ -78,7 +78,7 @@ void Game::applyDisplayMode(DisplayMode mode) {
     sf::ContextSettings ctx;
     ctx.depthBits = 24;
     ctx.stencilBits = 8;
-    ctx.antialiasingLevel = 2;
+    ctx.antiAliasingLevel = 2;
 
     if (mode == DisplayMode::Windowed) {
         window_.create(sf::VideoMode({1280u, 720u}), "FIVE NIGHTS AT NIGHTMARES", sf::Style::Default, sf::State::Windowed, ctx);
