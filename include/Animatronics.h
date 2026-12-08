@@ -25,7 +25,8 @@ enum class FoxyStage {
     Stage2_SlightlyOpen = 2,
     Stage3_FullyOpen = 3,
     Stage4_AttackLeftDoor = 4,
-    ReturningToCove = 5
+    ReturningToCove = 5,
+    SteppingOntoStage = 6
 };
 
 enum class ChicaState {
@@ -118,6 +119,8 @@ private:
     float foxyYaw_ = 90.f;
     float foxyWalkCycle_ = 0.f;
     float foxyPrevSin_ = 0.f;
+    float foxyY_ = 0.35f;
+    float foxyStepT_ = 0.f;
     float foxyStunTimer_ = 0.f;
     bool foxyBlockedOnce_ = false;
 

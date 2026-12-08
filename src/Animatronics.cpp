@@ -94,7 +94,9 @@ void AnimatronicManager::reset(int night) {
     // 2. Nightmare Foxy (Slower 4-Stage Pirate Cove -> Left Door Attack)
     foxyStage_ = FoxyStage::Stage1_CurtainsClosed;
     foxyStageTimer_ = std::max(16.f, 26.f - (night - 1) * 2.2f);
-    foxyPos_ = {3.1f, 12.9f};
+    foxyPos_ = {2.85f, 12.9f};
+    foxyY_ = 0.35f; // Standing on the Pirate Cove wooden stage
+    foxyStepT_ = 0.f;
     foxyYaw_ = 90.f;
     foxyWalkCycle_ = 0.f;
     foxyPrevSin_ = 0.f;
@@ -269,15 +271,18 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             std::uniform_real_distribution<float> jitter(-2.0f, 3.0f);
             if (foxyStage_ == FoxyStage::Stage1_CurtainsClosed) {
                 foxyStage_ = FoxyStage::Stage2_SlightlyOpen;
-                foxyPos_ = {4.35f, 12.9f};
+                foxyPos_ = {3.45f, 12.9f};
+                foxyY_ = 0.35f;
                 foxyStageTimer_ = std::max(14.f, 22.f - (night - 1) * 1.8f + jitter(rng));
             } else if (foxyStage_ == FoxyStage::Stage2_SlightlyOpen) {
                 foxyStage_ = FoxyStage::Stage3_FullyOpen;
-                foxyPos_ = {5.15f, 12.9f};
+                foxyPos_ = {4.55f, 12.9f};
+                foxyY_ = 0.0f;
                 foxyStageTimer_ = std::max(12.f, 18.f - (night - 1) * 1.5f + jitter(rng));
             } else if (foxyStage_ == FoxyStage::Stage3_FullyOpen) {
                 foxyStage_ = FoxyStage::Stage4_AttackLeftDoor;
                 foxyPos_ = {6.8f, 12.9f};
+                foxyY_ = 0.0f;
                 foxyBlockedOnce_ = false;
                 ev.foxyEscaped = true;
                 audio.play3D("step_foxy", AudioBus::Animatronic, {foxyPos_.x, 0.25f, foxyPos_.y}, 95.f, 0.92f);
@@ -333,8 +338,9 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             }
         }
     } else if (foxyStage_ == FoxyStage::ReturningToCove) {
-        sf::Vector2f coveHome{3.4f, 12.9f};
-        sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, coveHome);
+        // Walk to the front edge of the Pirate Cove wooden stage (clear of stage collider x=3.9)
+        sf::Vector2f stageApproach{4.55f, 12.9f};
+        sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, stageApproach);
         foxyPos_ = moveTowards(foxyPos_, nextWp, 3.1f, dt, world);
         foxyYaw_ = yawTowards(foxyPos_, nextWp);
         foxyWalkCycle_ += dt * 8.2f;
@@ -345,9 +351,31 @@ AIUpdateEvents AnimatronicManager::update(float dt,
         }
         foxyPrevSin_ = curSin;
 
-        if (dist2D(foxyPos_, coveHome) < 0.9f) {
+        if (dist2D(foxyPos_, stageApproach) < 0.70f) {
+            foxyStage_ = FoxyStage::SteppingOntoStage;
+            foxyStepT_ = 0.f;
+        }
+    } else if (foxyStage_ == FoxyStage::SteppingOntoStage) {
+        // Animated step-up onto the 0.35m wooden stage, turn around, and close curtains -> Stage 1
+        foxyStepT_ = std::min(1.f, foxyStepT_ + dt / 1.15f);
+        float s = foxyStepT_ * foxyStepT_ * (3.f - 2.f * foxyStepT_);
+        foxyPos_.x = 4.55f + (2.85f - 4.55f) * s;
+        foxyPos_.y = 12.9f;
+        foxyY_ = 0.35f * s + std::sin(foxyStepT_ * kPi) * 0.12f;
+        foxyWalkCycle_ += dt * 7.5f;
+        // Turn smoothly from facing West (-90 deg) to facing East (+90 deg)
+        foxyYaw_ = -90.f + 180.f * s;
+
+        float curSin = std::sin(foxyWalkCycle_);
+        if (checkFootContact(foxyPrevSin_, curSin)) {
+            audio.play3D("step_foxy", AudioBus::Animatronic, {foxyPos_.x, foxyY_ + 0.25f, foxyPos_.y}, 75.f, pitchDist(rng));
+        }
+        foxyPrevSin_ = curSin;
+
+        if (foxyStepT_ >= 1.f) {
             foxyStage_ = FoxyStage::Stage1_CurtainsClosed;
-            foxyPos_ = {3.1f, 12.9f};
+            foxyPos_ = {2.85f, 12.9f};
+            foxyY_ = 0.35f;
             foxyYaw_ = 90.f;
             foxyStageTimer_ = std::max(16.f, 26.f - (night - 1) * 2.2f);
             foxyBlockedOnce_ = false;
@@ -553,7 +581,7 @@ void AnimatronicManager::renderAll3D() const {
         float jawOpen = (foxyStage_ == FoxyStage::Stage3_FullyOpen) ? 22.f : 0.f;
         bool aggr = (foxyStage_ == FoxyStage::Stage3_FullyOpen) || (foxyAttack && foxyStunTimer_ <= 0.f);
         glPushMatrix();
-        glTranslatef(foxyPos_.x, 0.f, foxyPos_.y);
+        glTranslatef(foxyPos_.x, foxyY_, foxyPos_.y);
         glRotatef(foxyYaw_, 0.f, 1.f, 0.f);
         foxyModel_.render(palFoxy_, &furFoxy_, foxyWalkCycle_, aggr, headPitch, jawOpen);
         glPopMatrix();
