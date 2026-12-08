@@ -35,7 +35,8 @@ public:
                 float headPitchDeg = 0.f,
                 float jawOpenDeg = 0.f,
                 float headYawDeg = 0.f,
-                float headRollDeg = 0.f) const;
+                float headRollDeg = 0.f,
+                float armRightPitchDeg = 0.f) const;
     size_t getTriangleCount() const { return triCount_; }
 
 private:

@@ -3,6 +3,7 @@
 #include <SFML/Audio.hpp>
 #include <SFML/System/Vector3.hpp>
 #include <list>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -22,7 +23,7 @@ struct AudioSettings {
     float music = 35.f;        // Default 35% (Menu Music / Gameplay Music)
     float sfx = 35.f;          // Default 35% (Environmental SFX)
     float animatronic = 65.f;  // Default 65% (3D Footsteps & cues)
-    float musicBox = 12.f;     // Default 12% (Subtle Office Music Box, below ambience)
+    float musicBox = 14.f;     // Default 14% (Clear yet subtle, below ambience)
 };
 
 class AudioManager {
@@ -41,7 +42,7 @@ public:
     void stopMenuMusic();
     void startAmbient();
     void stopAmbient();
-    void startMusicBox(sf::Vector3f pos);
+    void startMusicBox(sf::Vector3f pos, int night);
     void stopMusicBox();
     void setMusicBoxActive(bool audible);
 

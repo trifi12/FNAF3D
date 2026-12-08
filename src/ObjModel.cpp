@@ -88,7 +88,8 @@ void ObjModel::render(const AnimatronicPalette& palette,
                       float headPitchDeg,
                       float jawOpenDeg,
                       float headYawDeg,
-                      float headRollDeg) const {
+                      float headRollDeg,
+                      float armRightPitchDeg) const {
     const float noEmit[4] = {0.f, 0.f, 0.f, 1.f};
     const float strideAmp = isChasing ? 36.f : 22.f;
     const float legSwing = std::sin(walkCycle) * strideAmp;
@@ -98,6 +99,8 @@ void ObjModel::render(const AnimatronicPalette& palette,
     const bool fogWasEnabled = (glIsEnabled(GL_FOG) == GL_TRUE);
 
     glPushMatrix();
+    // Uniform 1.24x scale -> towering 3.10m - 3.35m massive animatronics!
+    glScalef(1.24f, 1.24f, 1.24f);
     if (isChasing) {
         glRotatef(11.f, 1.f, 0.f, 0.f);
     }
@@ -119,7 +122,10 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glTranslatef(0.f, -1.68f, 0.f);
         } else if (batch.part == "arm_r") {
             glTranslatef(0.f, 1.68f, 0.f);
-            glRotatef(isChasing ? (-68.f + armSwing * 0.6f) : armSwing, 1.f, 0.f, 0.f);
+            float rAngle = (std::abs(armRightPitchDeg) > 0.1f)
+                               ? armRightPitchDeg
+                               : (isChasing ? (-68.f + armSwing * 0.6f) : armSwing);
+            glRotatef(rAngle, 1.f, 0.f, 0.f);
             glTranslatef(0.f, -1.68f, 0.f);
         } else if (batch.part == "head") {
             glTranslatef(0.f, 1.82f, 0.f);
@@ -127,7 +133,6 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glRotatef(headPitchDeg, 1.f, 0.f, 0.f);
             glRotatef(headTilt, 0.f, 0.f, 1.f);
             if (batch.material == "teeth" && jawOpenDeg > 0.1f) {
-                // Mechanical jaw snap motion
                 glTranslatef(0.f, 0.10f, 0.05f);
                 glRotatef(jawOpenDeg, 1.f, 0.f, 0.f);
                 glTranslatef(0.f, -0.10f, -0.05f);
@@ -153,7 +158,6 @@ void ObjModel::render(const AnimatronicPalette& palette,
         } else if (batch.material == "dark") {
             c = sf::Color(14, 14, 18);
         } else if (batch.material == "eye") {
-            // Glowing crimson red eyes visible in complete darkness without lighting up the face
             c = sf::Color(255, 22, 22);
             emissive = true;
         }

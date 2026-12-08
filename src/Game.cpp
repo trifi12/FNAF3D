@@ -45,13 +45,14 @@ Game::Game()
     cameras_.init("assets/textures");
     animatronics_.loadModelsAndTextures("assets/models", "assets/textures");
 
-    std::uniform_real_distribution<float> rx(2.f, 23.f), ry(0.4f, 3.0f), rz(1.f, 22.f), rv(-0.08f, 0.08f);
-    for (int i = 0; i < 160; ++i) {
+    std::uniform_real_distribution<float> rx(2.f, 28.f), ry(0.4f, 3.6f), rz(1.f, 27.f), rv(-0.08f, 0.08f);
+    for (int i = 0; i < 180; ++i) {
         dust_.push_back({rx(rng_), ry(rng_), rz(rng_), rv(rng_), rv(rng_) * 0.4f, rv(rng_)});
     }
 
+    // Centered dark-red menu buttons matching image_552f63.jpg
     for (size_t i = 0; i < mainMenuRects_.size(); ++i) {
-        mainMenuRects_[i] = sf::FloatRect({110.f, 360.f + static_cast<float>(i) * 52.f}, {340.f, 44.f});
+        mainMenuRects_[i] = sf::FloatRect({490.f, 325.f + static_cast<float>(i) * 44.f}, {300.f, 38.f});
     }
     for (size_t i = 0; i < sliderRects_.size(); ++i) {
         sliderRects_[i] = sf::FloatRect({440.f, 165.f + static_cast<float>(i) * 52.f}, {380.f, 28.f});
@@ -149,6 +150,8 @@ void Game::startNight(int night) {
     playerYaw_ = 0.f;
     playerPitch_ = 0.f;
     eyeHeight_ = 1.62f;
+    headBob_ = 0.f;
+    walkBlend_ = 0.f;
     stamina_ = 100.f;
     battery_ = 100.f;
     musicBox_ = 100.f;
@@ -163,8 +166,19 @@ void Game::startNight(int night) {
     audio_.stopJumpscare();
     audio_.startAmbient();
     auto mb = world_.getMusicBoxPos();
-    audio_.startMusicBox({mb.x, 1.0f, mb.y});
+    audio_.startMusicBox({mb.x, 1.0f, mb.y}, currentNight_);
     setMouseLocked(true);
+}
+
+void Game::triggerShock() {
+    if (cameras_.isBlackedOut()) return;
+    if (animatronics_.tryShockBonnie(currentNight_)) {
+        audio_.play("shock", AudioBus::SFX, 95.f, 1.0f);
+        cameras_.triggerBlackout(2.0f); // Exact 2.0-second real camera blackout
+        bannerText_ = "BONNIE SHOCKED! CAMERA SYSTEM REBOOTING (2.0s)...";
+        bannerTimer_ = 2.4f;
+        setMouseLocked(true);
+    }
 }
 
 void Game::run() {
@@ -208,7 +222,6 @@ void Game::processEvents() {
             }
 
             if (screen_ == Screen::MainMenu) {
-                // Silent menu navigation (no noisy selection sounds)
                 if (kp->code == sf::Keyboard::Key::Up || kp->code == sf::Keyboard::Key::W) {
                     menuIdx_ = (menuIdx_ + 4) % 5;
                 } else if (kp->code == sf::Keyboard::Key::Down || kp->code == sf::Keyboard::Key::S) {
@@ -278,25 +291,54 @@ void Game::processEvents() {
                         audio_.play("light_buzz", AudioBus::SFX, 60.f, flashlightOn_ ? 1.1f : 0.85f);
                     }
                 } else if (kp->code == sf::Keyboard::Key::Space || kp->code == sf::Keyboard::Key::M) {
-                    cameras_.toggle();
-                    audio_.play("cam_switch", AudioBus::SFX, 70.f, 1.0f);
-                    setMouseLocked(!cameras_.isOpen());
+                    if (cameras_.isBlackedOut()) {
+                        audio_.play("light_buzz", AudioBus::SFX, 45.f, 0.7f);
+                    } else {
+                        bool wasOpen = cameras_.isOpen();
+                        cameras_.toggle();
+                        audio_.play(wasOpen ? "cam_close" : "cam_open", AudioBus::SFX, 82.f, 1.0f);
+                        setMouseLocked(!cameras_.isOpen());
+                    }
+                } else if (kp->code == sf::Keyboard::Key::X) {
+                    if (cameras_.isOpen() && cameras_.getCurrentCam() == CamId::CAM_5) {
+                        triggerShock();
+                    }
+                } else if (kp->code == sf::Keyboard::Key::Q || kp->code == sf::Keyboard::Key::T) {
+                    // Independent Left Door [Q] and Right Door [T] controls inside/near Security Office
+                    auto& doors = world_.getDoors();
+                    size_t idx = (kp->code == sf::Keyboard::Key::Q) ? 0u : 1u;
+                    if (idx < doors.size()) {
+                        float officeDist = std::hypot(playerPos_.x - world_.getOfficeCenter().x,
+                                                      playerPos_.y - world_.getOfficeCenter().y);
+                        if (officeDist < 5.2f && (battery_ > 1.f || doors[idx].closed)) {
+                            doors[idx].closed = !doors[idx].closed;
+                            audio_.play3D("door_slam", AudioBus::SFX, {doors[idx].x, 1.5f, doors[idx].z}, 85.f, 1.0f);
+                        }
+                    }
                 } else if (kp->code == sf::Keyboard::Key::E) {
                     bool acted = false;
-                    for (auto& d : world_.getDoors()) {
-                        float dist = std::hypot(playerPos_.x - d.x, playerPos_.y - d.z);
-                        if (dist < 2.25f) {
-                            if (battery_ > 1.f || d.closed) {
-                                d.closed = !d.closed;
-                                audio_.play3D("door_slam", AudioBus::SFX, {d.x, 1.4f, d.z}, 85.f, 1.0f);
-                                acted = true;
-                                break;
-                            }
+                    // Toggle closest Blast Door within reach
+                    float bestD = 3.1f;
+                    int bestIdx = -1;
+                    auto& doors = world_.getDoors();
+                    for (size_t i = 0; i < doors.size(); ++i) {
+                        float dist = std::hypot(playerPos_.x - doors[i].x, playerPos_.y - doors[i].z);
+                        if (dist < bestD) {
+                            bestD = dist;
+                            bestIdx = static_cast<int>(i);
+                        }
+                    }
+                    if (bestIdx >= 0) {
+                        auto& d = doors[static_cast<size_t>(bestIdx)];
+                        if (battery_ > 1.f || d.closed) {
+                            d.closed = !d.closed;
+                            audio_.play3D("door_slam", AudioBus::SFX, {d.x, 1.5f, d.z}, 85.f, 1.0f);
+                            acted = true;
                         }
                     }
                     if (!acted && !carryingFuse_) {
                         for (auto& f : world_.getFuses()) {
-                            if (!f.collected && std::hypot(playerPos_.x - f.x, playerPos_.y - f.z) < 1.8f) {
+                            if (!f.collected && std::hypot(playerPos_.x - f.x, playerPos_.y - f.z) < 2.2f) {
                                 f.collected = true;
                                 f.respawnTimer = 45.f;
                                 carryingFuse_ = true;
@@ -310,10 +352,10 @@ void Game::processEvents() {
                     }
                     if (!acted && carryingFuse_) {
                         sf::Vector2f fb = world_.getFuseBoxPos();
-                        if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.2f) {
+                        if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.6f) {
                             carryingFuse_ = false;
-                            battery_ = std::min(100.f, battery_ + 42.f);
-                            bannerText_ = "POWER RESTORED (+42% BATTERY)";
+                            battery_ = std::min(100.f, battery_ + 45.f);
+                            bannerText_ = "POWER RESTORED (+45% BATTERY)";
                             bannerTimer_ = 2.8f;
                             audio_.play("light_buzz", AudioBus::SFX, 85.f, 1.2f);
                         }
@@ -327,7 +369,7 @@ void Game::processEvents() {
                     }
                     if (idx >= 0 && idx < static_cast<int>(CamId::Count)) {
                         cameras_.selectCamera(static_cast<CamId>(idx));
-                        audio_.play("cam_switch", AudioBus::SFX, 68.f, 1.0f);
+                        audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.0f);
                     }
                 }
             } else if (screen_ == Screen::Paused) {
@@ -383,8 +425,13 @@ void Game::processEvents() {
                         }
                     }
                 } else if (screen_ == Screen::Playing && cameras_.isOpen()) {
-                    if (cameras_.handleClick(uiPos)) {
-                        audio_.play("cam_switch", AudioBus::SFX, 68.f, 1.0f);
+                    bool shockReq = false;
+                    if (cameras_.handleClick(uiPos, static_cast<int>(animatronics_.getBonnieStage()), shockReq)) {
+                        if (shockReq) {
+                            triggerShock();
+                        } else {
+                            audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.0f);
+                        }
                     }
                 } else if (screen_ == Screen::Playing && !cameras_.isOpen() && !mouseLocked_) {
                     if (uiPos.y < 650.f) {
@@ -420,6 +467,16 @@ void Game::update(float dt) {
                 menuIdx_ = static_cast<int>(i);
             }
         }
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Delete)) {
+            deleteHoldTimer_ += dt;
+            if (deleteHoldTimer_ >= 1.2f) {
+                highestUnlockedNight_ = 1;
+                saveProgress();
+                deleteHoldTimer_ = 0.f;
+            }
+        } else {
+            deleteHoldTimer_ = 0.f;
+        }
         return;
     }
 
@@ -433,14 +490,22 @@ void Game::update(float dt) {
         return;
     }
 
+    if (screen_ == Screen::SixAMSequence) {
+        victoryTimer_ += dt;
+        if (victoryTimer_ >= kVictoryDuration) {
+            screen_ = (currentNight_ >= 5) ? Screen::FinalVictory : Screen::NightCompleted;
+        }
+        return;
+    }
+
     if (screen_ != Screen::Playing) return;
 
     for (auto& m : dust_) {
         m.x += m.vx * dt;
         m.y += m.vy * dt;
         m.z += m.vz * dt;
-        if (m.y < 0.2f) m.y = 3.1f;
-        if (m.y > 3.2f) m.y = 0.3f;
+        if (m.y < 0.2f) m.y = 3.7f;
+        if (m.y > 3.8f) m.y = 0.3f;
     }
 
     if (mouseLocked_ && !cameras_.isOpen() && window_.hasFocus()) {
@@ -477,40 +542,45 @@ void Game::update(float dt) {
             moving = true;
             mx /= mlen;
             mz /= mlen;
-            float speed = crouch ? 1.85f : (sprint ? 5.15f : 3.25f);
+            float speed = crouch ? 2.05f : (sprint ? 5.45f : 3.45f);
             playerPos_.x += mx * speed * dt;
             playerPos_.y += mz * speed * dt;
-            world_.resolveCollision(playerPos_.x, playerPos_.y, 0.34f);
-            headBob_ += dt * (sprint ? 14.f : 9.f);
+            world_.resolveCollision(playerPos_.x, playerPos_.y, 0.36f);
+            headBob_ += dt * (crouch ? 6.2f : (sprint ? 12.2f : 8.4f));
         }
 
+        // Smooth transition between idle (0.0) and walking (1.0)
+        float targetBlend = moving ? 1.0f : 0.0f;
+        walkBlend_ += (targetBlend - walkBlend_) * std::min(1.f, dt * 9.0f);
+
         if (sprint && moving) {
-            stamina_ = std::max(0.f, stamina_ - 22.f * dt);
+            stamina_ = std::max(0.f, stamina_ - 20.f * dt);
         } else {
-            stamina_ = std::min(100.f, stamina_ + 14.f * dt);
+            stamina_ = std::min(100.f, stamina_ + 15.f * dt);
         }
 
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::R)) {
             sf::Vector2f mb = world_.getMusicBoxPos();
-            if (std::hypot(playerPos_.x - mb.x, playerPos_.y - mb.y) < 2.5f) {
+            if (std::hypot(playerPos_.x - mb.x, playerPos_.y - mb.y) < 3.0f) {
                 musicBox_ = std::min(100.f, musicBox_ + 36.f * dt);
             }
         }
+    } else {
+        walkBlend_ = 0.f;
     }
 
-    // Update 3D spatial audio listener position & orientation
     audio_.setListener({playerPos_.x, eyeHeight_, playerPos_.y}, playerYaw_);
 
     interactPrompt_.clear();
     for (const auto& d : world_.getDoors()) {
-        if (std::hypot(playerPos_.x - d.x, playerPos_.y - d.z) < 2.25f) {
+        if (std::hypot(playerPos_.x - d.x, playerPos_.y - d.z) < 2.8f) {
             interactPrompt_ = "[E] " + std::string(d.closed ? "OPEN " : "CLOSE ") + d.sideName;
             break;
         }
     }
     if (interactPrompt_.empty() && !carryingFuse_) {
         for (const auto& f : world_.getFuses()) {
-            if (!f.collected && std::hypot(playerPos_.x - f.x, playerPos_.y - f.z) < 1.8f) {
+            if (!f.collected && std::hypot(playerPos_.x - f.x, playerPos_.y - f.z) < 2.2f) {
                 interactPrompt_ = "[E] PICK UP FUSE (" + f.roomName + ")";
                 break;
             }
@@ -518,26 +588,26 @@ void Game::update(float dt) {
     }
     if (interactPrompt_.empty() && carryingFuse_) {
         sf::Vector2f fb = world_.getFuseBoxPos();
-        if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.2f) {
+        if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.6f) {
             interactPrompt_ = "[E] INSERT FUSE INTO POWER BOX";
         }
     }
     if (interactPrompt_.empty()) {
         sf::Vector2f mb = world_.getMusicBoxPos();
-        if (std::hypot(playerPos_.x - mb.x, playerPos_.y - mb.y) < 2.5f) {
+        if (std::hypot(playerPos_.x - mb.x, playerPos_.y - mb.y) < 3.0f) {
             interactPrompt_ = "HOLD [R] WIND MUSIC BOX (KEEP CHICA ASLEEP)";
         }
     }
 
-    // Rebalanced Battery Drain (consistent across flashlight, camera light, and blast doors)
-    float drain = 0.08f;
-    if (flashlightOn_ && !cameras_.isOpen()) drain += 0.72f;
+    // Rebalanced Power Consumption (lasts noticeably longer while keeping management relevant)
+    float drain = 0.05f;
+    if (flashlightOn_ && !cameras_.isOpen()) drain += 0.48f;
     if (cameras_.isOpen()) {
-        drain += 0.38f;
-        if (cameras_.isFlashlightOn()) drain += 0.85f;
+        drain += 0.26f;
+        if (cameras_.isFlashlightOn()) drain += 0.58f;
     }
     for (auto& d : world_.getDoors()) {
-        if (d.closed) drain += 0.95f;
+        if (d.closed) drain += 0.62f;
     }
     battery_ = std::max(0.f, battery_ - drain * dt);
     if (battery_ <= 0.f) {
@@ -604,10 +674,11 @@ void Game::update(float dt) {
     if (currentHour_ >= 6) {
         audio_.stopMusicBox();
         audio_.stopAmbient();
-        audio_.play("win_chime", AudioBus::SFX, 90.f, 1.0f);
+        audio_.play("win_chime", AudioBus::SFX, 95.f, 1.0f); // Plays exact 6 AM video audio once
         highestUnlockedNight_ = std::max(highestUnlockedNight_, std::min(5, currentNight_ + 1));
         saveProgress();
-        screen_ = (currentNight_ >= 5) ? Screen::FinalVictory : Screen::NightCompleted;
+        victoryTimer_ = 0.f;
+        screen_ = Screen::SixAMSequence;
         setMouseLocked(false);
     }
 }
@@ -620,7 +691,7 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    setPerspective(fovDeg, static_cast<float>(sz.x) / std::max(1u, sz.y), 0.1f, 45.f);
+    setPerspective(fovDeg, static_cast<float>(sz.x) / std::max(1u, sz.y), 0.1f, 55.f);
 
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
@@ -635,8 +706,8 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     GLfloat globalAmb[] = {0.018f, 0.018f, 0.025f, 1.f};
     glLightModelfv(GL_LIGHT_MODEL_AMBIENT, globalAmb);
 
-    GLfloat dimDiff[] = {0.04f, 0.04f, 0.05f, 1.f};
-    GLfloat dimPos[] = {13.f, 3.1f, 11.f, 1.f};
+    GLfloat dimDiff[] = {0.045f, 0.045f, 0.055f, 1.f};
+    GLfloat dimPos[] = {16.f, 3.8f, 13.f, 1.f};
     glLightfv(GL_LIGHT0, GL_DIFFUSE, dimDiff);
     glLightfv(GL_LIGHT0, GL_POSITION, dimPos);
 
@@ -644,25 +715,44 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     GLfloat fogColor[] = {0.005f, 0.005f, 0.009f, 1.f};
     glFogfv(GL_FOG_COLOR, fogColor);
     glFogi(GL_FOG_MODE, GL_EXP2);
-    glFogf(GL_FOG_DENSITY, cameraLightMode ? (useFlashlight ? 0.085f : 0.125f) : (useFlashlight ? 0.145f : 0.155f));
+    glFogf(GL_FOG_DENSITY, cameraLightMode ? (useFlashlight ? 0.052f : 0.115f) : (useFlashlight ? 0.105f : 0.145f));
 
     if (useFlashlight) {
         glEnable(GL_LIGHT1);
-        GLfloat flPos[] = {0.f, -0.04f, 0.f, 1.f};
+        GLfloat flPos[] = {0.14f, -0.10f, 0.f, 1.f};
         GLfloat flDir[] = {0.f, 0.f, -1.f};
-        GLfloat flDiff[] = {cameraLightMode ? 0.92f : 1.0f, cameraLightMode ? 0.96f : 0.94f, cameraLightMode ? 1.0f : 0.80f, 1.f};
-        GLfloat flSpec[] = {0.8f, 0.8f, 0.75f, 1.f};
+        GLfloat flDiff[] = {cameraLightMode ? 1.15f : 1.25f, cameraLightMode ? 1.18f : 1.15f, cameraLightMode ? 1.25f : 0.96f, 1.f};
+        GLfloat flSpec[] = {0.9f, 0.9f, 0.85f, 1.f};
         glLightfv(GL_LIGHT1, GL_POSITION, flPos);
         glLightfv(GL_LIGHT1, GL_SPOT_DIRECTION, flDir);
         glLightfv(GL_LIGHT1, GL_DIFFUSE, flDiff);
         glLightfv(GL_LIGHT1, GL_SPECULAR, flSpec);
-        glLightf(GL_LIGHT1, GL_SPOT_CUTOFF, cameraLightMode ? 27.0f : 21.0f);
-        glLightf(GL_LIGHT1, GL_SPOT_EXPONENT, cameraLightMode ? 12.0f : 18.0f);
-        glLightf(GL_LIGHT1, GL_CONSTANT_ATTENUATION, 0.32f);
-        glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, cameraLightMode ? 0.055f : 0.080f);
-        glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, cameraLightMode ? 0.018f : 0.028f);
+        glLightf(GL_LIGHT1, GL_SPOT_CUTOFF, cameraLightMode ? 32.0f : 25.0f);
+        glLightf(GL_LIGHT1, GL_SPOT_EXPONENT, cameraLightMode ? 10.0f : 15.0f);
+        glLightf(GL_LIGHT1, GL_CONSTANT_ATTENUATION, 0.25f);
+        glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, cameraLightMode ? 0.032f : 0.055f);
+        glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, cameraLightMode ? 0.008f : 0.015f);
     } else {
         glDisable(GL_LIGHT1);
+    }
+
+    // First-person flashlight body silhouette in bottom-right view space (matching image_553a41.png)
+    if (!cameraLightMode && useFlashlight) {
+        glDisable(GL_TEXTURE_2D);
+        glPushMatrix();
+        glTranslatef(0.24f, -0.20f, -0.45f);
+        glRotatef(-12.f, 0.f, 1.f, 0.f);
+        glRotatef(6.f, 1.f, 0.f, 0.f);
+        glColor3f(0.14f, 0.14f, 0.16f);
+        glBegin(GL_QUADS);
+        // Handle barrel
+        glVertex3f(-0.025f, -0.025f, 0.f); glVertex3f(0.025f, -0.025f, 0.f);
+        glVertex3f(0.025f, 0.025f, 0.f);   glVertex3f(-0.025f, 0.025f, 0.f);
+        glVertex3f(-0.025f, 0.025f, 0.f);  glVertex3f(0.025f, 0.025f, 0.f);
+        glVertex3f(0.032f, 0.032f, -0.18f); glVertex3f(-0.032f, 0.032f, -0.18f);
+        glEnd();
+        glPopMatrix();
+        glEnable(GL_TEXTURE_2D);
     }
 
     glRotatef(-camPitch, 1.f, 0.f, 0.f);
@@ -713,10 +803,27 @@ void Game::render() {
                 cameras_.renderOverlay(window_, font_, static_cast<float>(animatronics_.getBonnieStage()));
             }
         } else {
-            float bobY = std::sin(headBob_) * 0.028f;
-            render3DWorld({playerPos_.x, eyeHeight_ + bobY, playerPos_.y}, playerYaw_, playerPitch_, 70.f, flashlightOn_, false);
+            float bobY = std::sin(headBob_) * 0.032f * walkBlend_;
+            float bobX = std::cos(headBob_ * 0.5f) * 0.018f * walkBlend_;
+            float rad = playerYaw_ * (kPi / 180.f);
+            float sx = std::cos(rad) * bobX;
+            float sz = std::sin(rad) * bobX;
+            render3DWorld({playerPos_.x + sx, eyeHeight_ + bobY, playerPos_.y + sz}, playerYaw_, playerPitch_, 70.f, flashlightOn_, false);
         }
         renderHUD();
+
+        if (cameras_.isBlackedOut() && fontLoaded_) {
+            sf::RectangleShape blk({1280.f, 720.f});
+            blk.setFillColor(sf::Color(0, 0, 0, 248));
+            window_.draw(blk);
+            std::ostringstream bs;
+            bs << "CAMERA SYSTEM BLACKOUT  -  REBOOTING " << std::fixed << std::setprecision(1) << cameras_.getBlackoutTimer() << "s";
+            sf::Text bTxt(monoFont_, bs.str(), 22);
+            bTxt.setFillColor(sf::Color(225, 65, 65));
+            sf::FloatRect bb = bTxt.getLocalBounds();
+            bTxt.setPosition({(1280.f - bb.size.x) * 0.5f, 340.f});
+            window_.draw(bTxt);
+        }
 
         if (screen_ == Screen::Paused && fontLoaded_) {
             sf::RectangleShape dim({1280.f, 720.f});
@@ -767,6 +874,8 @@ void Game::render() {
         glLoadIdentity();
         window_.resetGLStates();
         window_.setView(uiView_);
+    } else if (screen_ == Screen::SixAMSequence) {
+        renderSixAMSequence();
     } else if (screen_ == Screen::GameOver) {
         renderEndScreen("GAME OVER", "KILLED BY " + killerName_ + " ON NIGHT " + std::to_string(currentNight_),
                         {"[ENTER / R]  RETRY NIGHT " + std::to_string(currentNight_), "[ESC]        MAIN MENU"});
@@ -781,77 +890,122 @@ void Game::render() {
     window_.display();
 }
 
+void Game::renderSixAMSequence() {
+    window_.setView(uiView_);
+    sf::RectangleShape bg({1280.f, 720.f});
+    bg.setFillColor(sf::Color(0, 0, 0));
+    window_.draw(bg);
+    if (!fontLoaded_) return;
+
+    // Recreate [Five Nights at Freddy's] - 6 AM.mp4 timing:
+    // 0.0-0.4s: fade in, 0.4-2.2s: "5 AM", 2.2-4.4s: "5" scrolls up & "6" scrolls up into place, 4.4-9.2s: "6 AM", 9.2-11.0s: fade out
+    float alpha = 1.f;
+    if (victoryTimer_ < 0.4f) alpha = victoryTimer_ / 0.4f;
+    else if (victoryTimer_ > 9.2f) alpha = std::max(0.f, 1.f - (victoryTimer_ - 9.2f) / 1.8f);
+    std::uint8_t a = static_cast<std::uint8_t>(std::clamp(alpha, 0.f, 1.f) * 255.f);
+
+    float scrollT = std::clamp((victoryTimer_ - 2.2f) / 2.2f, 0.f, 1.f);
+    float smoothT = scrollT * scrollT * (3.f - 2.f * scrollT);
+    float digitOffset = smoothT * 96.f;
+
+    const float baseY = 310.f;
+    const float digitX = 535.f;
+    const float amX = 615.f;
+
+    sf::Text t5(monoFont_, "5", 76);
+    t5.setFillColor(sf::Color(255, 255, 255, a));
+    t5.setPosition({digitX, baseY - digitOffset});
+
+    sf::Text t6(monoFont_, "6", 76);
+    t6.setFillColor(sf::Color(255, 255, 255, a));
+    t6.setPosition({digitX, baseY + 96.f - digitOffset});
+
+    // Draw "5" and "6" clipped inside a 96px slot
+    if (victoryTimer_ < 4.4f) window_.draw(t5);
+    if (victoryTimer_ >= 2.2f) window_.draw(t6);
+
+    // Top & bottom black masks so scrolling digit appears cleanly inside the slot (as in the FNAF 6 AM video)
+    sf::RectangleShape maskTop({140.f, 120.f});
+    maskTop.setPosition({digitX - 20.f, baseY - 115.f});
+    maskTop.setFillColor(sf::Color(0, 0, 0));
+    window_.draw(maskTop);
+
+    sf::RectangleShape maskBot({140.f, 120.f});
+    maskBot.setPosition({digitX - 20.f, baseY + 92.f});
+    maskBot.setFillColor(sf::Color(0, 0, 0));
+    window_.draw(maskBot);
+
+    sf::Text tAm(monoFont_, "AM", 76);
+    tAm.setFillColor(sf::Color(255, 255, 255, a));
+    tAm.setPosition({amX, baseY});
+    window_.draw(tAm);
+}
+
 void Game::renderMainMenu() {
     window_.setView(uiView_);
     sf::Sprite bg(menuBgTex_);
     bg.setScale({1280.f / std::max(1u, menuBgTex_.getSize().x), 720.f / std::max(1u, menuBgTex_.getSize().y)});
     window_.draw(bg);
 
-    sf::Sprite st(staticTex_);
-    st.setScale({2.2f, 2.2f});
-    st.setPosition({static_cast<float>((std::rand() % 40) - 20), static_cast<float>((std::rand() % 40) - 20)});
-    st.setColor(sf::Color(255, 255, 255, 42));
-    window_.draw(st);
-
-    for (int y = 0; y < 720; y += 5) {
-        sf::RectangleShape scan({1280.f, 2.f});
+    // Subtle red CRT scanlines matching image_552f63.jpg
+    for (int y = 0; y < 720; y += 6) {
+        sf::RectangleShape scan({1280.f, 1.5f});
         scan.setPosition({0.f, static_cast<float>(y)});
-        scan.setFillColor(sf::Color(0, 0, 0, 75));
+        scan.setFillColor(sf::Color(0, 0, 0, 55));
         window_.draw(scan);
     }
 
-    float barY = std::fmod(elapsed_ * 95.f, 720.f);
-    sf::RectangleShape bar({1280.f, 18.f});
+    float barY = std::fmod(elapsed_ * 65.f, 720.f);
+    sf::RectangleShape bar({1280.f, 3.f});
     bar.setPosition({0.f, barY});
-    bar.setFillColor(sf::Color(220, 225, 235, 22));
+    bar.setFillColor(sf::Color(220, 25, 25, 85));
     window_.draw(bar);
 
     if (!fontLoaded_) return;
 
-    const std::array<std::string, 4> titleLines = {"Five", "Nights", "At", "Nightmares"};
-    for (size_t i = 0; i < titleLines.size(); ++i) {
-        sf::Text t(font_, titleLines[i], 44);
-        t.setFillColor(sf::Color(242, 244, 248));
-        t.setPosition({115.f, 76.f + static_cast<float>(i) * 54.f});
-        window_.draw(t);
-    }
-
     const std::array<std::string, 5> labels = {
-        "New Game",
-        "Continue (Night " + std::to_string(highestUnlockedNight_) + ")",
-        "Settings",
-        "Extras",
-        "Quit"
+        "NEW GAME",
+        "CONTINUE  " + std::to_string(highestUnlockedNight_),
+        "SETTINGS",
+        "EXTRAS",
+        "QUIT"
     };
     for (size_t i = 0; i < labels.size(); ++i) {
         bool sel = (static_cast<int>(i) == menuIdx_);
-        std::string txt = (sel ? ">> " : "   ") + labels[i];
-        sf::Text item(font_, txt, 30);
-        item.setFillColor(sel ? sf::Color(255, 255, 255) : sf::Color(190, 195, 205));
-        item.setPosition({72.f, 362.f + static_cast<float>(i) * 52.f});
+        sf::Text item(font_, (sel ? "> " : "  ") + labels[i], 28);
+        item.setFillColor(sel ? sf::Color(255, 55, 55) : sf::Color(185, 28, 28));
+        sf::FloatRect ib = item.getLocalBounds();
+        item.setPosition({(1280.f - ib.size.x) * 0.5f, 326.f + static_cast<float>(i) * 44.f});
         window_.draw(item);
     }
 
-    sf::Text ver(monoFont_, "v1.1.0   [F11] " + getDisplayModeLabel(), 15);
-    ver.setFillColor(sf::Color(175, 180, 190));
-    ver.setPosition({24.f, 686.f});
-    window_.draw(ver);
+    sf::Text demo(monoFont_, "FNAF 3D  |  [F11] " + getDisplayModeLabel(), 15);
+    demo.setFillColor(sf::Color(210, 35, 35));
+    demo.setPosition({28.f, 682.f});
+    window_.draw(demo);
 
-    sf::Text pub(monoFont_, "treetify", 16);
-    pub.setFillColor(sf::Color(200, 205, 215));
-    pub.setPosition({1160.f, 686.f});
+    sf::Text delHint(monoFont_, deleteHoldTimer_ > 0.f ? "ERASING SAVE DATA..." : "Press and hold DELETE to erase all data.", 14);
+    delHint.setFillColor(sf::Color(195, 35, 35));
+    sf::FloatRect db = delHint.getLocalBounds();
+    delHint.setPosition({(1280.f - db.size.x) * 0.5f, 684.f});
+    window_.draw(delHint);
+
+    sf::Text pub(monoFont_, "v 1.0   Copyright (c) 2015-2025 treetify", 14);
+    pub.setFillColor(sf::Color(205, 35, 35));
+    sf::FloatRect pb = pub.getLocalBounds();
+    pub.setPosition({1254.f - pb.size.x, 684.f});
     window_.draw(pub);
 }
 
 void Game::renderSettings() {
     window_.setView(uiView_);
     sf::RectangleShape bg({1280.f, 720.f});
-    bg.setFillColor(sf::Color(10, 10, 14));
+    bg.setFillColor(sf::Color(12, 6, 8));
     window_.draw(bg);
     if (!fontLoaded_) return;
 
     sf::Text title(font_, "SETTINGS  |  AUDIO MIXER & DISPLAY", 38);
-    title.setFillColor(sf::Color(240, 242, 248));
+    title.setFillColor(sf::Color(240, 220, 220));
     title.setPosition({95.f, 60.f});
     window_.draw(title);
 
@@ -870,58 +1024,55 @@ void Game::renderSettings() {
         float y = 165.f + static_cast<float>(i) * 52.f;
 
         sf::Text lbl(monoFont_, (sel ? "> " : "  ") + buses[i].first, 18);
-        lbl.setFillColor(sel ? sf::Color(255, 225, 130) : sf::Color(205, 210, 220));
+        lbl.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
         lbl.setPosition({95.f, y + 2.f});
         window_.draw(lbl);
 
         const auto& r = sliderRects_[i];
         sf::RectangleShape track({r.size.x, 12.f});
         track.setPosition({r.position.x, r.position.y + 8.f});
-        track.setFillColor(sf::Color(35, 38, 46));
+        track.setFillColor(sf::Color(35, 25, 28));
         track.setOutlineThickness(1.5f);
-        track.setOutlineColor(sel ? sf::Color(240, 210, 120) : sf::Color(90, 95, 110));
+        track.setOutlineColor(sel ? sf::Color(240, 195, 110) : sf::Color(95, 75, 80));
         window_.draw(track);
 
         float fillW = r.size.x * (std::clamp(buses[i].second, 0.f, 100.f) / 100.f);
         sf::RectangleShape fill({fillW, 12.f});
         fill.setPosition({r.position.x, r.position.y + 8.f});
-        fill.setFillColor(buses[i].second <= 0.1f ? sf::Color(155, 50, 50) : sf::Color(195, 165, 85));
+        fill.setFillColor(buses[i].second <= 0.1f ? sf::Color(155, 45, 45) : sf::Color(205, 65, 65));
         window_.draw(fill);
 
         sf::CircleShape knob(9.f);
         knob.setOrigin({9.f, 9.f});
         knob.setPosition({r.position.x + fillW, r.position.y + 14.f});
-        knob.setFillColor(sel ? sf::Color(255, 240, 180) : sf::Color(220, 225, 235));
+        knob.setFillColor(sel ? sf::Color(255, 235, 180) : sf::Color(225, 220, 220));
         window_.draw(knob);
 
         sf::Text pct(monoFont_, std::to_string(static_cast<int>(buses[i].second)) + "%", 18);
-        pct.setFillColor(buses[i].second <= 0.1f ? sf::Color(235, 95, 95) : sf::Color(235, 240, 245));
+        pct.setFillColor(buses[i].second <= 0.1f ? sf::Color(235, 85, 85) : sf::Color(235, 235, 240));
         pct.setPosition({r.position.x + r.size.x + 24.f, y + 2.f});
         window_.draw(pct);
     }
 
-    // Row 6: Display Mode
     {
         bool sel = (settingsRow_ == 6);
         sf::Text dm(monoFont_, std::string(sel ? "> " : "  ") + "DISPLAY MODE [F11]  :  " + getDisplayModeLabel(), 18);
-        dm.setFillColor(sel ? sf::Color(255, 225, 130) : sf::Color(205, 210, 220));
+        dm.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
         dm.setPosition({95.f, 495.f});
         window_.draw(dm);
     }
-
-    // Row 7: Mouse Sensitivity
     {
         bool sel = (settingsRow_ == 7);
         std::ostringstream ss;
         ss << std::fixed << std::setprecision(2) << mouseSens_;
         sf::Text ms(monoFont_, std::string(sel ? "> " : "  ") + "MOUSE SENSITIVITY   :  " + ss.str(), 18);
-        ms.setFillColor(sel ? sf::Color(255, 225, 130) : sf::Color(205, 210, 220));
+        ms.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
         ms.setPosition({95.f, 535.f});
         window_.draw(ms);
     }
 
     sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or DRAG SLIDER] ADJUST   |   [ESC] SAVE & BACK", 16);
-    hint.setFillColor(sf::Color(160, 170, 185));
+    hint.setFillColor(sf::Color(170, 160, 165));
     hint.setPosition({95.f, 645.f});
     window_.draw(hint);
 }
@@ -929,48 +1080,48 @@ void Game::renderSettings() {
 void Game::renderExtras() {
     window_.setView(uiView_);
     sf::RectangleShape bg({1280.f, 720.f});
-    bg.setFillColor(sf::Color(10, 10, 14));
+    bg.setFillColor(sf::Color(12, 6, 8));
     window_.draw(bg);
     if (!fontLoaded_) return;
 
     sf::Text title(font_, "EXTRAS  |  ANIMATRONIC FILES & CREDITS", 36);
-    title.setFillColor(sf::Color(240, 242, 248));
+    title.setFillColor(sf::Color(240, 220, 220));
     title.setPosition({95.f, 70.f});
     window_.draw(title);
 
     struct Bio { std::string name; std::string height; std::string mech; };
     const std::array<Bio, 4> bios = {{
-        {"NIGHTMARE FREDDY", "2.55 m", "SYNCHRONIZED 90s HUNT: Spawns every 90 seconds. Locate him and shine your flashlight directly on his face to defeat him and advance +1 Hour."},
-        {"WITHERED BONNIE (FNAF 2)", "2.65 m", "UNSTOPPABLE 4-STAGE PROGRESSION: Starts in Backstage (CAM 5) with head lowered, raises glowing red eyes, approaches the camera, then hunts."},
-        {"NIGHTMARE CHICA & CUPCAKE", "2.50 m", "MUSIC BOX MECHANIC: Sleeps in the Kitchen (CAM 6). Hold [R] at the Office Music Box to keep her asleep; if neglected, she wakes and hunts."},
-        {"NIGHTMARE FOXY", "2.70 m", "FLASHLIGHT STUN: Fast and unpredictable stalker. Shine your flashlight directly at Foxy to stun him for exactly 5.0 seconds."}
+        {"NIGHTMARE FREDDY", "3.16 m", "SYNCHRONIZED 90s HUNT: Spawns every 90 seconds. Locate him and shine your flashlight directly on his face to defeat him and advance +1 Hour."},
+        {"WITHERED BONNIE (FNAF 2)", "3.28 m", "4-STAGE PROGRESSION + SHOCK: Advances in Backstage (CAM 5). At Stage 4 he points at the camera—press [X] or click SHOCK to reset him (2s cam blackout)."},
+        {"NIGHTMARE CHICA & CUPCAKE", "3.10 m", "MUSIC BOX MECHANIC: Sleeps in the Kitchen (CAM 6). Hold [R] at the Office Music Box to keep her asleep; if neglected, she wakes and hunts."},
+        {"NIGHTMARE FOXY", "3.35 m", "FLASHLIGHT STUN: Fast and unpredictable stalker. Shine your flashlight directly at Foxy to stun him for exactly 5.0 seconds."}
     }};
 
     const auto& b = bios[static_cast<size_t>(extrasIdx_)];
     sf::RectangleShape card({1080.f, 250.f});
     card.setPosition({95.f, 155.f});
-    card.setFillColor(sf::Color(18, 19, 25));
+    card.setFillColor(sf::Color(22, 12, 14));
     card.setOutlineThickness(2.f);
-    card.setOutlineColor(sf::Color(95, 100, 120));
+    card.setOutlineColor(sf::Color(145, 55, 55));
     window_.draw(card);
 
     sf::Text bName(font_, b.name + "   (" + b.height + ")", 28);
-    bName.setFillColor(sf::Color(245, 200, 110));
+    bName.setFillColor(sf::Color(255, 95, 95));
     bName.setPosition({125.f, 185.f});
     window_.draw(bName);
 
     sf::Text bMech(monoFont_, b.mech, 18);
-    bMech.setFillColor(sf::Color(215, 220, 230));
+    bMech.setFillColor(sf::Color(225, 220, 225));
     bMech.setPosition({125.f, 245.f});
     window_.draw(bMech);
 
     sf::Text nav(monoFont_, "[LEFT / RIGHT] SWITCH CHARACTER (" + std::to_string(extrasIdx_ + 1) + "/4)    |    [ESC] BACK", 17);
-    nav.setFillColor(sf::Color(165, 175, 190));
+    nav.setFillColor(sf::Color(175, 165, 170));
     nav.setPosition({95.f, 435.f});
     window_.draw(nav);
 
     sf::Text about(monoFont_, "PUBLISHER / DEVELOPER: treetify\nFIVE NIGHTS AT NIGHTMARES — C++17 / SFML 3 / OpenGL 3D", 18);
-    about.setFillColor(sf::Color(175, 185, 200));
+    about.setFillColor(sf::Color(185, 175, 180));
     about.setPosition({95.f, 540.f});
     window_.draw(about);
 }
@@ -979,7 +1130,6 @@ void Game::renderHUD() {
     window_.setView(uiView_);
     if (!fontLoaded_) return;
 
-    // Top-right Night & Hour panel
     std::string hrStr = (currentHour_ == 0) ? "12 AM" : (std::to_string(currentHour_) + " AM");
     sf::Text timeTxt(font_, hrStr, 30);
     timeTxt.setFillColor(sf::Color(240, 245, 245));
@@ -991,35 +1141,33 @@ void Game::renderHUD() {
     nightTxt.setPosition({1140.f, 64.f});
     window_.draw(nightTxt);
 
-    // Context-aware clean on-screen instructions (non-overlapping, readable at all resolutions)
     if (!cameras_.isOpen()) {
-        sf::RectangleShape ctrlBg({845.f, 30.f});
+        sf::RectangleShape ctrlBg({990.f, 30.f});
         ctrlBg.setPosition({24.f, 22.f});
         ctrlBg.setFillColor(sf::Color(8, 10, 14, 175));
         ctrlBg.setOutlineThickness(1.f);
         ctrlBg.setOutlineColor(sf::Color(70, 75, 90, 180));
         window_.draw(ctrlBg);
 
-        std::string ctrlLine = "[WASD] Move  |  [SHIFT] Sprint  |  [C] Crouch  |  [F] Light  |  [E] Door/Fuse  |  [R] Music Box  |  [SPACE] Cams  |  [L] Cursor";
-        sf::Text ctrlTxt(monoFont_, ctrlLine, 12);
+        std::string ctrlLine = "[WASD] Move | [SHIFT] Sprint | [C] Crouch | [F] Light | [Q] Left Door | [T] Right Door | [E] Interact | [R] Music Box | [SPACE] Cams | [L] Cursor";
+        sf::Text ctrlTxt(monoFont_, ctrlLine, 11);
         ctrlTxt.setFillColor(sf::Color(215, 220, 230));
-        ctrlTxt.setPosition({34.f, 29.f});
+        ctrlTxt.setPosition({34.f, 30.f});
         window_.draw(ctrlTxt);
     } else {
-        sf::RectangleShape ctrlBg({535.f, 28.f});
+        sf::RectangleShape ctrlBg({690.f, 28.f});
         ctrlBg.setPosition({44.f, 636.f});
         ctrlBg.setFillColor(sf::Color(8, 10, 14, 190));
         ctrlBg.setOutlineThickness(1.f);
         ctrlBg.setOutlineColor(sf::Color(90, 105, 115));
         window_.draw(ctrlBg);
 
-        sf::Text ctrlTxt(monoFont_, "[CLICK MAP / 1-9] Switch Cam   |   [F] Cam Light   |   [SPACE] Close Monitor", 12);
+        sf::Text ctrlTxt(monoFont_, "[CLICK MAP / 1-9] Switch Cam  |  [F] Cam Light  |  [X] Shock Bonnie (Stage 4)  |  [SPACE] Close", 12);
         ctrlTxt.setFillColor(sf::Color(220, 235, 225));
         ctrlTxt.setPosition({54.f, 643.f});
         window_.draw(ctrlTxt);
     }
 
-    // Bottom-left survival & Freddy cycle status bar
     std::ostringstream ss;
     ss << "POWER: " << static_cast<int>(battery_) << "%  |  MUSIC BOX: " << static_cast<int>(musicBox_)
        << "%  |  STAMINA: " << static_cast<int>(stamina_) << "%";
@@ -1028,22 +1176,23 @@ void Game::renderHUD() {
     } else {
         ss << "  |  FREDDY IN: " << static_cast<int>(std::ceil(animatronics_.getFreddyCycleTimer())) << "s";
     }
-    if (carryingFuse_) ss << "  |  [FUSE]";
-    if (animatronics_.isFoxyStunned()) {
-        ss << "  |  FOXY STUNNED: " << std::fixed << std::setprecision(1) << animatronics_.getFoxyStunTimer() << "s";
+    const auto& doors = world_.getDoors();
+    if (doors.size() >= 2) {
+        ss << "  |  L-DOOR:" << (doors[0].closed ? "SHUT" : "OPEN")
+           << " R-DOOR:" << (doors[1].closed ? "SHUT" : "OPEN");
     }
+    if (carryingFuse_) ss << "  |  [FUSE]";
 
-    sf::RectangleShape hudBg({920.f, 30.f});
+    sf::RectangleShape hudBg({1060.f, 30.f});
     hudBg.setPosition({24.f, 674.f});
     hudBg.setFillColor(sf::Color(8, 10, 14, 185));
     window_.draw(hudBg);
 
-    sf::Text hudTxt(monoFont_, ss.str(), 14);
+    sf::Text hudTxt(monoFont_, ss.str(), 13);
     hudTxt.setFillColor(musicBox_ < 30.f ? sf::Color(255, 95, 95) : sf::Color(215, 225, 220));
-    hudTxt.setPosition({32.f, 680.f});
+    hudTxt.setPosition({32.f, 681.f});
     window_.draw(hudTxt);
 
-    // Center reticle & context interaction pill
     if (!cameras_.isOpen()) {
         sf::CircleShape dot(3.f);
         dot.setFillColor(sf::Color(255, 255, 255, 160));
@@ -1088,7 +1237,7 @@ void Game::renderHUD() {
 void Game::renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items) {
     window_.setView(uiView_);
     sf::RectangleShape bg({1280.f, 720.f});
-    bg.setFillColor(sf::Color(8, 8, 12));
+    bg.setFillColor(sf::Color(8, 6, 8));
     window_.draw(bg);
     if (!fontLoaded_) return;
 

@@ -44,6 +44,7 @@ class AnimatronicManager {
 public:
     bool loadModelsAndTextures(const std::string& modelDir, const std::string& texDir);
     void reset(int night);
+    bool tryShockBonnie(int night);
 
     AIUpdateEvents update(float dt,
                           int night,
@@ -74,13 +75,11 @@ private:
     ObjModel freddyModel_, bonnieModel_, chicaModel_, foxyModel_;
     sf::Texture furFreddy_, furBonnie_, furChica_, furFoxy_;
 
-    // All animatronics feature glowing crimson-red eyes
     AnimatronicPalette palFreddy_{{86, 50, 28}, {145, 98, 62}, {22, 22, 26}, {255, 22, 22}};
     AnimatronicPalette palBonnie_{{62, 54, 122}, {108, 100, 165}, {170, 32, 38}, {255, 22, 22}};
     AnimatronicPalette palChica_{{168, 142, 34}, {205, 182, 85}, {225, 115, 25}, {255, 22, 22}};
     AnimatronicPalette palFoxy_{{132, 36, 32}, {175, 95, 80}, {140, 145, 155}, {255, 22, 22}};
 
-    // 1. Freddy Fazbear (Synchronized 90-Second Cycle)
     FreddyState freddyState_ = FreddyState::Dormant;
     sf::Vector2f freddyPos_{13.0f, 1.8f};
     float freddyYaw_ = 0.f;
@@ -92,7 +91,6 @@ private:
     std::vector<sf::Vector2f> freddyPatrol_;
     size_t freddyIdx_ = 0;
 
-    // 2. Nightmare Foxy (5-Second Stun)
     sf::Vector2f foxyPos_{2.85f, 10.1f};
     float foxyYaw_ = 90.f;
     float foxyWalkCycle_ = 0.f;
@@ -102,7 +100,6 @@ private:
     std::vector<sf::Vector2f> foxyPatrol_;
     size_t foxyIdx_ = 0;
 
-    // 3. Nightmare Chica (Music Box in Kitchen)
     sf::Vector2f chicaPos_{19.3f, 14.9f};
     float chicaYaw_ = 180.f;
     float chicaWalkCycle_ = 0.f;
@@ -111,7 +108,6 @@ private:
     std::vector<sf::Vector2f> chicaPatrol_;
     size_t chicaIdx_ = 0;
 
-    // 4. Withered Bonnie (4-Stage Progression in Backstage CAM 5)
     sf::Vector2f bonniePos_{2.78f, 4.55f};
     float bonnieYaw_ = 82.f;
     float bonnieWalkCycle_ = 0.f;
@@ -121,8 +117,8 @@ private:
     std::vector<sf::Vector2f> bonniePatrol_;
     size_t bonnieIdx_ = 0;
 
-    bool isLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, sf::Vector2f targetPos, const WorldMap& world, float maxDist = 11.5f) const;
-    bool isFaceLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, float playerPitchDeg, float playerEyeY, sf::Vector2f targetPos, float targetFaceY, const WorldMap& world, float maxDist = 10.0f) const;
+    bool isLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, sf::Vector2f targetPos, const WorldMap& world, float maxDist = 13.5f) const;
+    bool isFaceLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, float playerPitchDeg, float playerEyeY, sf::Vector2f targetPos, float targetFaceY, const WorldMap& world, float maxDist = 12.0f) const;
 };
 
 } // namespace fnn

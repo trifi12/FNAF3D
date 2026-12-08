@@ -12,8 +12,9 @@ constexpr float kPi = 3.14159265359f;
 }
 
 bool AudioManager::loadAll(const std::string& audioDir) {
-    const std::array<std::string, 14> names = {
-        "cam_switch", "door_slam", "light_buzz", "footsteps",
+    const std::array<std::string, 17> names = {
+        "cam_switch", "cam_open", "cam_close", "shock",
+        "door_slam", "light_buzz", "footsteps",
         "step_freddy", "step_bonnie", "step_chica", "step_foxy",
         "clank_kitchen", "power_down", "jumpscare", "win_chime",
         "freddy_laugh", "foxy_stun"
@@ -39,11 +40,19 @@ bool AudioManager::loadAll(const std::string& audioDir) {
         ambient_.setLooping(true);
         ambientLoaded_ = true;
     }
-    if (musicBox_.openFromFile(audioDir + "/music_box.wav")) {
+
+    // Mono OGG from Once Upon a December Anastasia [Music Box].mp3
+    if (musicBox_.openFromFile(audioDir + "/music_box.ogg")) {
         musicBox_.setLooping(true);
         musicBox_.setRelativeToListener(false);
-        musicBox_.setMinDistance(2.2f);
-        musicBox_.setAttenuation(0.85f);
+        musicBox_.setMinDistance(3.2f);
+        musicBox_.setAttenuation(0.75f);
+        musicBoxLoaded_ = true;
+    } else if (musicBox_.openFromFile(audioDir + "/music_box.wav")) {
+        musicBox_.setLooping(true);
+        musicBox_.setRelativeToListener(false);
+        musicBox_.setMinDistance(3.2f);
+        musicBox_.setAttenuation(0.75f);
         musicBoxLoaded_ = true;
     }
 
@@ -144,8 +153,8 @@ void AudioManager::play3D(const std::string& id, AudioBus bus, sf::Vector3f worl
     sf::Sound& snd = activeSounds_.back();
     snd.setRelativeToListener(false);
     snd.setPosition(worldPos);
-    snd.setMinDistance(2.4f);
-    snd.setAttenuation(1.15f);
+    snd.setMinDistance(2.8f);
+    snd.setAttenuation(1.05f);
     snd.setVolume(vol);
     snd.setPitch(pitch);
     snd.play();
@@ -153,7 +162,7 @@ void AudioManager::play3D(const std::string& id, AudioBus bus, sf::Vector3f worl
 
 void AudioManager::playJumpscare() {
     if (jumpscareSound_ && jumpscareSound_->getStatus() == sf::Sound::Status::Playing) {
-        return; // Prevent multiple accidental triggers
+        return;
     }
     auto it = buffers_.find("jumpscare");
     if (it == buffers_.end()) return;
@@ -201,13 +210,17 @@ void AudioManager::stopAmbient() {
     }
 }
 
-void AudioManager::startMusicBox(sf::Vector3f pos) {
-    if (musicBoxLoaded_) {
-        musicBox_.setPosition(pos);
-        applyVolumes();
-        if (!muted_ && musicBox_.getStatus() != sf::Sound::Status::Playing) {
-            musicBox_.play();
-        }
+void AudioManager::startMusicBox(sf::Vector3f pos, int night) {
+    if (!musicBoxLoaded_) return;
+    // Prevent duplicate restarts if already playing cleanly
+    musicBox_.stop();
+    musicBox_.setPosition(pos);
+    // Gradual subtle speed progression: Night 1 = 1.10x -> Night 5 = 1.26x
+    float speed = 1.10f + static_cast<float>(std::clamp(night, 1, 5) - 1) * 0.04f;
+    musicBox_.setPitch(speed);
+    applyVolumes();
+    if (!muted_) {
+        musicBox_.play();
     }
 }
 
@@ -218,6 +231,7 @@ void AudioManager::stopMusicBox() {
 }
 
 void AudioManager::setMusicBoxActive(bool audible) {
+    if (musicBoxAudible_ == audible) return;
     musicBoxAudible_ = audible;
     if (musicBoxLoaded_) {
         musicBox_.setVolume(musicBoxAudible_ ? effectiveVolume(AudioBus::MusicBox, 100.f) : 0.f);

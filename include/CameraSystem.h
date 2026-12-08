@@ -38,14 +38,18 @@ public:
     void toggle();
     void close();
     void selectCamera(CamId cam);
-    bool handleClick(const sf::Vector2f& uiPos);
+    bool handleClick(const sf::Vector2f& uiPos, int bonnieStage, bool& shockTriggered);
     void update(float dt);
+
+    void triggerBlackout(float durationSec = 2.0f);
+    bool isBlackedOut() const { return blackoutTimer_ > 0.f; }
+    float getBlackoutTimer() const { return blackoutTimer_; }
 
     void toggleFlashlight();
     void setFlashlight(bool on);
     bool isFlashlightOn() const;
 
-    bool isOpen() const { return open_; }
+    bool isOpen() const { return open_ && blackoutTimer_ <= 0.f; }
     CamId getCurrentCam() const { return currentCam_; }
     const CamNode& getCurrentNode() const { return nodes_[static_cast<size_t>(currentCam_)]; }
 
@@ -59,9 +63,11 @@ private:
     float staticScroll_ = 0.f;
     float recBlink_ = 0.f;
     float flashPulse_ = 0.f;
+    float blackoutTimer_ = 0.f;
 
     sf::Texture staticTex_;
     sf::FloatRect flashBtnRect_{{44.f, 112.f}, {226.f, 36.f}};
+    sf::FloatRect shockBtnRect_{{44.f, 156.f}, {226.f, 38.f}};
     std::array<CamNode, static_cast<size_t>(CamId::Count)> nodes_;
 };
 

@@ -30,7 +30,9 @@ struct FusePickup {
 
 class WorldMap {
 public:
-    static constexpr float kCeilingH = 3.4f;
+    static constexpr float kMapScale = 1.24f;
+    static constexpr float kCeilingH = 4.10f;
+    static constexpr float kDoorH = 3.55f;
 
     bool loadTextures(const std::string& texDir);
     void buildFNAF1Pizzeria();
@@ -42,11 +44,13 @@ public:
     void render3D(float timeSec, float musicBoxLevel, bool flashlightOn) const;
 
     std::vector<BlastDoor>& getDoors() { return doors_; }
+    const std::vector<BlastDoor>& getDoors() const { return doors_; }
+    sf::Vector2f getPlayerSpawn() const { return {11.80f * kMapScale, 20.90f * kMapScale}; }
+    sf::Vector2f getOfficeCenter() const { return {11.80f * kMapScale, 20.80f * kMapScale}; }
+    sf::Vector2f getDeskPos() const { return {11.80f * kMapScale, 19.35f * kMapScale}; }
+    sf::Vector2f getFuseBoxPos() const { return {12.95f * kMapScale, 22.35f * kMapScale}; }
+    sf::Vector2f getMusicBoxPos() const { return {10.75f * kMapScale, 19.35f * kMapScale}; }
     std::vector<FusePickup>& getFuses() { return fuses_; }
-    sf::Vector2f getPlayerSpawn() const { return {11.80f, 20.90f}; } // Center of Security Office (2.73m x 4.08m)
-    sf::Vector2f getDeskPos() const { return {11.80f, 19.35f}; }
-    sf::Vector2f getFuseBoxPos() const { return {12.95f, 22.35f}; }
-    sf::Vector2f getMusicBoxPos() const { return {10.75f, 19.35f}; }
 
 private:
     std::vector<Box3D> boxes_;

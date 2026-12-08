@@ -27,6 +27,7 @@ enum class Screen {
     Paused,
     Jumpscare,
     GameOver,
+    SixAMSequence,
     NightCompleted,
     FinalVictory
 };
@@ -62,11 +63,12 @@ private:
     std::vector<DustMote> dust_;
 
     // Player & Survival State (1.75m height -> 1.62m eye)
-    sf::Vector2f playerPos_{11.80f, 20.90f};
+    sf::Vector2f playerPos_{11.80f * WorldMap::kMapScale, 20.90f * WorldMap::kMapScale};
     float playerYaw_ = 0.f;
     float playerPitch_ = 0.f;
     float eyeHeight_ = 1.62f;
     float headBob_ = 0.f;
+    float walkBlend_ = 0.f;
     float mouseSens_ = 0.14f;
     bool mouseLocked_ = false;
 
@@ -81,14 +83,17 @@ private:
     int highestUnlockedNight_ = 1;
 
     float elapsed_ = 0.f;
+    float deleteHoldTimer_ = 0.f;
     float bannerTimer_ = 0.f;
     std::string bannerText_;
     float jumpscareTimer_ = 0.f;
     static constexpr float kJumpscareDuration = 1.75f;
+    float victoryTimer_ = 0.f;
+    static constexpr float kVictoryDuration = 11.0f;
     int killerIdx_ = 0;
     std::string killerName_;
     int menuIdx_ = 0;
-    int settingsRow_ = 0; // 0..5 audio sliders, 6=display, 7=sens
+    int settingsRow_ = 0;
     bool draggingSlider_ = false;
     int extrasIdx_ = 0;
     std::string interactPrompt_;
@@ -103,6 +108,7 @@ private:
     void setMouseLocked(bool locked);
     void startNight(int night);
     void returnToMainMenu();
+    void triggerShock();
 
     void processEvents();
     void update(float dt);
@@ -112,6 +118,7 @@ private:
     void renderSettings();
     void renderExtras();
     void renderHUD();
+    void renderSixAMSequence();
     void renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items);
     std::string getDisplayModeLabel() const;
     void updateSliderFromMouse(sf::Vector2f uiPos);

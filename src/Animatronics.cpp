@@ -14,6 +14,7 @@ namespace fnn {
 
 namespace {
 constexpr float kPi = 3.14159265359f;
+constexpr float S = WorldMap::kMapScale;
 
 float dist2D(sf::Vector2f a, sf::Vector2f b) {
     float dx = a.x - b.x;
@@ -33,7 +34,7 @@ sf::Vector2f moveTowards(sf::Vector2f pos, sf::Vector2f target, float speed, flo
     float step = std::min(len, speed * dt);
     pos.x += (dx / len) * step;
     pos.y += (dz / len) * step;
-    world.resolveCollision(pos.x, pos.y, 0.42f);
+    world.resolveCollision(pos.x, pos.y, 0.50f);
     return pos;
 }
 
@@ -59,61 +60,72 @@ bool AnimatronicManager::loadModelsAndTextures(const std::string& modelDir, cons
 void AnimatronicManager::reset(int night) {
     // 1. Freddy Fazbear (Synchronized 90-Second Cycle)
     freddyState_ = FreddyState::Dormant;
-    freddyPos_ = {13.0f, 1.80f};
+    freddyPos_ = {13.0f * S, 1.80f * S};
     freddyYaw_ = 0.f;
     freddyWalkCycle_ = 0.f;
     freddyPrevSin_ = 0.f;
-    freddyCycleTimer_ = 90.0f; // First encounter after 90s
+    freddyCycleTimer_ = 90.0f;
     freddyFaceFlashTimer_ = 0.f;
     freddySpots_ = {
-        {7.0f, 4.3f},   {19.0f, 4.3f},  {13.0f, 7.6f},
-        {7.0f, 11.2f},  {19.0f, 11.2f}, {22.4f, 7.4f},
-        {8.5f, 14.5f},  {15.1f, 14.5f}, {5.85f, 17.5f}
+        {7.0f * S, 4.3f * S},   {19.0f * S, 4.3f * S},  {13.0f * S, 7.6f * S},
+        {7.0f * S, 11.2f * S},  {19.0f * S, 11.2f * S}, {22.4f * S, 7.4f * S},
+        {8.5f * S, 14.5f * S},  {15.1f * S, 14.5f * S}, {5.85f * S, 17.5f * S}
     };
     freddyPatrol_ = {
-        {13.0f, 7.6f}, {8.5f, 13.5f}, {8.5f, 20.8f},
-        {11.8f, 20.8f}, {15.1f, 20.8f}, {15.1f, 13.5f}
+        {13.0f * S, 7.6f * S}, {8.5f * S, 13.5f * S}, {8.5f * S, 20.8f * S},
+        {11.8f * S, 20.8f * S}, {15.1f * S, 20.8f * S}, {15.1f * S, 13.5f * S}
     };
     freddyIdx_ = 0;
 
     // 2. Nightmare Foxy (Flashlight 5-second Stun)
-    foxyPos_ = {2.85f, 10.10f};
+    foxyPos_ = {2.85f * S, 10.10f * S};
     foxyYaw_ = 90.f;
     foxyWalkCycle_ = 0.f;
     foxyPrevSin_ = 0.f;
     foxyStunTimer_ = 0.f;
     foxyChasing_ = false;
     foxyPatrol_ = {
-        {5.4f, 10.1f}, {7.5f, 11.5f}, {8.5f, 13.8f},
-        {8.5f, 20.8f}, {11.8f, 20.8f}, {15.1f, 20.8f},
-        {15.1f, 13.8f}, {13.0f, 7.6f}
+        {5.4f * S, 10.1f * S}, {7.5f * S, 11.5f * S}, {8.5f * S, 13.8f * S},
+        {8.5f * S, 20.8f * S}, {11.8f * S, 20.8f * S}, {15.1f * S, 20.8f * S},
+        {15.1f * S, 13.8f * S}, {13.0f * S, 7.6f * S}
     };
     foxyIdx_ = 0;
 
     // 3. Nightmare Chica (Music Box in Kitchen CAM 6)
-    chicaPos_ = {19.30f, 14.90f};
+    chicaPos_ = {19.30f * S, 14.90f * S};
     chicaYaw_ = 180.f;
     chicaWalkCycle_ = 0.f;
     chicaPrevSin_ = 0.f;
     chicaState_ = ChicaState::Sleeping;
     chicaPatrol_ = {
-        {19.3f, 13.0f}, {19.3f, 11.2f}, {15.1f, 13.5f},
-        {15.1f, 17.5f}, {15.1f, 20.8f}, {11.8f, 20.8f}
+        {19.3f * S, 13.0f * S}, {19.3f * S, 11.2f * S}, {15.1f * S, 13.5f * S},
+        {15.1f * S, 17.5f * S}, {15.1f * S, 20.8f * S}, {11.8f * S, 20.8f * S}
     };
     chicaIdx_ = 0;
 
-    // 4. Withered Bonnie (Unstoppable 4-Stage Progression in Backstage CAM 5)
-    bonniePos_ = {2.78f, 4.55f};
+    // 4. Withered Bonnie (Unstoppable 4-Stage Progression in Backstage CAM 5, resettable ONLY at Stage 4 via Shock)
+    bonniePos_ = {2.78f * S, 4.55f * S};
     bonnieYaw_ = 82.f;
     bonnieWalkCycle_ = 0.f;
     bonniePrevSin_ = 0.f;
     bonnieStage_ = BonnieStage::Stage1_HeadDown;
     bonnieStageTimer_ = std::max(12.f, 24.f - (night - 1) * 2.5f);
     bonniePatrol_ = {
-        {4.8f, 5.25f}, {6.4f, 7.6f}, {8.5f, 13.5f},
-        {8.5f, 18.0f}, {8.5f, 20.8f}, {11.8f, 20.8f}
+        {4.8f * S, 5.25f * S}, {6.4f * S, 7.6f * S}, {8.5f * S, 13.5f * S},
+        {8.5f * S, 18.0f * S}, {8.5f * S, 20.8f * S}, {11.8f * S, 20.8f * S}
     };
     bonnieIdx_ = 0;
+}
+
+bool AnimatronicManager::tryShockBonnie(int night) {
+    if (bonnieStage_ != BonnieStage::Stage4_ExtremeCloseUp) {
+        return false;
+    }
+    bonnieStage_ = BonnieStage::Stage1_HeadDown;
+    bonniePos_ = {2.78f * S, 4.55f * S};
+    bonnieYaw_ = 82.f;
+    bonnieStageTimer_ = std::max(12.f, 24.f - (night - 1) * 2.5f);
+    return true;
 }
 
 bool AnimatronicManager::isLitByFlashlight(sf::Vector2f playerPos,
@@ -129,7 +141,7 @@ bool AnimatronicManager::isLitByFlashlight(sf::Vector2f playerPos,
     float tx = (targetPos.x - playerPos.x) / d;
     float tz = (targetPos.y - playerPos.y) / d;
     float dot = fx * tx + fz * tz;
-    if (dot < 0.88f) return false;
+    if (dot < 0.87f) return false;
     return world.hasLineOfSight(playerPos.x, playerPos.y, targetPos.x, targetPos.y);
 }
 
@@ -154,8 +166,7 @@ bool AnimatronicManager::isFaceLitByFlashlight(sf::Vector2f playerPos,
     float fz = -std::cos(yr) * std::cos(pr);
 
     float dot = (fx * dx + fy * dy + fz * dz) / d3;
-    // Tight 3D cone specifically aimed at Freddy's face (~21 degrees)
-    if (dot < 0.93f) return false;
+    if (dot < 0.92f) return false;
     return world.hasLineOfSight(playerPos.x, playerPos.y, targetPos.x, targetPos.y);
 }
 
@@ -191,20 +202,19 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             if (!freddySpots_.empty()) {
                 std::uniform_int_distribution<size_t> dist(0, freddySpots_.size() - 1);
                 sf::Vector2f nextSpot = freddySpots_[dist(rng)];
-                for (int tries = 0; tries < 6 && dist2D(nextSpot, playerPos) < 5.0f; ++tries) {
+                for (int tries = 0; tries < 6 && dist2D(nextSpot, playerPos) < 6.0f; ++tries) {
                     nextSpot = freddySpots_[dist(rng)];
                 }
                 freddyPos_ = nextSpot;
                 freddyYaw_ = yawTowards(freddyPos_, playerPos);
-                audio.play3D("freddy_laugh", AudioBus::Animatronic, {freddyPos_.x, 2.1f, freddyPos_.y}, 90.f, 0.92f);
+                audio.play3D("freddy_laugh", AudioBus::Animatronic, {freddyPos_.x, 2.6f, freddyPos_.y}, 90.f, 0.92f);
             }
         }
     } else {
-        // Freddy is actively hunting and trackable on cameras
-        bool seesPlayer = dist2D(freddyPos_, playerPos) < 12.0f &&
+        bool seesPlayer = dist2D(freddyPos_, playerPos) < 14.5f &&
                           world.hasLineOfSight(freddyPos_.x, freddyPos_.y, playerPos.x, playerPos.y);
         sf::Vector2f target = seesPlayer ? playerPos : freddyPatrol_[freddyIdx_];
-        float speed = seesPlayer ? (1.85f + night * 0.12f) : (1.35f + night * 0.08f);
+        float speed = seesPlayer ? (2.05f + night * 0.14f) : (1.50f + night * 0.10f);
         freddyPos_ = moveTowards(freddyPos_, target, speed, dt, world);
         freddyYaw_ = yawTowards(freddyPos_, target);
         freddyWalkCycle_ += dt * (seesPlayer ? 7.5f : 5.2f);
@@ -214,26 +224,25 @@ AIUpdateEvents AnimatronicManager::update(float dt,
         }
         freddyPrevSin_ = curSin;
 
-        if (!seesPlayer && dist2D(freddyPos_, target) < 0.7f) {
+        if (!seesPlayer && dist2D(freddyPos_, target) < 0.85f) {
             freddyIdx_ = (freddyIdx_ + 1) % freddyPatrol_.size();
         }
 
-        // Strict face-targeted flashlight check (+1 hour ONCE per encounter, then vanish for 90s)
-        if (flashlightOn && isFaceLitByFlashlight(playerPos, playerYawDeg, playerPitchDeg, playerEyeHeight, freddyPos_, 2.15f, world, 10.0f)) {
+        if (flashlightOn && isFaceLitByFlashlight(playerPos, playerYawDeg, playerPitchDeg, playerEyeHeight, freddyPos_, 2.62f, world, 12.0f)) {
             freddyFaceFlashTimer_ += dt;
-            if (freddyFaceFlashTimer_ >= 0.42f) {
+            if (freddyFaceFlashTimer_ >= 0.40f) {
                 freddyFaceFlashTimer_ = 0.f;
                 freddyState_ = FreddyState::Dormant;
-                freddyCycleTimer_ = 90.0f; // Synchronized next 90s interval
+                freddyCycleTimer_ = 90.0f;
                 ev.freddyRewardedHour = true;
-                audio.play3D("freddy_laugh", AudioBus::Animatronic, {freddyPos_.x, 2.1f, freddyPos_.y}, 85.f, 1.08f);
+                audio.play3D("freddy_laugh", AudioBus::Animatronic, {freddyPos_.x, 2.6f, freddyPos_.y}, 85.f, 1.08f);
             }
         } else {
             freddyFaceFlashTimer_ = std::max(0.f, freddyFaceFlashTimer_ - dt * 1.6f);
         }
 
         if (freddyState_ == FreddyState::Hunting &&
-            dist2D(freddyPos_, playerPos) < 1.18f &&
+            dist2D(freddyPos_, playerPos) < 1.38f &&
             world.hasLineOfSight(freddyPos_.x, freddyPos_.y, playerPos.x, playerPos.y)) {
             ev.killerName = "NIGHTMARE FREDDY";
             ev.killerModelIndex = 0;
@@ -247,18 +256,18 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     if (foxyStunTimer_ > 0.f) {
         foxyStunTimer_ = std::max(0.f, foxyStunTimer_ - dt);
     } else {
-        bool litFoxy = flashlightOn && isLitByFlashlight(playerPos, playerYawDeg, foxyPos_, world, 11.0f);
+        bool litFoxy = flashlightOn && isLitByFlashlight(playerPos, playerYawDeg, foxyPos_, world, 13.5f);
         if (litFoxy) {
-            foxyStunTimer_ = 5.0f; // Exact 5-second stun
+            foxyStunTimer_ = 5.0f;
             foxyChasing_ = false;
             ev.foxyStunned = true;
-            audio.play3D("foxy_stun", AudioBus::Animatronic, {foxyPos_.x, 2.0f, foxyPos_.y}, 92.f, 1.0f);
+            audio.play3D("foxy_stun", AudioBus::Animatronic, {foxyPos_.x, 2.5f, foxyPos_.y}, 92.f, 1.0f);
         } else {
-            bool seesPlayer = dist2D(foxyPos_, playerPos) < 12.5f &&
+            bool seesPlayer = dist2D(foxyPos_, playerPos) < 15.0f &&
                               world.hasLineOfSight(foxyPos_.x, foxyPos_.y, playerPos.x, playerPos.y);
             foxyChasing_ = seesPlayer;
             sf::Vector2f target = seesPlayer ? playerPos : foxyPatrol_[foxyIdx_];
-            float speed = seesPlayer ? (2.55f + night * 0.16f) : (1.70f + night * 0.11f);
+            float speed = seesPlayer ? (2.85f + night * 0.16f) : (1.90f + night * 0.11f);
             foxyPos_ = moveTowards(foxyPos_, target, speed, dt, world);
             foxyYaw_ = yawTowards(foxyPos_, target);
             foxyWalkCycle_ += dt * (seesPlayer ? 11.5f : 7.2f);
@@ -268,11 +277,11 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             }
             foxyPrevSin_ = curSin;
 
-            if (!seesPlayer && dist2D(foxyPos_, target) < 0.7f) {
+            if (!seesPlayer && dist2D(foxyPos_, target) < 0.85f) {
                 foxyIdx_ = (foxyIdx_ + 1) % foxyPatrol_.size();
             }
 
-            if (dist2D(foxyPos_, playerPos) < 1.25f && world.hasLineOfSight(foxyPos_.x, foxyPos_.y, playerPos.x, playerPos.y)) {
+            if (dist2D(foxyPos_, playerPos) < 1.42f && world.hasLineOfSight(foxyPos_.x, foxyPos_.y, playerPos.x, playerPos.y)) {
                 ev.killerName = "NIGHTMARE FOXY";
                 ev.killerModelIndex = 3;
                 return ev;
@@ -283,7 +292,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     // ---------------------------------------------------------
     // 3. NIGHTMARE CHICA — KITCHEN MUSIC BOX SYSTEM
     // ---------------------------------------------------------
-    float drainRate = 2.5f + (night - 1) * 0.42f;
+    float drainRate = 2.4f + (night - 1) * 0.42f;
     musicBoxLevel = std::max(0.f, musicBoxLevel - drainRate * dt);
 
     if (chicaState_ == ChicaState::Sleeping) {
@@ -304,10 +313,10 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             audio.play3D("clank_kitchen", AudioBus::Animatronic, {chicaPos_.x, 1.5f, chicaPos_.y}, 95.f, 1.05f);
         }
     } else {
-        bool seesPlayer = dist2D(chicaPos_, playerPos) < 11.5f &&
+        bool seesPlayer = dist2D(chicaPos_, playerPos) < 14.0f &&
                           world.hasLineOfSight(chicaPos_.x, chicaPos_.y, playerPos.x, playerPos.y);
         sf::Vector2f target = seesPlayer ? playerPos : chicaPatrol_[chicaIdx_];
-        float speed = seesPlayer ? (2.20f + night * 0.14f) : (1.50f + night * 0.10f);
+        float speed = seesPlayer ? (2.45f + night * 0.14f) : (1.70f + night * 0.10f);
         chicaPos_ = moveTowards(chicaPos_, target, speed, dt, world);
         chicaYaw_ = yawTowards(chicaPos_, target);
         chicaWalkCycle_ += dt * (seesPlayer ? 9.0f : 5.8f);
@@ -317,11 +326,11 @@ AIUpdateEvents AnimatronicManager::update(float dt,
         }
         chicaPrevSin_ = curSin;
 
-        if (!seesPlayer && dist2D(chicaPos_, target) < 0.7f) {
+        if (!seesPlayer && dist2D(chicaPos_, target) < 0.85f) {
             chicaIdx_ = (chicaIdx_ + 1) % chicaPatrol_.size();
         }
 
-        if (dist2D(chicaPos_, playerPos) < 1.25f && world.hasLineOfSight(chicaPos_.x, chicaPos_.y, playerPos.x, playerPos.y)) {
+        if (dist2D(chicaPos_, playerPos) < 1.42f && world.hasLineOfSight(chicaPos_.x, chicaPos_.y, playerPos.x, playerPos.y)) {
             ev.killerName = "NIGHTMARE CHICA";
             ev.killerModelIndex = 2;
             return ev;
@@ -329,7 +338,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     }
 
     // ---------------------------------------------------------
-    // 4. WITHERED BONNIE — UNSTOPPABLE 4-STAGE PROGRESSION
+    // 4. WITHERED BONNIE — 4-STAGE PROGRESSION + STAGE 4 POINTING
     // ---------------------------------------------------------
     if (bonnieStage_ != BonnieStage::ActiveHunt) {
         bonnieStageTimer_ -= dt;
@@ -338,26 +347,26 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             ev.bonnieStageChanged = true;
             if (bonnieStage_ == BonnieStage::Stage1_HeadDown) {
                 bonnieStage_ = BonnieStage::Stage2_RedEyes;
-                bonniePos_ = {2.78f, 4.55f};
+                bonniePos_ = {2.78f * S, 4.55f * S};
                 bonnieYaw_ = 78.f;
             } else if (bonnieStage_ == BonnieStage::Stage2_RedEyes) {
                 bonnieStage_ = BonnieStage::Stage3_ApproachingDoor;
-                bonniePos_ = {3.55f, 4.95f};
+                bonniePos_ = {3.42f * S, 4.88f * S};
                 bonnieYaw_ = 78.f;
             } else if (bonnieStage_ == BonnieStage::Stage3_ApproachingDoor) {
                 bonnieStage_ = BonnieStage::Stage4_ExtremeCloseUp;
-                bonniePos_ = {3.95f, 5.10f};
-                bonnieYaw_ = 78.f;
+                bonniePos_ = {3.68f * S, 5.00f * S};
+                bonnieYaw_ = 76.f;
             } else if (bonnieStage_ == BonnieStage::Stage4_ExtremeCloseUp) {
                 bonnieStage_ = BonnieStage::ActiveHunt;
                 audio.play3D("step_bonnie", AudioBus::Animatronic, {bonniePos_.x, 0.25f, bonniePos_.y}, 92.f, 0.85f);
             }
         }
     } else {
-        bool seesPlayer = dist2D(bonniePos_, playerPos) < 11.5f &&
+        bool seesPlayer = dist2D(bonniePos_, playerPos) < 14.0f &&
                           world.hasLineOfSight(bonniePos_.x, bonniePos_.y, playerPos.x, playerPos.y);
         sf::Vector2f target = seesPlayer ? playerPos : bonniePatrol_[bonnieIdx_];
-        float speed = seesPlayer ? (2.25f + night * 0.14f) : (1.60f + night * 0.10f);
+        float speed = seesPlayer ? (2.50f + night * 0.14f) : (1.80f + night * 0.10f);
         bonniePos_ = moveTowards(bonniePos_, target, speed, dt, world);
         bonnieYaw_ = yawTowards(bonniePos_, target);
         bonnieWalkCycle_ += dt * (seesPlayer ? 9.2f : 6.0f);
@@ -367,11 +376,11 @@ AIUpdateEvents AnimatronicManager::update(float dt,
         }
         bonniePrevSin_ = curSin;
 
-        if (!seesPlayer && dist2D(bonniePos_, target) < 0.7f) {
+        if (!seesPlayer && dist2D(bonniePos_, target) < 0.85f) {
             bonnieIdx_ = (bonnieIdx_ + 1) % bonniePatrol_.size();
         }
 
-        if (dist2D(bonniePos_, playerPos) < 1.25f && world.hasLineOfSight(bonniePos_.x, bonniePos_.y, playerPos.x, playerPos.y)) {
+        if (dist2D(bonniePos_, playerPos) < 1.42f && world.hasLineOfSight(bonniePos_.x, bonniePos_.y, playerPos.x, playerPos.y)) {
             ev.killerName = "WITHERED BONNIE";
             ev.killerModelIndex = 1;
             return ev;
@@ -392,10 +401,11 @@ void AnimatronicManager::renderAll3D() const {
 
     {
         float headPitch = (bonnieStage_ == BonnieStage::Stage1_HeadDown) ? -28.f : 4.f;
+        float armPoint = (bonnieStage_ == BonnieStage::Stage4_ExtremeCloseUp) ? -92.f : 0.f;
         glPushMatrix();
         glTranslatef(bonniePos_.x, 0.f, bonniePos_.y);
         glRotatef(bonnieYaw_, 0.f, 1.f, 0.f);
-        bonnieModel_.render(palBonnie_, &furBonnie_, bonnieWalkCycle_, bonnieStage_ == BonnieStage::ActiveHunt, headPitch);
+        bonnieModel_.render(palBonnie_, &furBonnie_, bonnieWalkCycle_, bonnieStage_ == BonnieStage::ActiveHunt, headPitch, 0.f, 0.f, 0.f, armPoint);
         glPopMatrix();
     }
 
@@ -419,45 +429,45 @@ void AnimatronicManager::renderAll3D() const {
 }
 
 void AnimatronicManager::renderKillerJumpscare(int idx, float progress, float shakeX, float shakeY) const {
-    // Rapid forward lunge from -2.9m to extreme close-up (-0.90m) matching Nightmare Foxy framing
+    // Rapid forward lunge from -3.1m to extreme close-up (-1.05m) facing directly toward camera (+Z -> camera at 0)
     float lungeT = std::min(1.f, progress / 0.13f);
     float easeLunge = 1.f - (1.f - lungeT) * (1.f - lungeT);
-    float zPos = -2.85f + easeLunge * 1.97f; // Stops at -0.88m: face fills screen!
+    float zPos = -3.10f + easeLunge * 2.02f;
 
     float t = progress * 1.75f;
     float headPitch = 0.f, headYaw = 0.f, headRoll = 0.f, jawOpen = 0.f, armCycle = 0.f;
-    float yOffset = -1.96f;
+    float yOffset = -2.42f; // Aligned to 1.24x scaled model eye height
 
-    if (idx == 0) { // Nightmare Freddy: heavy slamming roar + violent side-to-side thrash
+    if (idx == 0) {
         jawOpen = 14.f + 12.f * std::abs(std::sin(t * 24.f));
         headYaw = std::sin(t * 28.f) * 14.f;
         headRoll = std::cos(t * 22.f) * 9.f;
         headPitch = -4.f + std::sin(t * 18.f) * 8.f;
         armCycle = t * 14.f;
-    } else if (idx == 1) { // Withered Bonnie: eerie tilted head + jittering jaw + lunging reach
+    } else if (idx == 1) {
         jawOpen = 16.f + 10.f * std::abs(std::sin(t * 32.f));
         headRoll = -16.f + std::sin(t * 26.f) * 15.f;
         headYaw = std::cos(t * 20.f) * 11.f;
         armCycle = t * 12.f;
-        yOffset = -2.02f;
-    } else if (idx == 2) { // Nightmare Chica: wide gaping jaw chomps + rapid pecking head snap
+        yOffset = -2.48f;
+    } else if (idx == 2) {
         jawOpen = 18.f + 14.f * std::abs(std::sin(t * 30.f));
         headPitch = -8.f + std::sin(t * 34.f) * 14.f;
         headRoll = std::sin(t * 19.f) * 7.f;
         armCycle = t * 13.f;
-        yOffset = -1.92f;
-    } else { // Nightmare Foxy: lightning lunge + wide snapping snout + aggressive diagonal tilt
+        yOffset = -2.38f;
+    } else {
         jawOpen = 20.f + 13.f * std::abs(std::sin(t * 36.f));
         headRoll = 12.f * std::sin(t * 29.f);
         headYaw = -8.f + 16.f * std::cos(t * 25.f);
         headPitch = 5.f + 10.f * std::sin(t * 31.f);
         armCycle = t * 16.f;
-        yOffset = -2.05f;
+        yOffset = -2.52f;
     }
 
     glPushMatrix();
     glTranslatef(shakeX * 0.055f, yOffset + shakeY * 0.055f, zPos);
-    glRotatef(180.f, 0.f, 1.f, 0.f);
+    // Model front is +Z, so 0 deg Y-rotation faces directly toward the player's camera at (0,0,0)!
     if (idx == 0) {
         freddyModel_.render(palFreddy_, &furFreddy_, armCycle, true, headPitch, jawOpen, headYaw, headRoll);
     } else if (idx == 1) {
