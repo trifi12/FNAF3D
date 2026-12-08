@@ -184,7 +184,8 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font,
     title.setPosition({72.f, 38.f});
     target.draw(title);
 
-    int stg = static_cast<int>(bonnieStage);
+    int rawStg = static_cast<int>(bonnieStage);
+    int stg = (rawStg == 5) ? 4 : std::min(4, rawStg);
     if (currentCam_ == CamId::CAM_5) {
         sf::Text bWarn(font, "BACKSTAGE ANOMALY: STAGE " + std::to_string(std::min(4, stg)) + " / 4", 15);
         bWarn.setFillColor(stg >= 3 ? sf::Color(255, 85, 85) : sf::Color(235, 200, 110));

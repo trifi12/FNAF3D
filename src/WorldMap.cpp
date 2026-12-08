@@ -272,12 +272,12 @@ void WorldMap::buildFNAF1Pizzeria() {
     doors_.push_back({18.05f, 28.30f, 2.40f, false, 0.f, "RIGHT DOOR"});
 
     // 6 Spare Fuses distributed across the expanded pizzeria
-    fuses_.push_back({3.6f, 5.5f, false, 0.f, "Backstage"});
-    fuses_.push_back({3.0f, 20.0f, false, 0.f, "Playroom"});
-    fuses_.push_back({6.5f, 27.5f, false, 0.f, "Supply Closet"});
-    fuses_.push_back({25.5f, 20.0f, false, 0.f, "Kitchen"});
-    fuses_.push_back({31.5f, 4.5f, false, 0.f, "Arcade Room"});
-    fuses_.push_back({35.0f, 22.0f, false, 0.f, "Storage Warehouse"});
+    fuses_.push_back({4.2f, 5.6f, false, 0.f, "Backstage"});
+    fuses_.push_back({4.6f, 20.2f, false, 0.f, "Playroom"});
+    fuses_.push_back({6.6f, 27.5f, false, 0.f, "Supply Closet"});
+    fuses_.push_back({25.2f, 19.6f, false, 0.f, "Kitchen"});
+    fuses_.push_back({31.5f, 4.2f, false, 0.f, "Arcade Room"});
+    fuses_.push_back({34.2f, 23.0f, false, 0.f, "Storage Warehouse"});
 
     buildNavGraph();
 }
