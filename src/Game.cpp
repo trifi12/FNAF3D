@@ -300,7 +300,7 @@ void Game::processEvents() {
                         flashlightOn_ = !flashlightOn_;
                         audio_.play("light_buzz", AudioBus::SFX, 60.f, flashlightOn_ ? 1.1f : 0.85f);
                     }
-                } else if (kp->code == sf::Keyboard::Key::Space || kp->code == sf::Keyboard::Key::M) {
+                } else if (kp->code == sf::Keyboard::Key::Space) {
                     if (cameras_.isBlackedOut()) {
                         audio_.play("light_buzz", AudioBus::SFX, 45.f, 0.7f);
                     } else {
@@ -348,7 +348,7 @@ void Game::processEvents() {
                     }
                     if (!acted && !carryingFuse_) {
                         for (auto& f : world_.getFuses()) {
-                            if (!f.collected && std::hypot(playerPos_.x - f.x, playerPos_.y - f.z) < 2.2f) {
+                            if (!f.collected && std::hypot(playerPos_.x - f.x, playerPos_.y - f.z) < 2.6f) {
                                 f.collected = true;
                                 f.respawnTimer = 45.f;
                                 carryingFuse_ = true;
@@ -360,9 +360,10 @@ void Game::processEvents() {
                             }
                         }
                     }
-                    if (!acted && carryingFuse_) {
+                } else if (kp->code == sf::Keyboard::Key::M) {
+                    if (!cameras_.isOpen() && carryingFuse_) {
                         sf::Vector2f fb = world_.getFuseBoxPos();
-                        if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.6f) {
+                        if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.8f) {
                             carryingFuse_ = false;
                             battery_ = std::min(100.f, battery_ + 45.f);
                             bannerText_ = "POWER RESTORED (+45% BATTERY)";
@@ -582,30 +583,17 @@ void Game::update(float dt) {
     audio_.setListener({playerPos_.x, eyeHeight_, playerPos_.y}, playerYaw_);
 
     interactPrompt_.clear();
-    for (const auto& d : world_.getDoors()) {
-        if (std::hypot(playerPos_.x - d.x, playerPos_.y - d.z) < 2.8f) {
-            interactPrompt_ = "[E] " + std::string(d.closed ? "OPEN " : "CLOSE ") + d.sideName;
-            break;
-        }
-    }
-    if (interactPrompt_.empty() && !carryingFuse_) {
+    if (!carryingFuse_) {
         for (const auto& f : world_.getFuses()) {
-            if (!f.collected && std::hypot(playerPos_.x - f.x, playerPos_.y - f.z) < 2.2f) {
+            if (!f.collected && std::hypot(playerPos_.x - f.x, playerPos_.y - f.z) < 2.6f) {
                 interactPrompt_ = "[E] PICK UP FUSE (" + f.roomName + ")";
                 break;
             }
         }
-    }
-    if (interactPrompt_.empty() && carryingFuse_) {
+    } else {
         sf::Vector2f fb = world_.getFuseBoxPos();
-        if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.6f) {
-            interactPrompt_ = "[E] INSERT FUSE INTO POWER BOX";
-        }
-    }
-    if (interactPrompt_.empty()) {
-        sf::Vector2f mb = world_.getMusicBoxPos();
-        if (std::hypot(playerPos_.x - mb.x, playerPos_.y - mb.y) < 3.0f) {
-            interactPrompt_ = "HOLD [R] WIND MUSIC BOX (KEEP CHICA ASLEEP)";
+        if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.8f) {
+            interactPrompt_ = "PRESS M TO INSERT FUSE";
         }
     }
 
@@ -664,9 +652,25 @@ void Game::update(float dt) {
         bannerText_ = "FOXY STUNNED FOR 5.0 SECONDS!";
         bannerTimer_ = 2.4f;
     }
-    if (ev.chicaWokeUp) {
-        bannerText_ = "WARNING: CHICA WOKE UP IN THE KITCHEN!";
+    if (ev.foxyEscaped) {
+        bannerText_ = "FOXY HAS LEFT PIRATE COVE! WATCH THE LEFT DOOR!";
         bannerTimer_ = 3.2f;
+    }
+    if (ev.foxyBlockedAtDoor) {
+        bannerText_ = "FOXY BLOCKED AT LEFT DOOR - RETURNING TO PIRATE COVE!";
+        bannerTimer_ = 3.0f;
+    }
+    if (ev.chicaWokeUp) {
+        bannerText_ = "MUSIC BOX EMPTY! WIND IT IN 5.0 SECONDS OR CHICA HUNTS!";
+        bannerTimer_ = 3.6f;
+    }
+    if (ev.chicaRecovered) {
+        bannerText_ = "MUSIC BOX RESTORED - CHICA RETURNING TO KITCHEN!";
+        bannerTimer_ = 2.6f;
+    }
+    if (ev.bonnieFlickerStarted) {
+        bannerText_ = "DANGER: BONNIE IMMINENT - SHOCK CAM 5 WITHIN 3.0 SECONDS!";
+        bannerTimer_ = 3.0f;
     }
 
     if (ev.killerModelIndex >= 0) {
@@ -818,7 +822,11 @@ void Game::render() {
             float rad = playerYaw_ * (kPi / 180.f);
             float sx = std::cos(rad) * bobX;
             float sz = std::sin(rad) * bobX;
-            render3DWorld({playerPos_.x + sx, eyeHeight_ + bobY, playerPos_.y + sz}, playerYaw_, playerPitch_, 70.f, flashlightOn_, false);
+            bool flickerLit = true;
+            if (animatronics_.isFlashlightFlickering()) {
+                flickerLit = (std::sin(elapsed_ * 42.f) + std::cos(elapsed_ * 67.f)) > -0.15f;
+            }
+            render3DWorld({playerPos_.x + sx, eyeHeight_ + bobY, playerPos_.y + sz}, playerYaw_, playerPitch_, 70.f, flashlightOn_ && flickerLit, false);
         }
         renderHUD();
 
@@ -1102,7 +1110,7 @@ void Game::renderExtras() {
     struct Bio { std::string name; std::string height; std::string mech; };
     const std::array<Bio, 4> bios = {{
         {"NIGHTMARE FREDDY", "3.16 m", "SYNCHRONIZED 90s HUNT: Spawns every 90 seconds. Locate him and shine your flashlight directly on his face to defeat him and advance +1 Hour."},
-        {"WITHERED BONNIE (FNAF 2)", "3.28 m", "4-STAGE PROGRESSION + SHOCK: Advances in Backstage (CAM 5). At Stage 4 he points at the camera—press [X] or click SHOCK to reset him (2s cam blackout)."},
+        {"WITHERED BONNIE (FNAF 2)", "3.28 m", "4-STAGE PROGRESSION + SHOCK: Advances in Backstage (CAM 5). At Stage 4 he points at the camera-press [X] or click SHOCK to reset him (2s cam blackout)."},
         {"NIGHTMARE CHICA & CUPCAKE", "3.10 m", "MUSIC BOX MECHANIC: Sleeps in the Kitchen (CAM 6). Hold [R] at the Office Music Box to keep her asleep; if neglected, she wakes and hunts."},
         {"NIGHTMARE FOXY", "3.35 m", "4-STAGE PIRATE COVE & FREE-ROAM: Gradually opens Pirate Cove curtains (CAM 1C) across 3 stages, then escapes at Stage 4 to roam the pizzeria. Shine your flashlight at him to stun for 5.0 seconds."}
     }};
@@ -1148,7 +1156,7 @@ void Game::renderExtras() {
     nav.setPosition({95.f, 435.f});
     window_.draw(nav);
 
-    sf::Text about(monoFont_, "CREATED BY: TREETIFY\nFIVE NIGHTS AT NIGHTMARES — C++17 / SFML 3 / OpenGL 3D", 19);
+    sf::Text about(monoFont_, "CREATED BY: TREETIFY\nFIVE NIGHTS AT NIGHTMARES - C++17 / SFML 3 / OpenGL 3D", 19);
     about.setLineSpacing(1.45f);
     about.setFillColor(sf::Color(215, 185, 185));
     about.setPosition({95.f, 535.f});
@@ -1171,14 +1179,14 @@ void Game::renderHUD() {
     window_.draw(nightTxt);
 
     if (!cameras_.isOpen()) {
-        sf::RectangleShape ctrlBg({990.f, 30.f});
+        sf::RectangleShape ctrlBg({1065.f, 30.f});
         ctrlBg.setPosition({24.f, 22.f});
         ctrlBg.setFillColor(sf::Color(8, 10, 14, 175));
         ctrlBg.setOutlineThickness(1.f);
         ctrlBg.setOutlineColor(sf::Color(70, 75, 90, 180));
         window_.draw(ctrlBg);
 
-        std::string ctrlLine = "[WASD] Move | [SHIFT] Sprint | [C] Crouch | [F] Light | [Q] Left Door | [T] Right Door | [E] Interact | [R] Music Box | [SPACE] Cams | [L] Cursor";
+        std::string ctrlLine = "[WASD] Move | [SHIFT] Sprint | [C] Crouch | [F] Light | [Q] Left Door | [T] Right Door | [E] Fuse | [M] Insert Fuse | [R] Music Box | [SPACE] Cams | [L] Cursor";
         sf::Text ctrlTxt(monoFont_, ctrlLine, 11);
         ctrlTxt.setFillColor(sf::Color(215, 220, 230));
         ctrlTxt.setPosition({34.f, 30.f});
@@ -1230,13 +1238,13 @@ void Game::renderHUD() {
 
         if (!interactPrompt_.empty()) {
             sf::Text pr(monoFont_, interactPrompt_, 16);
-            pr.setFillColor(sf::Color(255, 235, 145));
+            pr.setFillColor(sf::Color(235, 240, 245));
             sf::FloatRect pb = pr.getLocalBounds();
             sf::RectangleShape pill({pb.size.x + 28.f, 32.f});
             pill.setPosition({(1280.f - pill.getSize().x) * 0.5f, 412.f});
             pill.setFillColor(sf::Color(10, 12, 16, 200));
             pill.setOutlineThickness(1.f);
-            pill.setOutlineColor(sf::Color(200, 180, 100));
+            pill.setOutlineColor(sf::Color(150, 160, 175));
             window_.draw(pill);
             pr.setPosition({(1280.f - pb.size.x) * 0.5f, 418.f});
             window_.draw(pr);
