@@ -63,7 +63,7 @@ private:
     std::vector<DustMote> dust_;
 
     // Player & Survival State (1.75m height -> 1.62m eye)
-    sf::Vector2f playerPos_{11.80f * WorldMap::kMapScale, 20.90f * WorldMap::kMapScale};
+    sf::Vector2f playerPos_{15.0f, 28.2f};
     float playerYaw_ = 0.f;
     float playerPitch_ = 0.f;
     float eyeHeight_ = 1.62f;

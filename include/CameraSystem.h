@@ -15,9 +15,13 @@ enum class CamId {
     CAM_3,      // Supply Closet
     CAM_4A,     // East Hall
     CAM_4B,     // East Hall Corner
-    CAM_5,      // Backstage (Withered Bonnie!)
-    CAM_6,      // Kitchen (Audio Only / Chica)
-    CAM_7,      // Restrooms
+    CAM_5,      // Backstage (Withered Bonnie)
+    CAM_6,      // Kitchen (Nightmare Chica - Live 3D!)
+    CAM_7,      // Expanded Restrooms
+    CAM_8,      // Arcade Room
+    CAM_9,      // Children's Playroom
+    CAM_10,     // Storage Warehouse
+    CAM_11,     // Party & Maintenance Room
     Count
 };
 
@@ -66,9 +70,13 @@ private:
     float blackoutTimer_ = 0.f;
 
     sf::Texture staticTex_;
+    sf::Texture warningTex_;
+    bool warningLoaded_ = false;
     sf::FloatRect flashBtnRect_{{44.f, 112.f}, {226.f, 36.f}};
     sf::FloatRect shockBtnRect_{{44.f, 156.f}, {226.f, 38.f}};
     std::array<CamNode, static_cast<size_t>(CamId::Count)> nodes_;
+
+    static CamNode makeCam(const std::string& code, const std::string& name, sf::Vector3f pos, sf::Vector3f target, sf::FloatRect btn, bool hasLight);
 };
 
 } // namespace fnn

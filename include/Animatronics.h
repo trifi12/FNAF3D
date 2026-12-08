@@ -19,6 +19,13 @@ enum class BonnieStage {
     ActiveHunt = 5
 };
 
+enum class FoxyStage {
+    Stage1_CurtainsClosed = 1,
+    Stage2_SlightlyOpen = 2,
+    Stage3_FullyOpen = 3,
+    Stage4_FreeRoam = 4
+};
+
 enum class ChicaState {
     Sleeping,
     Waking,
@@ -34,6 +41,7 @@ struct AIUpdateEvents {
     bool freddySpawned = false;
     bool freddyRewardedHour = false;
     bool foxyStunned = false;
+    bool foxyEscaped = false;
     bool chicaWokeUp = false;
     bool bonnieStageChanged = false;
     std::string killerName;
@@ -64,6 +72,7 @@ public:
     void renderKillerJumpscare(int idx, float progress, float shakeX, float shakeY) const;
 
     BonnieStage getBonnieStage() const { return bonnieStage_; }
+    FoxyStage getFoxyStage() const { return foxyStage_; }
     ChicaState getChicaState() const { return chicaState_; }
     FreddyState getFreddyState() const { return freddyState_; }
     float getFreddyCycleTimer() const { return freddyCycleTimer_; }
@@ -80,42 +89,43 @@ private:
     AnimatronicPalette palChica_{{168, 142, 34}, {205, 182, 85}, {225, 115, 25}, {255, 22, 22}};
     AnimatronicPalette palFoxy_{{132, 36, 32}, {175, 95, 80}, {140, 145, 155}, {255, 22, 22}};
 
+    // 1. Freddy Fazbear (Free-Roam NavMesh + 90-Second Cycle)
     FreddyState freddyState_ = FreddyState::Dormant;
-    sf::Vector2f freddyPos_{13.0f, 1.8f};
+    sf::Vector2f freddyPos_{16.0f, 2.0f};
+    sf::Vector2f freddyGoal_{16.0f, 9.2f};
     float freddyYaw_ = 0.f;
     float freddyWalkCycle_ = 0.f;
     float freddyPrevSin_ = 0.f;
     float freddyCycleTimer_ = 90.0f;
     float freddyFaceFlashTimer_ = 0.f;
-    std::vector<sf::Vector2f> freddySpots_;
-    std::vector<sf::Vector2f> freddyPatrol_;
-    size_t freddyIdx_ = 0;
+    std::vector<sf::Vector2f> roamSpots_;
 
-    sf::Vector2f foxyPos_{2.85f, 10.1f};
+    // 2. Nightmare Foxy (4-Stage Pirate Cove + NavMesh Free-Roam)
+    FoxyStage foxyStage_ = FoxyStage::Stage1_CurtainsClosed;
+    float foxyStageTimer_ = 16.f;
+    sf::Vector2f foxyPos_{3.1f, 12.9f};
+    sf::Vector2f foxyGoal_{16.0f, 9.2f};
     float foxyYaw_ = 90.f;
     float foxyWalkCycle_ = 0.f;
     float foxyPrevSin_ = 0.f;
     float foxyStunTimer_ = 0.f;
     bool foxyChasing_ = false;
-    std::vector<sf::Vector2f> foxyPatrol_;
-    size_t foxyIdx_ = 0;
 
-    sf::Vector2f chicaPos_{19.3f, 14.9f};
-    float chicaYaw_ = 180.f;
+    // 3. Nightmare Chica (Kitchen CAM 6 + NavMesh Free-Roam)
+    sf::Vector2f chicaPos_{24.8f, 20.5f};
+    sf::Vector2f chicaGoal_{19.7f, 28.3f};
+    float chicaYaw_ = 0.f;
     float chicaWalkCycle_ = 0.f;
     float chicaPrevSin_ = 0.f;
     ChicaState chicaState_ = ChicaState::Sleeping;
-    std::vector<sf::Vector2f> chicaPatrol_;
-    size_t chicaIdx_ = 0;
 
-    sf::Vector2f bonniePos_{2.78f, 4.55f};
-    float bonnieYaw_ = 82.f;
+    // 4. Withered Bonnie (Backstage CAM 5 4-Stage + Immediate Collision Jumpscare)
+    sf::Vector2f bonniePos_{2.8f, 6.2f};
+    float bonnieYaw_ = 85.f;
     float bonnieWalkCycle_ = 0.f;
     float bonniePrevSin_ = 0.f;
     float bonnieStageTimer_ = 18.f;
     BonnieStage bonnieStage_ = BonnieStage::Stage1_HeadDown;
-    std::vector<sf::Vector2f> bonniePatrol_;
-    size_t bonnieIdx_ = 0;
 
     bool isLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, sf::Vector2f targetPos, const WorldMap& world, float maxDist = 13.5f) const;
     bool isFaceLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, float playerPitchDeg, float playerEyeY, sf::Vector2f targetPos, float targetFaceY, const WorldMap& world, float maxDist = 12.0f) const;

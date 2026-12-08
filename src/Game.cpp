@@ -45,7 +45,7 @@ Game::Game()
     cameras_.init("assets/textures");
     animatronics_.loadModelsAndTextures("assets/models", "assets/textures");
 
-    std::uniform_real_distribution<float> rx(2.f, 28.f), ry(0.4f, 3.6f), rz(1.f, 27.f), rv(-0.08f, 0.08f);
+    std::uniform_real_distribution<float> rx(2.f, 39.f), ry(0.4f, 3.6f), rz(1.f, 31.f), rv(-0.08f, 0.08f);
     for (int i = 0; i < 180; ++i) {
         dust_.push_back({rx(rng_), ry(rng_), rz(rng_), rv(rng_), rv(rng_) * 0.4f, rv(rng_)});
     }
@@ -178,6 +178,16 @@ void Game::triggerShock() {
         bannerText_ = "BONNIE SHOCKED! CAMERA SYSTEM REBOOTING (2.0s)...";
         bannerTimer_ = 2.4f;
         setMouseLocked(true);
+    } else {
+        // Shocking at Stage 1, 2, or 3 fails and immediately triggers Withered Bonnie's jumpscare!
+        killerIdx_ = 1;
+        killerName_ = "WITHERED BONNIE";
+        jumpscareTimer_ = kJumpscareDuration;
+        screen_ = Screen::Jumpscare;
+        cameras_.close();
+        audio_.stopMusicBox();
+        audio_.playJumpscare();
+        setMouseLocked(false);
     }
 }
 
@@ -621,7 +631,7 @@ void Game::update(float dt) {
         }
     }
 
-    world_.update(dt);
+    world_.update(dt, static_cast<int>(animatronics_.getFoxyStage()));
     cameras_.update(dt);
     audio_.setMusicBoxActive(musicBox_ > 5.f);
 
@@ -1094,7 +1104,7 @@ void Game::renderExtras() {
         {"NIGHTMARE FREDDY", "3.16 m", "SYNCHRONIZED 90s HUNT: Spawns every 90 seconds. Locate him and shine your flashlight directly on his face to defeat him and advance +1 Hour."},
         {"WITHERED BONNIE (FNAF 2)", "3.28 m", "4-STAGE PROGRESSION + SHOCK: Advances in Backstage (CAM 5). At Stage 4 he points at the camera—press [X] or click SHOCK to reset him (2s cam blackout)."},
         {"NIGHTMARE CHICA & CUPCAKE", "3.10 m", "MUSIC BOX MECHANIC: Sleeps in the Kitchen (CAM 6). Hold [R] at the Office Music Box to keep her asleep; if neglected, she wakes and hunts."},
-        {"NIGHTMARE FOXY", "3.35 m", "FLASHLIGHT STUN: Fast and unpredictable stalker. Shine your flashlight directly at Foxy to stun him for exactly 5.0 seconds."}
+        {"NIGHTMARE FOXY", "3.35 m", "4-STAGE PIRATE COVE & FREE-ROAM: Gradually opens Pirate Cove curtains (CAM 1C) across 3 stages, then escapes at Stage 4 to roam the pizzeria. Shine your flashlight at him to stun for 5.0 seconds."}
     }};
 
     const auto& b = bios[static_cast<size_t>(extrasIdx_)];
@@ -1110,7 +1120,25 @@ void Game::renderExtras() {
     bName.setPosition({125.f, 185.f});
     window_.draw(bName);
 
-    sf::Text bMech(monoFont_, b.mech, 18);
+    auto wrapText = [](const std::string& input, size_t maxCols) {
+        std::istringstream iss(input);
+        std::string word, line, out;
+        while (iss >> word) {
+            if (line.empty()) {
+                line = word;
+            } else if (line.size() + 1 + word.size() <= maxCols) {
+                line += " " + word;
+            } else {
+                out += line + "\n";
+                line = word;
+            }
+        }
+        if (!line.empty()) out += line;
+        return out;
+    };
+
+    sf::Text bMech(monoFont_, wrapText(b.mech, 78), 18);
+    bMech.setLineSpacing(1.38f);
     bMech.setFillColor(sf::Color(225, 220, 225));
     bMech.setPosition({125.f, 245.f});
     window_.draw(bMech);
@@ -1120,9 +1148,10 @@ void Game::renderExtras() {
     nav.setPosition({95.f, 435.f});
     window_.draw(nav);
 
-    sf::Text about(monoFont_, "PUBLISHER / DEVELOPER: treetify\nFIVE NIGHTS AT NIGHTMARES — C++17 / SFML 3 / OpenGL 3D", 18);
-    about.setFillColor(sf::Color(185, 175, 180));
-    about.setPosition({95.f, 540.f});
+    sf::Text about(monoFont_, "CREATED BY: TREETIFY\nFIVE NIGHTS AT NIGHTMARES — C++17 / SFML 3 / OpenGL 3D", 19);
+    about.setLineSpacing(1.45f);
+    about.setFillColor(sf::Color(215, 185, 185));
+    about.setPosition({95.f, 535.f});
     window_.draw(about);
 }
 

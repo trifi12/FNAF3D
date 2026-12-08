@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <queue>
 
 namespace fnn {
 
@@ -24,7 +26,7 @@ bool WorldMap::loadTextures(const std::string& texDir) {
 }
 
 void WorldMap::addBox(float x, float y, float z, float sx, float sy, float sz, int texKind, bool solid) {
-    boxes_.push_back({x * kMapScale, y, z * kMapScale, sx * kMapScale, sy, sz * kMapScale, texKind, solid});
+    boxes_.push_back({x, y, z, sx, sy, sz, texKind, solid});
 }
 
 void WorldMap::addWallSegment(float x1, float z1, float x2, float z2, int texKind) {
@@ -33,8 +35,19 @@ void WorldMap::addWallSegment(float x1, float z1, float x2, float z2, int texKin
     addBox(minX, 0.f, minZ, maxX - minX, kCeilingH, maxZ - minZ, texKind, true);
 }
 
+void WorldMap::addWallPoster(float wallX, float wallZ, int normalX, int normalZ, float yBottom, float width, float height, int texKind) {
+    const float thick = 0.03f;
+    if (normalX != 0) {
+        float x = (normalX > 0) ? wallX : (wallX - thick);
+        addBox(x, yBottom, wallZ - width * 0.5f, thick, height, width, texKind, false);
+    } else {
+        float z = (normalZ > 0) ? wallZ : (wallZ - thick);
+        addBox(wallX - width * 0.5f, yBottom, z, width, height, thick, texKind, false);
+    }
+}
+
 void WorldMap::addDetailedTable(float cx, float cz) {
-    const float tw = 2.4f, td = 1.2f;
+    const float tw = 2.6f, td = 1.3f;
     float x = cx - tw * 0.5f, z = cz - td * 0.5f;
     addBox(x, 0.76f, z, tw, 0.09f, td, 4, true);
     addBox(x + 0.1f, 0.f, z + 0.1f, 0.08f, 0.76f, 0.08f, 3, false);
@@ -42,11 +55,11 @@ void WorldMap::addDetailedTable(float cx, float cz) {
     addBox(x + 0.1f, 0.f, z + td - 0.18f, 0.08f, 0.76f, 0.08f, 3, false);
     addBox(x + tw - 0.18f, 0.f, z + td - 0.18f, 0.08f, 0.76f, 0.08f, 3, false);
     addBox(x + 0.45f, 0.85f, z + 0.25f, 0.24f, 0.03f, 0.24f, 5, false);
-    addBox(x + 1.65f, 0.85f, z + 0.65f, 0.24f, 0.03f, 0.24f, 5, false);
-    addBox(x + 1.10f, 0.85f, z + 0.45f, 0.18f, 0.24f, 0.18f, 1, false);
-    for (float ox : {0.4f, 1.55f}) {
+    addBox(x + 1.85f, 0.85f, z + 0.75f, 0.24f, 0.03f, 0.24f, 5, false);
+    addBox(x + 1.20f, 0.85f, z + 0.50f, 0.18f, 0.24f, 0.18f, 1, false);
+    for (float ox : {0.45f, 1.70f}) {
         for (int side : {-1, 1}) {
-            float czPos = (side < 0) ? (z - 0.48f) : (z + td + 0.08f);
+            float czPos = (side < 0) ? (z - 0.50f) : (z + td + 0.10f);
             addBox(x + ox, 0.44f, czPos, 0.44f, 0.06f, 0.40f, 2, true);
             addBox(x + ox + 0.02f, 0.f, czPos + 0.02f, 0.06f, 0.44f, 0.06f, 3, false);
             addBox(x + ox + 0.36f, 0.f, czPos + 0.32f, 0.06f, 0.44f, 0.06f, 3, false);
@@ -56,116 +69,345 @@ void WorldMap::addDetailedTable(float cx, float cz) {
     }
 }
 
+void WorldMap::addArcadeCabinet(float x, float z, bool faceSouth) {
+    addBox(x, 0.f, z, 0.85f, 1.95f, 0.80f, 3, true);
+    float screenZ = faceSouth ? (z + 0.78f) : (z - 0.03f);
+    addBox(x + 0.12f, 1.05f, screenZ, 0.61f, 0.48f, 0.05f, 5, false); // CRT screen
+    addBox(x + 0.08f, 1.65f, screenZ, 0.69f, 0.22f, 0.05f, 1, false); // Neon marquee
+}
+
+void WorldMap::addBathroomStall(float x, float z, float w, float d, bool doorEast) {
+    addBox(x, 0.f, z, w, 2.2f, 0.08f, 3, true);
+    addBox(x, 0.f, z + d, w, 2.2f, 0.08f, 3, true);
+    if (doorEast) {
+        addBox(x, 0.f, z, 0.08f, 2.2f, d, 3, true);
+    } else {
+        addBox(x + w, 0.f, z, 0.08f, 2.2f, d, 3, true);
+    }
+    // Toilet bowl + tank
+    addBox(x + w * 0.35f, 0.f, z + d * 0.32f, 0.46f, 0.44f, 0.54f, 4, true);
+    addBox(x + w * 0.35f, 0.44f, z + d * 0.20f, 0.46f, 0.42f, 0.20f, 4, false);
+}
+
 void WorldMap::buildFNAF1Pizzeria() {
     boxes_.clear();
     doors_.clear();
     fuses_.clear();
+    curtainOpenAnim_ = 0.f;
 
-    // 1. SHOW STAGE (expanded 1.24x)
-    addWallSegment(9.12f, 0.20f, 16.88f, 0.50f, 1);
-    addWallSegment(9.12f, 0.50f, 9.42f, 2.79f, 1);
-    addWallSegment(16.58f, 0.50f, 16.88f, 2.79f, 1);
-    addBox(9.42f, 0.f, 0.50f, 7.16f, 0.45f, 2.29f, 2, true);
-    addBox(9.42f, 0.45f, 0.50f, 0.65f, 3.60f, 2.1f, 1, true);
-    addBox(15.93f, 0.45f, 0.50f, 0.65f, 3.60f, 2.1f, 1, true);
-    addBox(12.95f, 0.45f, 2.35f, 0.10f, 1.45f, 0.10f, 3, false);
+    // ---------------------------------------------------------
+    // 1. SHOW STAGE (x: 11.5..20.5, z: 0.4..3.5)
+    // ---------------------------------------------------------
+    addWallSegment(11.2f, 0.1f, 20.8f, 0.4f, 1);
+    addWallSegment(11.2f, 0.4f, 11.5f, 3.5f, 1);
+    addWallSegment(20.5f, 0.4f, 20.8f, 3.5f, 1);
+    addBox(11.5f, 0.f, 0.4f, 9.0f, 0.48f, 3.1f, 2, true);
+    addBox(11.5f, 0.48f, 0.4f, 0.75f, 3.60f, 2.8f, 1, true);
+    addBox(19.75f, 0.48f, 0.4f, 0.75f, 3.60f, 2.8f, 1, true);
+    addBox(15.95f, 0.48f, 3.0f, 0.10f, 1.45f, 0.10f, 3, false);
 
-    // 2. DINING AREA
-    addWallSegment(4.55f, 2.49f, 9.42f, 2.79f, 0);
-    addWallSegment(16.58f, 2.49f, 21.44f, 2.79f, 0);
-    addWallSegment(4.55f, 2.79f, 4.85f, 4.35f, 0);
-    addWallSegment(4.55f, 6.15f, 4.85f, 9.20f, 0);
-    addWallSegment(4.55f, 11.00f, 4.85f, 12.39f, 0);
-    addWallSegment(21.14f, 2.79f, 21.44f, 6.50f, 0);
-    addWallSegment(21.14f, 8.30f, 21.44f, 12.39f, 0);
-    addWallSegment(4.55f, 12.39f, 7.40f, 12.69f, 0);
-    addWallSegment(9.60f, 12.39f, 14.00f, 12.69f, 0);
-    addWallSegment(16.20f, 12.39f, 18.40f, 12.69f, 0);
-    addWallSegment(20.20f, 12.39f, 21.44f, 12.69f, 0);
+    // ---------------------------------------------------------
+    // 2. DINING AREA (x: 6.0..26.0, z: 3.5..16.5)
+    // ---------------------------------------------------------
+    addWallSegment(5.7f, 3.2f, 11.5f, 3.5f, 0);
+    addWallSegment(20.5f, 3.2f, 26.3f, 3.5f, 0);
+    // West Dining Wall: doors to Backstage (z=5.5..7.7), Pirate Cove (z=11.8..14.0)
+    addWallSegment(5.7f, 3.5f, 6.0f, 5.5f, 0);
+    addWallSegment(5.7f, 7.7f, 6.0f, 11.8f, 0);
+    addWallSegment(5.7f, 14.0f, 6.0f, 16.5f, 0);
+    // East Dining Wall: doors to Arcade (z=4.2..6.5) & Restrooms (z=11.5..13.8)
+    addWallSegment(26.0f, 3.5f, 26.3f, 4.2f, 0);
+    addWallSegment(26.0f, 6.5f, 26.3f, 11.5f, 0);
+    addWallSegment(26.0f, 13.8f, 26.3f, 16.5f, 0);
+    // South Dining Wall: doors to Playroom Corridor (x=6.0..8.3), West Hall (x=8.8..11.8), East Hall (x=18.2..21.2), Kitchen (x=23.4..25.6)
+    addWallSegment(5.7f, 16.5f, 6.2f, 16.8f, 0);
+    addWallSegment(8.3f, 16.5f, 8.8f, 16.8f, 0);
+    addWallSegment(11.8f, 16.5f, 18.2f, 16.8f, 0);
+    addWallSegment(21.2f, 16.5f, 23.4f, 16.8f, 0);
+    addWallSegment(25.6f, 16.5f, 26.3f, 16.8f, 0);
 
-    addDetailedTable(9.2f, 5.8f);
-    addDetailedTable(13.0f, 5.8f);
-    addDetailedTable(16.8f, 5.8f);
-    addDetailedTable(9.2f, 9.4f);
-    addDetailedTable(13.0f, 9.4f);
-    addDetailedTable(16.8f, 9.4f);
+    addDetailedTable(10.5f, 7.0f);
+    addDetailedTable(16.0f, 7.0f);
+    addDetailedTable(21.5f, 7.0f);
+    addDetailedTable(10.5f, 11.5f);
+    addDetailedTable(16.0f, 11.5f);
+    addDetailedTable(21.5f, 11.5f);
+    addWallPoster(6.0f, 9.8f, 1, 0, 1.35f, 1.1f, 1.4f, 5);
+    addWallPoster(26.0f, 9.0f, -1, 0, 1.35f, 1.1f, 1.4f, 5);
 
-    // 3. BACKSTAGE (Withered Bonnie starts here)
-    addWallSegment(1.68f, 2.49f, 4.55f, 2.79f, 0);
-    addWallSegment(1.68f, 2.79f, 1.98f, 7.80f, 0);
-    addWallSegment(1.98f, 7.50f, 4.55f, 7.80f, 0);
-    addBox(2.05f, 0.f, 3.0f, 1.8f, 0.88f, 0.75f, 2, true);
-    addBox(2.05f, 0.f, 6.2f, 0.65f, 2.2f, 1.1f, 3, true);
+    // ---------------------------------------------------------
+    // 3. BACKSTAGE (x: 1.5..5.7, z: 3.5..9.5) — Withered Bonnie
+    // ---------------------------------------------------------
+    addWallSegment(1.2f, 3.2f, 5.7f, 3.5f, 0);
+    addWallSegment(1.2f, 3.5f, 1.5f, 9.8f, 0);
+    addWallSegment(1.5f, 9.5f, 5.7f, 9.8f, 0);
+    addBox(1.7f, 0.f, 3.8f, 2.2f, 0.88f, 0.85f, 2, true);
+    addBox(1.7f, 0.f, 7.8f, 0.75f, 2.3f, 1.3f, 3, true);
+    addWallPoster(1.5f, 6.2f, 1, 0, 1.4f, 0.9f, 1.2f, 5);
 
-    // 4. PIRATE COVE
-    addWallSegment(1.71f, 8.10f, 4.55f, 8.40f, 1);
-    addWallSegment(1.71f, 8.40f, 2.01f, 11.93f, 1);
-    addWallSegment(2.01f, 11.63f, 4.55f, 11.93f, 1);
-    addBox(2.05f, 0.f, 8.6f, 1.8f, 0.35f, 2.8f, 2, true);
+    // ---------------------------------------------------------
+    // 4. PIRATE COVE (x: 1.5..5.7, z: 10.4..15.8) — Foxy 4 Stages
+    // ---------------------------------------------------------
+    addWallSegment(1.2f, 10.1f, 5.7f, 10.4f, 1);
+    addWallSegment(1.2f, 10.4f, 1.5f, 16.1f, 1);
+    addWallSegment(1.5f, 15.8f, 5.7f, 16.1f, 1);
+    addBox(1.7f, 0.f, 10.8f, 2.2f, 0.35f, 3.8f, 2, true);
 
-    // 5. RESTROOMS
-    addWallSegment(21.44f, 3.20f, 23.65f, 3.50f, 0);
-    addWallSegment(21.44f, 11.44f, 23.65f, 11.74f, 0);
-    addWallSegment(23.35f, 3.50f, 23.65f, 4.40f, 0);
-    addWallSegment(23.35f, 5.90f, 23.65f, 8.40f, 0);
-    addWallSegment(23.35f, 9.90f, 23.65f, 11.44f, 0);
-    addWallSegment(23.65f, 4.00f, 25.83f, 4.30f, 0);
-    addWallSegment(25.53f, 4.30f, 25.83f, 6.18f, 0);
-    addWallSegment(23.65f, 6.18f, 25.83f, 6.48f, 0);
-    addWallSegment(23.65f, 8.00f, 25.83f, 8.30f, 0);
-    addWallSegment(25.53f, 8.30f, 25.83f, 10.18f, 0);
-    addWallSegment(23.65f, 10.18f, 25.83f, 10.48f, 0);
+    // ---------------------------------------------------------
+    // 5. CHILDREN'S PLAYROOM (x: 0.5..6.0, z: 16.8..24.8) — CAM 9
+    // ---------------------------------------------------------
+    addWallSegment(0.2f, 16.5f, 5.7f, 16.8f, 0);
+    addWallSegment(0.2f, 16.8f, 0.5f, 25.1f, 0);
+    addWallSegment(0.5f, 24.8f, 6.2f, 25.1f, 0);
+    addWallSegment(5.9f, 16.8f, 6.2f, 19.0f, 0);
+    addWallSegment(5.9f, 21.4f, 6.2f, 24.8f, 0);
+    // Ball Pit + Play Slide + Kids Tables
+    addBox(0.9f, 0.f, 17.5f, 3.0f, 0.55f, 2.6f, 1, true);
+    addBox(1.1f, 0.35f, 17.7f, 2.6f, 0.25f, 2.2f, 4, false); // Ball pit fill
+    addBox(1.0f, 0.f, 21.8f, 1.6f, 1.65f, 1.4f, 2, true);    // Play tower
+    addDetailedTable(4.2f, 22.8f);
+    addWallPoster(0.5f, 20.5f, 1, 0, 1.3f, 1.3f, 1.1f, 5);
 
-    // 6. KITCHEN (Chica sleeps here)
-    addWallSegment(16.30f, 12.69f, 16.60f, 17.60f, 0);
-    addWallSegment(22.12f, 12.69f, 22.42f, 17.60f, 0);
-    addWallSegment(16.60f, 17.30f, 22.12f, 17.60f, 0);
-    addBox(16.7f, 0.f, 15.8f, 3.5f, 0.92f, 0.85f, 3, true);
+    // ---------------------------------------------------------
+    // 6. ARCADE ROOM (x: 26.3..36.5, z: 0.5..8.5) — CAM 8
+    // ---------------------------------------------------------
+    addWallSegment(26.3f, 0.2f, 36.8f, 0.5f, 0);
+    addWallSegment(36.5f, 0.5f, 36.8f, 8.8f, 0);
+    addWallSegment(26.3f, 8.5f, 36.5f, 8.8f, 0);
+    // 6 Arcade Cabinets + Prize Counter
+    addArcadeCabinet(28.0f, 0.7f, true);
+    addArcadeCabinet(29.3f, 0.7f, true);
+    addArcadeCabinet(30.6f, 0.7f, true);
+    addArcadeCabinet(32.5f, 0.7f, true);
+    addArcadeCabinet(33.8f, 0.7f, true);
+    addArcadeCabinet(35.1f, 0.7f, true);
+    addBox(30.0f, 0.f, 6.5f, 4.5f, 0.95f, 1.0f, 4, true); // Prize Counter
+    addWallPoster(36.5f, 4.5f, -1, 0, 1.4f, 1.4f, 1.2f, 1);
 
-    // 7. WEST HALL & SUPPLY CLOSET
-    addWallSegment(7.10f, 12.69f, 7.40f, 16.60f, 0);
-    addWallSegment(7.10f, 18.40f, 7.40f, 23.10f, 0);
-    addWallSegment(9.60f, 12.69f, 9.90f, 19.90f, 0);
-    addWallSegment(9.60f, 21.70f, 9.90f, 23.10f, 0);
-    addWallSegment(7.40f, 22.80f, 9.90f, 23.10f, 0);
-    addWallSegment(4.29f, 14.90f, 7.10f, 15.20f, 0);
-    addWallSegment(4.29f, 15.20f, 4.59f, 20.21f, 0);
-    addWallSegment(4.59f, 19.91f, 7.10f, 20.21f, 0);
-    addBox(4.7f, 0.f, 15.4f, 0.65f, 2.2f, 1.4f, 2, true);
+    // ---------------------------------------------------------
+    // 7. EXPANDED RESTROOMS (x: 26.3..36.5, z: 9.2..17.2) — CAM 7
+    // ---------------------------------------------------------
+    addWallSegment(26.3f, 8.9f, 36.8f, 9.2f, 0);
+    addWallSegment(36.5f, 9.2f, 36.8f, 17.5f, 0);
+    addWallSegment(26.3f, 17.2f, 32.2f, 17.5f, 0);
+    addWallSegment(34.6f, 17.2f, 36.5f, 17.5f, 0); // Door south to Warehouse at x=32.2..34.6
+    // Stalls along East wall & Washbasins + Mirrors along North wall
+    addBathroomStall(33.8f, 9.6f, 2.4f, 1.8f, true);
+    addBathroomStall(33.8f, 11.7f, 2.4f, 1.8f, true);
+    addBathroomStall(33.8f, 13.8f, 2.4f, 1.8f, true);
+    addBox(27.5f, 0.f, 9.25f, 4.2f, 0.85f, 0.65f, 3, true); // Washbasin counter
+    addWallPoster(29.6f, 9.2f, 0, 1, 1.05f, 3.6f, 1.1f, 3); // Flush bathroom mirror!
 
-    // 8. EAST HALL
-    addWallSegment(13.70f, 12.69f, 14.00f, 19.90f, 0);
-    addWallSegment(13.70f, 21.70f, 14.00f, 23.10f, 0);
-    addWallSegment(16.20f, 12.69f, 16.50f, 23.10f, 0);
-    addWallSegment(13.70f, 22.80f, 16.50f, 23.10f, 0);
-    addBox(15.4f, 1.3f, 19.0f, 0.1f, 1.1f, 0.75f, 5, false);
+    // ---------------------------------------------------------
+    // 8. KITCHEN (x: 21.5..29.5, z: 16.8..24.0) — CAM 6 (Live 3D!)
+    // ---------------------------------------------------------
+    addWallSegment(21.2f, 16.8f, 21.5f, 24.3f, 0);
+    addWallSegment(29.5f, 16.8f, 29.8f, 20.0f, 0);
+    addWallSegment(29.5f, 22.3f, 29.8f, 24.3f, 0); // Door east to Warehouse at z=20.0..22.3
+    addWallSegment(21.5f, 24.0f, 29.5f, 24.3f, 0);
+    addBox(22.0f, 0.f, 21.8f, 5.2f, 0.95f, 0.95f, 3, true); // Steel kitchen counter
+    addBox(22.0f, 0.f, 18.0f, 0.9f, 2.1f, 1.6f, 3, true);  // Kitchen fridge
 
-    // 9. SECURITY OFFICE
-    addWallSegment(9.90f, 18.42f, 13.70f, 18.72f, 0);
-    addWallSegment(9.90f, 22.80f, 13.70f, 23.10f, 0);
-    addWallSegment(9.90f, 18.72f, 10.43f, 19.90f, 0);
-    addWallSegment(9.90f, 21.70f, 10.43f, 22.80f, 0);
-    addWallSegment(13.16f, 18.72f, 13.70f, 19.90f, 0);
-    addWallSegment(13.16f, 21.70f, 13.70f, 22.80f, 0);
+    // ---------------------------------------------------------
+    // 9. STORAGE WAREHOUSE (x: 29.8..40.5, z: 17.5..27.5) — CAM 10
+    // ---------------------------------------------------------
+    addWallSegment(29.8f, 17.2f, 32.2f, 17.5f, 0);
+    addWallSegment(34.6f, 17.2f, 40.8f, 17.5f, 0);
+    addWallSegment(40.5f, 17.5f, 40.8f, 27.8f, 0);
+    addWallSegment(29.8f, 27.5f, 40.8f, 27.8f, 0);
+    addWallSegment(29.5f, 24.3f, 29.8f, 27.5f, 0);
+    // Heavy storage shelves, cardboard boxes, disassembled spare robot parts
+    addBox(31.2f, 0.f, 24.8f, 3.8f, 2.4f, 0.9f, 3, true);
+    addBox(36.2f, 0.f, 24.8f, 3.2f, 2.4f, 0.9f, 3, true);
+    addBox(36.5f, 0.f, 19.5f, 1.2f, 0.9f, 1.2f, 2, true); // Crates
+    addBox(37.9f, 0.f, 20.0f, 1.0f, 0.7f, 1.0f, 2, true);
+    addBox(32.5f, 0.f, 21.0f, 1.6f, 0.45f, 0.9f, 3, true); // Abandoned endoskeleton frame
 
-    // Office Desk, 3 Monitors, Chair, Fuse Box
-    addBox(10.85f, 0.f, 18.85f, 1.90f, 0.80f, 0.75f, 2, true);
-    addBox(11.00f, 0.80f, 18.92f, 0.42f, 0.36f, 0.32f, 3, false);
-    addBox(11.58f, 0.80f, 18.92f, 0.42f, 0.36f, 0.32f, 3, false);
-    addBox(12.16f, 0.80f, 18.92f, 0.42f, 0.36f, 0.32f, 3, false);
-    addBox(11.55f, 0.f, 19.95f, 0.50f, 0.52f, 0.50f, 3, true);
-    addBox(12.60f, 0.f, 22.10f, 0.50f, 1.55f, 0.50f, 3, true);
+    // ---------------------------------------------------------
+    // 10. WEST HALL (x: 8.8..11.8, z: 16.8..32.5) & SUPPLY CLOSET (CAM 3)
+    // ---------------------------------------------------------
+    addWallSegment(8.5f, 16.8f, 8.8f, 25.0f, 0);
+    addWallSegment(8.5f, 27.3f, 8.8f, 32.8f, 0); // Door to Supply Closet at z=25.0..27.3
+    addWallSegment(11.8f, 16.8f, 12.1f, 27.1f, 0);
+    addWallSegment(11.8f, 29.5f, 12.1f, 32.8f, 0);
+    addWallSegment(8.8f, 32.5f, 12.1f, 32.8f, 0);
+    // Supply Closet (x: 4.5..8.5, z: 24.5..30.5)
+    addWallSegment(4.2f, 24.2f, 8.5f, 24.5f, 0);
+    addWallSegment(4.2f, 24.5f, 4.5f, 30.8f, 0);
+    addWallSegment(4.5f, 30.5f, 8.5f, 30.8f, 0);
+    addBox(4.7f, 0.f, 25.0f, 0.8f, 2.3f, 2.0f, 2, true);
+    addWallPoster(11.8f, 23.0f, -1, 0, 1.4f, 1.0f, 1.3f, 5); // Flush West Hall poster
 
-    // Left & Right Interactive Blast Doors (scaled 1.24x -> 2.23m wide, 3.55m high)
-    doors_.push_back({10.16f * kMapScale, 20.80f * kMapScale, 1.80f * kMapScale, false, 0.f, "LEFT DOOR"});
-    doors_.push_back({13.43f * kMapScale, 20.80f * kMapScale, 1.80f * kMapScale, false, 0.f, "RIGHT DOOR"});
+    // ---------------------------------------------------------
+    // 11. EAST HALL (x: 18.2..21.2, z: 16.8..32.5) & PARTY / MAINTENANCE ROOM (CAM 11)
+    // ---------------------------------------------------------
+    addWallSegment(17.9f, 16.8f, 18.2f, 27.1f, 0);
+    addWallSegment(17.9f, 29.5f, 18.2f, 32.8f, 0);
+    addWallSegment(21.2f, 16.8f, 21.5f, 26.0f, 0);
+    addWallSegment(21.2f, 28.4f, 21.5f, 32.8f, 0); // Door to Party/Maintenance at z=26.0..28.4
+    addWallSegment(18.2f, 32.5f, 21.5f, 32.8f, 0);
+    addWallPoster(21.2f, 22.0f, -1, 0, 1.4f, 1.0f, 1.3f, 5); // Flush East Hall Rules Poster!
+    // Party & Maintenance Room (x: 21.5..29.5, z: 24.8..32.5)
+    addWallSegment(21.5f, 24.5f, 29.8f, 24.8f, 0);
+    addWallSegment(29.5f, 24.8f, 29.8f, 32.8f, 0);
+    addWallSegment(21.5f, 32.5f, 29.5f, 32.8f, 0);
+    addDetailedTable(25.5f, 28.8f);
+    addBox(27.8f, 0.f, 25.2f, 1.2f, 2.2f, 1.6f, 3, true); // Electrical panel cabinet
 
-    // 5 Spare Fuses distributed across the Pizzeria
-    fuses_.push_back({3.2f * kMapScale, 3.6f * kMapScale, false, 0.f, "Backstage"});
-    fuses_.push_back({3.2f * kMapScale, 10.2f * kMapScale, false, 0.f, "Pirate Cove"});
-    fuses_.push_back({5.5f * kMapScale, 17.5f * kMapScale, false, 0.f, "Supply Closet"});
-    fuses_.push_back({19.2f * kMapScale, 14.5f * kMapScale, false, 0.f, "Kitchen"});
-    fuses_.push_back({22.4f * kMapScale, 7.5f * kMapScale, false, 0.f, "Restrooms"});
+    // ---------------------------------------------------------
+    // 12. SECURITY OFFICE (x: 12.1..17.9, z: 25.0..31.5)
+    // ---------------------------------------------------------
+    addWallSegment(12.1f, 24.7f, 17.9f, 25.0f, 0);
+    addWallSegment(12.1f, 31.5f, 17.9f, 31.8f, 0);
+    addBox(13.6f, 0.f, 25.4f, 2.8f, 0.80f, 0.90f, 2, true); // Desk
+    addBox(13.8f, 0.80f, 25.5f, 0.45f, 0.36f, 0.32f, 3, false);
+    addBox(14.7f, 0.80f, 25.5f, 0.45f, 0.36f, 0.32f, 3, false);
+    addBox(15.6f, 0.80f, 25.5f, 0.45f, 0.36f, 0.32f, 3, false);
+    addBox(14.7f, 0.f, 27.0f, 0.52f, 0.52f, 0.52f, 3, true); // Chair
+    addBox(16.8f, 0.f, 30.6f, 0.65f, 1.60f, 0.65f, 3, true); // Fuse Box
+    addWallPoster(15.0f, 25.0f, 0, 1, 1.45f, 1.2f, 1.0f, 5); // Flush CELEBRATE poster
+
+    // Left & Right Interactive Blast Doors
+    doors_.push_back({11.95f, 28.30f, 2.40f, false, 0.f, "LEFT DOOR"});
+    doors_.push_back({18.05f, 28.30f, 2.40f, false, 0.f, "RIGHT DOOR"});
+
+    // 6 Spare Fuses distributed across the expanded pizzeria
+    fuses_.push_back({3.6f, 5.5f, false, 0.f, "Backstage"});
+    fuses_.push_back({3.0f, 20.0f, false, 0.f, "Playroom"});
+    fuses_.push_back({6.5f, 27.5f, false, 0.f, "Supply Closet"});
+    fuses_.push_back({25.5f, 20.0f, false, 0.f, "Kitchen"});
+    fuses_.push_back({31.5f, 4.5f, false, 0.f, "Arcade Room"});
+    fuses_.push_back({35.0f, 22.0f, false, 0.f, "Storage Warehouse"});
+
+    buildNavGraph();
+}
+
+void WorldMap::buildNavGraph() {
+    navNodes_.clear();
+    // Waypoints at room centers & doorway thresholds (guarantees smooth wall-free navigation!)
+    // 0: Show Stage / North Dining
+    // 1: West Dining
+    // 2: Center Dining
+    // 3: East Dining
+    // 4: Pirate Cove Inside
+    // 5: Pirate Cove Doorway
+    // 6: Playroom Doorway
+    // 7: Playroom Center
+    // 8: Arcade Doorway
+    // 9: Arcade Center
+    // 10: Restrooms Center
+    // 11: Kitchen Doorway
+    // 12: Kitchen Center
+    // 13: Warehouse Center
+    // 14: West Hall North
+    // 15: West Hall South
+    // 16: East Hall North
+    // 17: East Hall South
+    // 18: Party/Maintenance Center
+    // 19: Security Office Center
+    const std::vector<sf::Vector2f> pts = {
+        {16.0f, 4.8f},  // 0
+        {8.0f,  9.2f},  // 1
+        {16.0f, 9.2f},  // 2
+        {24.0f, 9.2f},  // 3
+        {3.8f,  12.9f}, // 4
+        {6.8f,  12.9f}, // 5
+        {7.2f,  20.2f}, // 6
+        {3.5f,  20.2f}, // 7
+        {27.2f, 5.3f},  // 8
+        {32.0f, 4.8f},  // 9
+        {30.5f, 12.8f}, // 10
+        {24.5f, 17.5f}, // 11
+        {25.5f, 20.5f}, // 12
+        {34.5f, 21.5f}, // 13
+        {10.3f, 18.0f}, // 14
+        {10.3f, 28.3f}, // 15
+        {19.7f, 18.0f}, // 16
+        {19.7f, 28.3f}, // 17
+        {24.8f, 27.2f}, // 18
+        {15.0f, 28.3f}  // 19
+    };
+    navNodes_.resize(pts.size());
+    for (size_t i = 0; i < pts.size(); ++i) navNodes_[i].pos = pts[i];
+
+    auto link = [&](int a, int b) {
+        navNodes_[a].neighbors.push_back(b);
+        navNodes_[b].neighbors.push_back(a);
+    };
+    link(0, 1); link(0, 2); link(0, 3);
+    link(1, 2); link(2, 3);
+    link(1, 5); link(5, 4);
+    link(1, 14); link(1, 6); link(6, 7);
+    link(3, 8); link(8, 9);
+    link(3, 10); link(10, 13);
+    link(3, 11); link(11, 12); link(12, 13);
+    link(2, 14); link(2, 16);
+    link(14, 15); link(15, 19);
+    link(16, 17); link(17, 19);
+    link(17, 18);
+}
+
+int WorldMap::nearestNavNode(sf::Vector2f pos) const {
+    int best = 0;
+    float bestD = std::numeric_limits<float>::max();
+    for (size_t i = 0; i < navNodes_.size(); ++i) {
+        float dx = navNodes_[i].pos.x - pos.x;
+        float dy = navNodes_[i].pos.y - pos.y;
+        float d = dx * dx + dy * dy;
+        if (d < bestD) {
+            bestD = d;
+            best = static_cast<int>(i);
+        }
+    }
+    return best;
+}
+
+sf::Vector2f WorldMap::nextNavTarget(sf::Vector2f from, sf::Vector2f goal) const {
+    if (navNodes_.empty()) return goal;
+    if (hasLineOfSight(from.x, from.y, goal.x, goal.y)) return goal;
+
+    int start = nearestNavNode(from);
+    int end = nearestNavNode(goal);
+    if (start == end) return navNodes_[end].pos;
+
+    size_t n = navNodes_.size();
+    std::vector<float> gScore(n, std::numeric_limits<float>::max());
+    std::vector<int> parent(n, -1);
+    using P = std::pair<float, int>;
+    std::priority_queue<P, std::vector<P>, std::greater<P>> pq;
+
+    auto heur = [&](int idx) {
+        float dx = navNodes_[idx].pos.x - navNodes_[end].pos.x;
+        float dy = navNodes_[idx].pos.y - navNodes_[end].pos.y;
+        return std::sqrt(dx * dx + dy * dy);
+    };
+
+    gScore[start] = 0.f;
+    pq.push({heur(start), start});
+
+    while (!pq.empty()) {
+        auto [f, u] = pq.top();
+        pq.pop();
+        if (u == end) break;
+        if (f > gScore[u] + heur(u) + 0.5f) continue;
+
+        for (int v : navNodes_[u].neighbors) {
+            float dx = navNodes_[v].pos.x - navNodes_[u].pos.x;
+            float dy = navNodes_[v].pos.y - navNodes_[u].pos.y;
+            float ng = gScore[u] + std::sqrt(dx * dx + dy * dy);
+            if (ng < gScore[v]) {
+                gScore[v] = ng;
+                parent[v] = u;
+                pq.push({ng + heur(v), v});
+            }
+        }
+    }
+
+    int cur = end;
+    while (cur != -1 && parent[cur] != start && parent[cur] != -1) {
+        cur = parent[cur];
+    }
+    return (cur != -1) ? navNodes_[cur].pos : navNodes_[start].pos;
 }
 
 void WorldMap::resolveCollision(float& x, float& z, float radius) const {
@@ -221,7 +463,7 @@ bool WorldMap::hasLineOfSight(float x1, float z1, float x2, float z2) const {
     return true;
 }
 
-void WorldMap::update(float dt) {
+void WorldMap::update(float dt, int foxyStage) {
     for (auto& d : doors_) {
         float target = d.closed ? 1.f : 0.f;
         if (d.anim < target) d.anim = std::min(target, d.anim + 4.8f * dt);
@@ -233,12 +475,13 @@ void WorldMap::update(float dt) {
             if (f.respawnTimer <= 0.f) f.collected = false;
         }
     }
+    float targetCurtain = (foxyStage <= 1) ? 0.0f : (foxyStage == 2 ? 0.28f : 0.88f);
+    curtainOpenAnim_ += (targetCurtain - curtainOpenAnim_) * std::min(1.f, dt * 3.5f);
 }
 
 void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, float sz, const sf::Texture& tex) const {
     sf::Texture::bind(&tex);
-    // Subdivide faces into ~0.58m tiles so OpenGL fixed-function spotlight (GL_LIGHT1) illuminates walls smoothly!
-    const float kStep = 0.58f;
+    const float kStep = 0.62f;
     int nx = std::max(1, static_cast<int>(std::ceil(sx / kStep)));
     int ny = std::max(1, static_cast<int>(std::ceil(sy / kStep)));
     int nz = std::max(1, static_cast<int>(std::ceil(sz / kStep)));
@@ -249,7 +492,6 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
     float x1 = x + sx, y1 = y + sy, z1 = z + sz;
 
     glBegin(GL_QUADS);
-    // +Z front face
     glNormal3f(0.f, 0.f, 1.f);
     for (int iy = 0; iy < ny; ++iy) {
         float cy0 = y + iy * dy, cy1 = cy0 + dy;
@@ -263,7 +505,6 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
             glTexCoord2f(u0, v1); glVertex3f(cx0, cy1, z1);
         }
     }
-    // -Z back face
     glNormal3f(0.f, 0.f, -1.f);
     for (int iy = 0; iy < ny; ++iy) {
         float cy0 = y + iy * dy, cy1 = cy0 + dy;
@@ -277,7 +518,6 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
             glTexCoord2f(u0, v1); glVertex3f(cx1, cy1, z);
         }
     }
-    // -X left face
     glNormal3f(-1.f, 0.f, 0.f);
     for (int iy = 0; iy < ny; ++iy) {
         float cy0 = y + iy * dy, cy1 = cy0 + dy;
@@ -291,21 +531,19 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
             glTexCoord2f(u0, v1); glVertex3f(x, cy1, cz0);
         }
     }
-    // +X right face
     glNormal3f(1.f, 0.f, 0.f);
     for (int iy = 0; iy < ny; ++iy) {
         float cy0 = y + iy * dy, cy1 = cy0 + dy;
         float v0 = 1.f - static_cast<float>(iy) / ny, v1 = 1.f - static_cast<float>(iy + 1) / ny;
         for (int iz = 0; iz < nz; ++iz) {
             float cz0 = z + iz * dz, cz1 = cz0 + dz;
-            float u0 = 1.f - static_cast<float>(iz + 1) / nz, u1 = 1.f - static_cast<float>(iz) / nz;
+            float u0 = static_cast<float>(iz + 1) / nz, u1 = static_cast<float>(iz) / nz;
             glTexCoord2f(u0, v0); glVertex3f(x1, cy0, cz1);
             glTexCoord2f(u1, v0); glVertex3f(x1, cy0, cz0);
             glTexCoord2f(u1, v1); glVertex3f(x1, cy1, cz0);
             glTexCoord2f(u0, v1); glVertex3f(x1, cy1, cz1);
         }
     }
-    // +Y top face
     glNormal3f(0.f, 1.f, 0.f);
     for (int iz = 0; iz < nz; ++iz) {
         float cz0 = z + iz * dz, cz1 = cz0 + dz;
@@ -323,10 +561,9 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
 void WorldMap::render3D(float timeSec, float musicBoxLevel, bool) const {
     glColor3f(1.f, 1.f, 1.f);
 
-    const int maxX = 34;
-    const int maxZ = 31;
+    const int maxX = 42;
+    const int maxZ = 34;
 
-    // Subdivided Checkered Floor (0.5m cells for crisp spotlight falloff)
     sf::Texture::bind(&texFloor_);
     glBegin(GL_QUADS);
     glNormal3f(0.f, 1.f, 0.f);
@@ -342,7 +579,6 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool) const {
     }
     glEnd();
 
-    // Subdivided Ceiling
     sf::Texture::bind(&texCeiling_);
     glBegin(GL_QUADS);
     glNormal3f(0.f, -1.f, 0.f);
@@ -367,6 +603,14 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool) const {
         drawTexturedBox(b.x, b.y, b.z, b.sx, b.sy, b.sz, t);
     }
 
+    // Dynamic Pirate Cove Curtains (z=11.8..14.0 at x=5.82)
+    {
+        float halfSpan = 1.15f;
+        float panelW = std::max(0.18f, halfSpan * (1.f - curtainOpenAnim_));
+        drawTexturedBox(5.78f, 0.f, 11.75f, 0.14f, kDoorH, panelW, texCurtain_);
+        drawTexturedBox(5.78f, 0.f, 14.05f - panelW, 0.14f, kDoorH, panelW, texCurtain_);
+    }
+
     // Blast Doors + Illuminated Wall Buttons
     for (const auto& d : doors_) {
         if (d.anim > 0.01f) {
@@ -377,7 +621,7 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool) const {
         float emitD[4] = {d.closed ? 0.95f : 0.10f, d.closed ? 0.10f : 0.95f, 0.12f, 1.f};
         glMaterialfv(GL_FRONT, GL_EMISSION, emitD);
         glColor3f(emitD[0], emitD[1], emitD[2]);
-        float lx = (d.x < 12.f * kMapScale) ? (d.x + 0.34f) : (d.x - 0.44f);
+        float lx = (d.x < 15.f) ? (d.x + 0.34f) : (d.x - 0.44f);
         glBegin(GL_QUADS);
         glVertex3f(lx, 1.25f, d.z + d.width * 0.5f + 0.06f);
         glVertex3f(lx + 0.10f, 1.25f, d.z + d.width * 0.5f + 0.06f);
@@ -387,7 +631,6 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool) const {
         glEnable(GL_TEXTURE_2D);
     }
 
-    // Music Box Indicator & Fuse Box Indicator + Fuses
     glDisable(GL_TEXTURE_2D);
     sf::Vector2f mb = getMusicBoxPos();
     float mbCol[4] = {musicBoxLevel < 25.f ? 0.95f : 0.15f, musicBoxLevel < 25.f ? 0.15f : 0.75f, 0.9f, 1.f};
