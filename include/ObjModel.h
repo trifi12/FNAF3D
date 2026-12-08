@@ -1,0 +1,43 @@
+#pragma once
+
+#include <SFML/Graphics.hpp>
+#include <string>
+#include <vector>
+
+namespace fnn {
+
+struct ObjVertex {
+    float x, y, z;
+    float u, v;
+    float nx, ny, nz;
+};
+
+struct ObjMaterialBatch {
+    std::string part;
+    std::string material;
+    std::vector<ObjVertex> vertices;
+};
+
+struct AnimatronicPalette {
+    sf::Color body{86, 50, 28};
+    sf::Color belly{145, 98, 62};
+    sf::Color accent{30, 30, 35};
+    sf::Color eye{255, 185, 55};
+};
+
+class ObjModel {
+public:
+    bool loadFromFile(const std::string& path);
+    void render(const AnimatronicPalette& palette,
+                const sf::Texture* furTex = nullptr,
+                float walkCycle = 0.f,
+                bool isChasing = false,
+                float headPitchDeg = 0.f) const;
+    size_t getTriangleCount() const { return triCount_; }
+
+private:
+    std::vector<ObjMaterialBatch> batches_;
+    size_t triCount_ = 0;
+};
+
+} // namespace fnn

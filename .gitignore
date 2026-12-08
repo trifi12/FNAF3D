@@ -1,0 +1,11 @@
+build/
+*.o
+*.exe
+!assets/models/*.obj
+FiveNightsAtNightmares
+crash_log.txt
+savegame.dat
+.vscode/
+.idea/
+.DS_Store
+save_progress.dat

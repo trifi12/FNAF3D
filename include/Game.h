@@ -1,0 +1,114 @@
+#pragma once
+
+#include "Animatronics.h"
+#include "AudioManager.h"
+#include "CameraSystem.h"
+#include "WorldMap.h"
+
+#include <SFML/Graphics.hpp>
+#include <array>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace fnn {
+
+enum class DisplayMode {
+    Windowed = 0,
+    WindowedFullscreen,
+    Fullscreen
+};
+
+enum class Screen {
+    MainMenu,
+    Settings,
+    Extras,
+    Playing,
+    Paused,
+    Jumpscare,
+    GameOver,
+    NightCompleted,
+    FinalVictory
+};
+
+struct DustMote {
+    float x, y, z;
+    float vx, vy, vz;
+};
+
+class Game {
+public:
+    Game();
+    void run();
+
+private:
+    sf::RenderWindow window_;
+    sf::View uiView_;
+    DisplayMode displayMode_ = DisplayMode::Windowed;
+    Screen screen_ = Screen::MainMenu;
+
+    sf::Font font_;
+    sf::Font monoFont_;
+    bool fontLoaded_ = false;
+    bool monoLoaded_ = false;
+    sf::Texture menuBgTex_;
+    sf::Texture staticTex_;
+
+    AudioManager audio_;
+    WorldMap world_;
+    CameraSystem cameras_;
+    AnimatronicManager animatronics_;
+    std::mt19937 rng_;
+    std::vector<DustMote> dust_;
+
+    // Player & Survival State (1.75m height -> 1.62m eye)
+    sf::Vector2f playerPos_{11.80f, 20.90f};
+    float playerYaw_ = 0.f;
+    float playerPitch_ = 0.f;
+    float eyeHeight_ = 1.62f;
+    float headBob_ = 0.f;
+    float mouseSens_ = 0.14f;
+    bool mouseLocked_ = false;
+
+    float stamina_ = 100.f;
+    float battery_ = 100.f;
+    float musicBox_ = 100.f;
+    bool flashlightOn_ = true;
+    bool carryingFuse_ = false;
+
+    int currentHour_ = 0; // 0..6 (12 AM .. 6 AM)
+    int currentNight_ = 1;
+    int highestUnlockedNight_ = 1;
+
+    float elapsed_ = 0.f;
+    float bannerTimer_ = 0.f;
+    std::string bannerText_;
+    float jumpscareTimer_ = 0.f;
+    int killerIdx_ = 0;
+    std::string killerName_;
+    int menuIdx_ = 0;
+    int extrasIdx_ = 0;
+    std::string interactPrompt_;
+
+    std::array<sf::FloatRect, 5> mainMenuRects_;
+
+    void loadSave();
+    void saveProgress() const;
+    void applyDisplayMode(DisplayMode mode);
+    void setupViewport();
+    void setMouseLocked(bool locked);
+    void startNight(int night);
+
+    void processEvents();
+    void update(float dt);
+    void render();
+    void render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight);
+    void renderMainMenu();
+    void renderSettings();
+    void renderExtras();
+    void renderHUD();
+    void renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items);
+    std::string getDisplayModeLabel() const;
+};
+
+} // namespace fnn

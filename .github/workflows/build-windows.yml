@@ -1,0 +1,46 @@
+name: Build Five Nights at Nightmares (.exe)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 (UCRT64 + SFML 3)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-sfml
+
+      - name: Configure and Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - name: Package Portable .exe + DLLs + Assets
+        run: |
+          mkdir -p dist/FiveNightsAtNightmares
+          cp build/FiveNightsAtNightmares.exe dist/FiveNightsAtNightmares/
+          cp -r assets dist/FiveNightsAtNightmares/
+          ldd build/FiveNightsAtNightmares.exe | awk '/\/ucrt64\/bin\// {print $3}' | xargs -r -I{} cp {} dist/FiveNightsAtNightmares/
+
+      - name: Upload Playable Windows Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: FiveNightsAtNightmares_Windows_EXE
+          path: dist/FiveNightsAtNightmares

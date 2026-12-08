@@ -1,0 +1,60 @@
+#pragma once
+
+#include <SFML/Graphics.hpp>
+#include <array>
+#include <string>
+
+namespace fnn {
+
+enum class CamId {
+    CAM_1A = 0, // Show Stage
+    CAM_1B,     // Dining Area
+    CAM_1C,     // Pirate Cove
+    CAM_2A,     // West Hall
+    CAM_2B,     // West Hall Corner
+    CAM_3,      // Supply Closet
+    CAM_4A,     // East Hall
+    CAM_4B,     // East Hall Corner
+    CAM_5,      // Backstage (Withered Bonnie!)
+    CAM_6,      // Kitchen (Audio Only / Chica)
+    CAM_7,      // Restrooms
+    Count
+};
+
+struct CamNode {
+    std::string code;
+    std::string name;
+    sf::Vector3f pos;
+    float yawDeg;
+    float pitchDeg;
+    sf::FloatRect mapBtn;
+};
+
+class CameraSystem {
+public:
+    void init(const std::string& textureDir);
+    void reset();
+    void toggle();
+    void close() { open_ = false; }
+    void selectCamera(CamId cam);
+    bool handleClick(const sf::Vector2f& uiPos);
+    void update(float dt);
+
+    bool isOpen() const { return open_; }
+    CamId getCurrentCam() const { return currentCam_; }
+    const CamNode& getCurrentNode() const { return nodes_[static_cast<size_t>(currentCam_)]; }
+
+    void renderOverlay(sf::RenderTarget& target, const sf::Font& font, float bonnieStageLabel) const;
+
+private:
+    bool open_ = false;
+    CamId currentCam_ = CamId::CAM_1A;
+    float switchStaticTimer_ = 0.f;
+    float staticScroll_ = 0.f;
+    float recBlink_ = 0.f;
+
+    sf::Texture staticTex_;
+    std::array<CamNode, static_cast<size_t>(CamId::Count)> nodes_;
+};
+
+} // namespace fnn
