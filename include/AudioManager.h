@@ -1,32 +1,74 @@
 #pragma once
 
 #include <SFML/Audio.hpp>
+#include <SFML/System/Vector3.hpp>
 #include <list>
 #include <string>
 #include <unordered_map>
 
 namespace fnn {
 
+enum class AudioBus {
+    Ambience = 0,
+    Music,
+    SFX,
+    Animatronic,
+    MusicBox
+};
+
+struct AudioSettings {
+    float master = 100.f;      // 0..100
+    float ambience = 35.f;     // Default 35% (FNAF 4 Ambience)
+    float music = 35.f;        // Default 35% (Menu Music / Gameplay Music)
+    float sfx = 35.f;          // Default 35% (Environmental SFX)
+    float animatronic = 65.f;  // Default 65% (3D Footsteps & cues)
+    float musicBox = 12.f;     // Default 12% (Subtle Office Music Box, below ambience)
+};
+
 class AudioManager {
 public:
     bool loadAll(const std::string& audioDir);
-    void play(const std::string& id, float volume = 85.f, float pitch = 1.f);
+    void loadSettings(const std::string& path = "save_settings.dat");
+    void saveSettings(const std::string& path = "save_settings.dat") const;
+
+    void setListener(sf::Vector3f pos, float yawDeg);
+    void play(const std::string& id, AudioBus bus = AudioBus::SFX, float baseVolume = 85.f, float pitch = 1.f);
+    void play3D(const std::string& id, AudioBus bus, sf::Vector3f worldPos, float baseVolume = 90.f, float pitch = 1.f);
+    void playJumpscare();
+    void stopJumpscare();
+
+    void startMenuMusic();
+    void stopMenuMusic();
     void startAmbient();
     void stopAmbient();
-    void startMusicBox();
+    void startMusicBox(sf::Vector3f pos);
     void stopMusicBox();
-    void setMusicBoxVolume(float vol);
+    void setMusicBoxActive(bool audible);
+
     void setMuted(bool muted);
     bool isMuted() const { return muted_; }
+
+    AudioSettings& settings() { return settings_; }
+    const AudioSettings& settings() const { return settings_; }
+    void applyVolumes();
 
 private:
     std::unordered_map<std::string, sf::SoundBuffer> buffers_;
     std::list<sf::Sound> activeSounds_;
+    std::optional<sf::Sound> jumpscareSound_;
+
+    sf::Music menuMusic_;
     sf::Music ambient_;
     sf::Music musicBox_;
+    bool menuMusicLoaded_ = false;
     bool ambientLoaded_ = false;
     bool musicBoxLoaded_ = false;
+    bool musicBoxAudible_ = true;
     bool muted_ = false;
+
+    AudioSettings settings_;
+
+    float effectiveVolume(AudioBus bus, float baseVolume) const;
 };
 
 } // namespace fnn

@@ -22,7 +22,7 @@ struct AnimatronicPalette {
     sf::Color body{86, 50, 28};
     sf::Color belly{145, 98, 62};
     sf::Color accent{30, 30, 35};
-    sf::Color eye{255, 185, 55};
+    sf::Color eye{255, 22, 22};
 };
 
 class ObjModel {
@@ -32,7 +32,10 @@ public:
                 const sf::Texture* furTex = nullptr,
                 float walkCycle = 0.f,
                 bool isChasing = false,
-                float headPitchDeg = 0.f) const;
+                float headPitchDeg = 0.f,
+                float jawOpenDeg = 0.f,
+                float headYawDeg = 0.f,
+                float headRollDeg = 0.f) const;
     size_t getTriangleCount() const { return triCount_; }
 
 private:

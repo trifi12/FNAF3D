@@ -1,12 +1,20 @@
 #include "AudioManager.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <fstream>
 
 namespace fnn {
 
+namespace {
+constexpr float kPi = 3.14159265359f;
+}
+
 bool AudioManager::loadAll(const std::string& audioDir) {
-    const std::array<std::string, 10> names = {
+    const std::array<std::string, 14> names = {
         "cam_switch", "door_slam", "light_buzz", "footsteps",
+        "step_freddy", "step_bonnie", "step_chica", "step_foxy",
         "clank_kitchen", "power_down", "jumpscare", "win_chime",
         "freddy_laugh", "foxy_stun"
     };
@@ -19,37 +27,169 @@ bool AudioManager::loadAll(const std::string& audioDir) {
             ok = false;
         }
     }
-    if (ambient_.openFromFile(audioDir + "/ambient_hum.wav")) {
+
+    if (menuMusic_.openFromFile(audioDir + "/menu_music.ogg")) {
+        menuMusic_.setLooping(true);
+        menuMusicLoaded_ = true;
+    }
+    if (ambient_.openFromFile(audioDir + "/ambient_fnaf4.ogg")) {
         ambient_.setLooping(true);
-        ambient_.setVolume(28.f);
+        ambientLoaded_ = true;
+    } else if (ambient_.openFromFile(audioDir + "/ambient_hum.wav")) {
+        ambient_.setLooping(true);
         ambientLoaded_ = true;
     }
     if (musicBox_.openFromFile(audioDir + "/music_box.wav")) {
         musicBox_.setLooping(true);
-        musicBox_.setVolume(0.f);
+        musicBox_.setRelativeToListener(false);
+        musicBox_.setMinDistance(2.2f);
+        musicBox_.setAttenuation(0.85f);
         musicBoxLoaded_ = true;
     }
+
+    loadSettings();
+    applyVolumes();
     return ok;
 }
 
-void AudioManager::play(const std::string& id, float volume, float pitch) {
-    if (muted_) return;
+void AudioManager::loadSettings(const std::string& path) {
+    std::ifstream in(path);
+    if (!in.is_open()) return;
+    float m, a, mu, sf, an, mb;
+    if (in >> m >> a >> mu >> sf >> an >> mb) {
+        settings_.master = std::clamp(m, 0.f, 100.f);
+        settings_.ambience = std::clamp(a, 0.f, 100.f);
+        settings_.music = std::clamp(mu, 0.f, 100.f);
+        settings_.sfx = std::clamp(sf, 0.f, 100.f);
+        settings_.animatronic = std::clamp(an, 0.f, 100.f);
+        settings_.musicBox = std::clamp(mb, 0.f, 100.f);
+    }
+}
+
+void AudioManager::saveSettings(const std::string& path) const {
+    std::ofstream out(path);
+    out << settings_.master << " "
+        << settings_.ambience << " "
+        << settings_.music << " "
+        << settings_.sfx << " "
+        << settings_.animatronic << " "
+        << settings_.musicBox << "\n";
+}
+
+float AudioManager::effectiveVolume(AudioBus bus, float baseVolume) const {
+    if (muted_) return 0.f;
+    float busPct = 100.f;
+    switch (bus) {
+        case AudioBus::Ambience:    busPct = settings_.ambience; break;
+        case AudioBus::Music:       busPct = settings_.music; break;
+        case AudioBus::SFX:         busPct = settings_.sfx; break;
+        case AudioBus::Animatronic: busPct = settings_.animatronic; break;
+        case AudioBus::MusicBox:    busPct = settings_.musicBox; break;
+    }
+    if (settings_.master <= 0.01f || busPct <= 0.01f) return 0.f;
+    return std::clamp(baseVolume * (settings_.master / 100.f) * (busPct / 100.f), 0.f, 100.f);
+}
+
+void AudioManager::applyVolumes() {
+    if (menuMusicLoaded_) {
+        menuMusic_.setVolume(effectiveVolume(AudioBus::Music, 100.f));
+    }
+    if (ambientLoaded_) {
+        ambient_.setVolume(effectiveVolume(AudioBus::Ambience, 100.f));
+    }
+    if (musicBoxLoaded_) {
+        musicBox_.setVolume(musicBoxAudible_ ? effectiveVolume(AudioBus::MusicBox, 100.f) : 0.f);
+    }
+}
+
+void AudioManager::setListener(sf::Vector3f pos, float yawDeg) {
+    float rad = yawDeg * (kPi / 180.f);
+    sf::Listener::setPosition(pos);
+    sf::Listener::setDirection({std::sin(rad), 0.f, -std::cos(rad)});
+    sf::Listener::setUpVector({0.f, 1.f, 0.f});
+}
+
+void AudioManager::play(const std::string& id, AudioBus bus, float baseVolume, float pitch) {
+    float vol = effectiveVolume(bus, baseVolume);
+    if (vol <= 0.01f) return;
     auto it = buffers_.find(id);
     if (it == buffers_.end()) return;
 
     activeSounds_.remove_if([](const sf::Sound& s) {
         return s.getStatus() == sf::Sound::Status::Stopped;
     });
-    if (activeSounds_.size() >= 18) activeSounds_.pop_front();
+    if (activeSounds_.size() >= 22) activeSounds_.pop_front();
 
     activeSounds_.emplace_back(it->second);
     sf::Sound& snd = activeSounds_.back();
-    snd.setVolume(volume);
+    snd.setRelativeToListener(true);
+    snd.setPosition({0.f, 0.f, 0.f});
+    snd.setVolume(vol);
     snd.setPitch(pitch);
     snd.play();
 }
 
+void AudioManager::play3D(const std::string& id, AudioBus bus, sf::Vector3f worldPos, float baseVolume, float pitch) {
+    float vol = effectiveVolume(bus, baseVolume);
+    if (vol <= 0.01f) return;
+    auto it = buffers_.find(id);
+    if (it == buffers_.end()) return;
+
+    activeSounds_.remove_if([](const sf::Sound& s) {
+        return s.getStatus() == sf::Sound::Status::Stopped;
+    });
+    if (activeSounds_.size() >= 22) activeSounds_.pop_front();
+
+    activeSounds_.emplace_back(it->second);
+    sf::Sound& snd = activeSounds_.back();
+    snd.setRelativeToListener(false);
+    snd.setPosition(worldPos);
+    snd.setMinDistance(2.4f);
+    snd.setAttenuation(1.15f);
+    snd.setVolume(vol);
+    snd.setPitch(pitch);
+    snd.play();
+}
+
+void AudioManager::playJumpscare() {
+    if (jumpscareSound_ && jumpscareSound_->getStatus() == sf::Sound::Status::Playing) {
+        return; // Prevent multiple accidental triggers
+    }
+    auto it = buffers_.find("jumpscare");
+    if (it == buffers_.end()) return;
+    float vol = effectiveVolume(AudioBus::SFX, 100.f);
+    if (settings_.master > 0.01f && settings_.sfx > 0.01f && !muted_) {
+        vol = std::clamp(85.f * (settings_.master / 100.f) * std::max(0.45f, settings_.sfx / 100.f), 0.f, 100.f);
+    }
+    if (vol <= 0.01f) return;
+    jumpscareSound_.emplace(it->second);
+    jumpscareSound_->setRelativeToListener(true);
+    jumpscareSound_->setVolume(vol);
+    jumpscareSound_->play();
+}
+
+void AudioManager::stopJumpscare() {
+    if (jumpscareSound_) {
+        jumpscareSound_->stop();
+        jumpscareSound_.reset();
+    }
+}
+
+void AudioManager::startMenuMusic() {
+    applyVolumes();
+    if (menuMusicLoaded_ && !muted_ && menuMusic_.getStatus() != sf::Sound::Status::Playing) {
+        menuMusic_.play();
+    }
+}
+
+void AudioManager::stopMenuMusic() {
+    if (menuMusicLoaded_ && menuMusic_.getStatus() == sf::Sound::Status::Playing) {
+        menuMusic_.stop();
+    }
+}
+
 void AudioManager::startAmbient() {
+    applyVolumes();
     if (ambientLoaded_ && !muted_ && ambient_.getStatus() != sf::Sound::Status::Playing) {
         ambient_.play();
     }
@@ -61,9 +201,13 @@ void AudioManager::stopAmbient() {
     }
 }
 
-void AudioManager::startMusicBox() {
-    if (musicBoxLoaded_ && !muted_ && musicBox_.getStatus() != sf::Sound::Status::Playing) {
-        musicBox_.play();
+void AudioManager::startMusicBox(sf::Vector3f pos) {
+    if (musicBoxLoaded_) {
+        musicBox_.setPosition(pos);
+        applyVolumes();
+        if (!muted_ && musicBox_.getStatus() != sf::Sound::Status::Playing) {
+            musicBox_.play();
+        }
     }
 }
 
@@ -73,21 +217,23 @@ void AudioManager::stopMusicBox() {
     }
 }
 
-void AudioManager::setMusicBoxVolume(float vol) {
+void AudioManager::setMusicBoxActive(bool audible) {
+    musicBoxAudible_ = audible;
     if (musicBoxLoaded_) {
-        musicBox_.setVolume(muted_ ? 0.f : vol);
+        musicBox_.setVolume(musicBoxAudible_ ? effectiveVolume(AudioBus::MusicBox, 100.f) : 0.f);
     }
 }
 
 void AudioManager::setMuted(bool muted) {
     muted_ = muted;
+    applyVolumes();
     if (muted_) {
+        stopMenuMusic();
         stopAmbient();
         stopMusicBox();
+        stopJumpscare();
         for (auto& s : activeSounds_) s.stop();
         activeSounds_.clear();
-    } else {
-        startAmbient();
     }
 }
 

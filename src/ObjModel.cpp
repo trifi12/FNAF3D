@@ -85,16 +85,21 @@ void ObjModel::render(const AnimatronicPalette& palette,
                       const sf::Texture* furTex,
                       float walkCycle,
                       bool isChasing,
-                      float headPitchDeg) const {
+                      float headPitchDeg,
+                      float jawOpenDeg,
+                      float headYawDeg,
+                      float headRollDeg) const {
     const float noEmit[4] = {0.f, 0.f, 0.f, 1.f};
     const float strideAmp = isChasing ? 36.f : 22.f;
     const float legSwing = std::sin(walkCycle) * strideAmp;
-    const float armSwing = std::sin(walkCycle) * (isChasing ? 26.f : 16.f);
-    const float headTilt = std::sin(walkCycle * 0.6f) * (isChasing ? 11.f : 4.f);
+    const float armSwing = std::sin(walkCycle) * (isChasing ? 28.f : 16.f);
+    const float headTilt = std::sin(walkCycle * 0.6f) * (isChasing ? 11.f : 4.f) + headRollDeg;
+
+    const bool fogWasEnabled = (glIsEnabled(GL_FOG) == GL_TRUE);
 
     glPushMatrix();
     if (isChasing) {
-        glRotatef(12.f, 1.f, 0.f, 0.f);
+        glRotatef(11.f, 1.f, 0.f, 0.f);
     }
 
     for (const auto& batch : batches_) {
@@ -110,16 +115,23 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glTranslatef(0.f, -0.92f, 0.f);
         } else if (batch.part == "arm_l") {
             glTranslatef(0.f, 1.68f, 0.f);
-            glRotatef(isChasing ? (-65.f - armSwing * 0.6f) : -armSwing, 1.f, 0.f, 0.f);
+            glRotatef(isChasing ? (-68.f - armSwing * 0.6f) : -armSwing, 1.f, 0.f, 0.f);
             glTranslatef(0.f, -1.68f, 0.f);
         } else if (batch.part == "arm_r") {
             glTranslatef(0.f, 1.68f, 0.f);
-            glRotatef(isChasing ? (-65.f + armSwing * 0.6f) : armSwing, 1.f, 0.f, 0.f);
+            glRotatef(isChasing ? (-68.f + armSwing * 0.6f) : armSwing, 1.f, 0.f, 0.f);
             glTranslatef(0.f, -1.68f, 0.f);
         } else if (batch.part == "head") {
             glTranslatef(0.f, 1.82f, 0.f);
+            glRotatef(headYawDeg, 0.f, 1.f, 0.f);
             glRotatef(headPitchDeg, 1.f, 0.f, 0.f);
             glRotatef(headTilt, 0.f, 0.f, 1.f);
+            if (batch.material == "teeth" && jawOpenDeg > 0.1f) {
+                // Mechanical jaw snap motion
+                glTranslatef(0.f, 0.10f, 0.05f);
+                glRotatef(jawOpenDeg, 1.f, 0.f, 0.f);
+                glTranslatef(0.f, -0.10f, -0.05f);
+            }
             glTranslatef(0.f, -1.82f, 0.f);
         }
 
@@ -137,11 +149,12 @@ void ObjModel::render(const AnimatronicPalette& palette,
         } else if (batch.material == "accent") {
             c = palette.accent;
         } else if (batch.material == "teeth") {
-            c = sf::Color(232, 228, 215);
+            c = sf::Color(235, 228, 212);
         } else if (batch.material == "dark") {
             c = sf::Color(14, 14, 18);
         } else if (batch.material == "eye") {
-            c = palette.eye;
+            // Glowing crimson red eyes visible in complete darkness without lighting up the face
+            c = sf::Color(255, 22, 22);
             emissive = true;
         }
 
@@ -155,10 +168,12 @@ void ObjModel::render(const AnimatronicPalette& palette,
         }
 
         if (emissive) {
-            float emit[4] = {c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f};
-            glMaterialfv(GL_FRONT, GL_EMISSION, emit);
+            if (fogWasEnabled) glDisable(GL_FOG);
+            float emit[4] = {1.0f, 0.06f, 0.06f, 1.f};
+            glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, emit);
         } else {
-            glMaterialfv(GL_FRONT, GL_EMISSION, noEmit);
+            if (fogWasEnabled) glEnable(GL_FOG);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noEmit);
         }
 
         glBegin(GL_TRIANGLES);
@@ -172,7 +187,9 @@ void ObjModel::render(const AnimatronicPalette& palette,
         glPopMatrix();
     }
     glPopMatrix();
-    glMaterialfv(GL_FRONT, GL_EMISSION, noEmit);
+
+    if (fogWasEnabled) glEnable(GL_FOG);
+    glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noEmit);
     glEnable(GL_TEXTURE_2D);
 }
 

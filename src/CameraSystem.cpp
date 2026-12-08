@@ -12,41 +12,72 @@ void CameraSystem::init(const std::string& textureDir) {
         staticTex_.setRepeated(true);
     }
 
-    // Exact 3D Camera coordinates matching WorldMap room positions + FNAF 1 map button layout (image_53d205.png)
-    nodes_[static_cast<size_t>(CamId::CAM_1A)] = {"CAM 1A", "SHOW STAGE",      {13.0f, 2.75f, 5.2f},   0.f,  10.f, {{935.f, 320.f}, {64.f, 32.f}}};
-    nodes_[static_cast<size_t>(CamId::CAM_1B)] = {"CAM 1B", "DINING AREA",     {5.4f,  2.85f, 3.6f},  135.f, 16.f, {{915.f, 370.f}, {64.f, 32.f}}};
-    nodes_[static_cast<size_t>(CamId::CAM_1C)] = {"CAM 1C", "PIRATE COVE",     {4.4f,  2.55f, 10.2f}, 270.f,  8.f, {{875.f, 440.f}, {64.f, 32.f}}};
-    nodes_[static_cast<size_t>(CamId::CAM_2A)] = {"CAM 2A", "WEST HALL",       {8.5f,  2.75f, 13.5f}, 180.f, 12.f, {{935.f, 530.f}, {64.f, 32.f}}};
-    nodes_[static_cast<size_t>(CamId::CAM_2B)] = {"CAM 2B", "WEST HALL CORNER",{8.5f,  2.65f, 22.1f},   0.f, 10.f, {{935.f, 575.f}, {64.f, 32.f}}};
-    nodes_[static_cast<size_t>(CamId::CAM_3)]  = {"CAM 3",  "SUPPLY CLOSET",   {6.5f,  2.65f, 15.6f}, 235.f, 15.f, {{855.f, 520.f}, {64.f, 32.f}}};
-    nodes_[static_cast<size_t>(CamId::CAM_4A)] = {"CAM 4A", "EAST HALL",       {15.1f, 2.75f, 13.5f}, 180.f, 12.f, {{1055.f, 530.f}, {64.f, 32.f}}};
-    nodes_[static_cast<size_t>(CamId::CAM_4B)] = {"CAM 4B", "EAST HALL CORNER",{15.1f, 2.65f, 22.1f},   0.f, 10.f, {{1055.f, 575.f}, {64.f, 32.f}}};
-    nodes_[static_cast<size_t>(CamId::CAM_5)]  = {"CAM 5",  "BACKSTAGE",       {4.25f, 2.35f, 5.15f}, 258.f,  6.f, {{815.f, 385.f}, {64.f, 32.f}}};
-    nodes_[static_cast<size_t>(CamId::CAM_6)]  = {"CAM 6",  "KITCHEN [AUDIO]", {19.3f, 2.70f, 13.2f}, 180.f, 14.f, {{1145.f, 505.f}, {64.f, 32.f}}};
-    nodes_[static_cast<size_t>(CamId::CAM_7)]  = {"CAM 7",  "RESTROOMS",       {22.4f, 2.75f, 4.0f},  180.f, 14.f, {{1145.f, 385.f}, {64.f, 32.f}}};
+    // Exact 3D Camera coordinates matching WorldMap room positions + FNAF 2-style selective camera flashlight
+    nodes_[static_cast<size_t>(CamId::CAM_1A)] = {"CAM 1A", "SHOW STAGE",       {13.0f, 2.75f, 5.2f},   0.f,  10.f, {{935.f, 320.f}, {64.f, 32.f}}, true};
+    nodes_[static_cast<size_t>(CamId::CAM_1B)] = {"CAM 1B", "DINING AREA",      {5.4f,  2.85f, 3.6f},  135.f, 16.f, {{915.f, 370.f}, {64.f, 32.f}}, true};
+    nodes_[static_cast<size_t>(CamId::CAM_1C)] = {"CAM 1C", "PIRATE COVE",      {4.4f,  2.55f, 10.2f}, 270.f,  8.f, {{875.f, 440.f}, {64.f, 32.f}}, true};
+    nodes_[static_cast<size_t>(CamId::CAM_2A)] = {"CAM 2A", "WEST HALL",        {8.5f,  2.75f, 13.5f}, 180.f, 12.f, {{935.f, 530.f}, {64.f, 32.f}}, true};
+    nodes_[static_cast<size_t>(CamId::CAM_2B)] = {"CAM 2B", "WEST HALL CORNER", {8.5f,  2.65f, 22.1f},   0.f, 10.f, {{935.f, 575.f}, {64.f, 32.f}}, false};
+    nodes_[static_cast<size_t>(CamId::CAM_3)]  = {"CAM 3",  "SUPPLY CLOSET",    {6.5f,  2.65f, 15.6f}, 235.f, 15.f, {{855.f, 520.f}, {64.f, 32.f}}, false};
+    nodes_[static_cast<size_t>(CamId::CAM_4A)] = {"CAM 4A", "EAST HALL",        {15.1f, 2.75f, 13.5f}, 180.f, 12.f, {{1055.f, 530.f}, {64.f, 32.f}}, true};
+    nodes_[static_cast<size_t>(CamId::CAM_4B)] = {"CAM 4B", "EAST HALL CORNER", {15.1f, 2.65f, 22.1f},   0.f, 10.f, {{1055.f, 575.f}, {64.f, 32.f}}, false};
+    nodes_[static_cast<size_t>(CamId::CAM_5)]  = {"CAM 5",  "BACKSTAGE",        {4.25f, 2.35f, 5.15f}, 258.f,  6.f, {{815.f, 385.f}, {64.f, 32.f}}, true};
+    nodes_[static_cast<size_t>(CamId::CAM_6)]  = {"CAM 6",  "KITCHEN [AUDIO]",  {19.3f, 2.70f, 13.2f}, 180.f, 14.f, {{1145.f, 505.f}, {64.f, 32.f}}, false};
+    nodes_[static_cast<size_t>(CamId::CAM_7)]  = {"CAM 7",  "RESTROOMS",        {22.4f, 2.75f, 4.0f},  180.f, 14.f, {{1145.f, 385.f}, {64.f, 32.f}}, true};
 }
 
 void CameraSystem::reset() {
     open_ = false;
+    flashlightOn_ = false;
     currentCam_ = CamId::CAM_1A;
     switchStaticTimer_ = 0.f;
     staticScroll_ = 0.f;
     recBlink_ = 0.f;
+    flashPulse_ = 0.f;
 }
 
 void CameraSystem::toggle() {
     open_ = !open_;
+    flashlightOn_ = false;
     switchStaticTimer_ = 0.28f;
+}
+
+void CameraSystem::close() {
+    open_ = false;
+    flashlightOn_ = false;
 }
 
 void CameraSystem::selectCamera(CamId cam) {
     if (cam == currentCam_) return;
     currentCam_ = cam;
+    flashlightOn_ = false; // Immediate turn off on switch
     switchStaticTimer_ = 0.28f;
+}
+
+void CameraSystem::toggleFlashlight() {
+    if (!open_) return;
+    if (!getCurrentNode().hasFlashlight) {
+        flashlightOn_ = false;
+        return;
+    }
+    flashlightOn_ = !flashlightOn_;
+    flashPulse_ = 0.18f;
+}
+
+void CameraSystem::setFlashlight(bool on) {
+    flashlightOn_ = (open_ && getCurrentNode().hasFlashlight && on);
+}
+
+bool CameraSystem::isFlashlightOn() const {
+    return open_ && flashlightOn_ && getCurrentNode().hasFlashlight;
 }
 
 bool CameraSystem::handleClick(const sf::Vector2f& uiPos) {
     if (!open_) return false;
+    if (getCurrentNode().hasFlashlight && flashBtnRect_.contains(uiPos)) {
+        toggleFlashlight();
+        return true;
+    }
     for (size_t i = 0; i < nodes_.size(); ++i) {
         if (nodes_[i].mapBtn.contains(uiPos)) {
             selectCamera(static_cast<CamId>(i));
@@ -59,6 +90,7 @@ bool CameraSystem::handleClick(const sf::Vector2f& uiPos) {
 void CameraSystem::update(float dt) {
     if (!open_) return;
     switchStaticTimer_ = std::max(0.f, switchStaticTimer_ - dt);
+    flashPulse_ = std::max(0.f, flashPulse_ - dt);
     staticScroll_ += dt * 260.f;
     if (staticScroll_ > 720.f) staticScroll_ -= 720.f;
     recBlink_ += dt;
@@ -66,6 +98,8 @@ void CameraSystem::update(float dt) {
 
 void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font, float bonnieStage) const {
     if (!open_) return;
+
+    const auto& cur = getCurrentNode();
 
     // Kitchen CAM 6 is Audio Only as in FNAF 1
     if (currentCam_ == CamId::CAM_6) {
@@ -77,13 +111,22 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font,
         sf::FloatRect mb = msg.getLocalBounds();
         msg.setPosition({(1280.f - mb.size.x) * 0.5f, 320.f});
         target.draw(msg);
+    } else if (isFlashlightOn()) {
+        // Subtle cool-white camera light bloom + initial flash pulse
+        sf::CircleShape glow(320.f);
+        glow.setOrigin({320.f, 320.f});
+        glow.setPosition({640.f, 350.f});
+        std::uint8_t a = static_cast<std::uint8_t>(flashPulse_ > 0.f ? 52 : 24);
+        glow.setFillColor(sf::Color(225, 240, 255, a));
+        target.draw(glow);
     }
 
     // Subtle CRT static & scanlines
     sf::Sprite noise(staticTex_);
     noise.setScale({2.1f, 2.1f});
     noise.setPosition({static_cast<float>((std::rand() % 48) - 24), static_cast<float>((std::rand() % 48) - 24)});
-    noise.setColor(sf::Color(255, 255, 255, switchStaticTimer_ > 0.f ? 210 : 58));
+    std::uint8_t noiseAlpha = switchStaticTimer_ > 0.f ? 210 : (isFlashlightOn() ? 32 : 58);
+    noise.setColor(sf::Color(255, 255, 255, noiseAlpha));
     target.draw(noise);
 
     sf::RectangleShape roll({1280.f, 26.f});
@@ -111,7 +154,6 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font,
         dot.setPosition({44.f, 42.f});
         target.draw(dot);
     }
-    const auto& cur = getCurrentNode();
     sf::Text title(font, "REC   " + cur.code + " - " + cur.name, 20);
     title.setFillColor(sf::Color(230, 245, 235));
     title.setPosition({72.f, 38.f});
@@ -123,6 +165,34 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font,
         bWarn.setFillColor(stg >= 3 ? sf::Color(255, 85, 85) : sf::Color(235, 200, 110));
         bWarn.setPosition({44.f, 74.f});
         target.draw(bWarn);
+    }
+
+    // FNAF 2-Style Camera Flashlight Button
+    if (cur.hasFlashlight) {
+        bool fl = isFlashlightOn();
+        sf::RectangleShape fbtn(flashBtnRect_.size);
+        fbtn.setPosition(flashBtnRect_.position);
+        fbtn.setFillColor(fl ? sf::Color(220, 210, 115, 220) : sf::Color(26, 30, 38, 215));
+        fbtn.setOutlineThickness(2.f);
+        fbtn.setOutlineColor(fl ? sf::Color(255, 250, 200) : sf::Color(155, 165, 175));
+        target.draw(fbtn);
+
+        sf::Text flbl(font, fl ? "[F] FLASHLIGHT: ON" : "[F] FLASHLIGHT: OFF", 14);
+        flbl.setFillColor(fl ? sf::Color(18, 18, 22) : sf::Color(230, 235, 240));
+        flbl.setPosition({flashBtnRect_.position.x + 14.f, flashBtnRect_.position.y + 9.f});
+        target.draw(flbl);
+    } else {
+        sf::RectangleShape fbtn(flashBtnRect_.size);
+        fbtn.setPosition(flashBtnRect_.position);
+        fbtn.setFillColor(sf::Color(20, 20, 24, 150));
+        fbtn.setOutlineThickness(1.f);
+        fbtn.setOutlineColor(sf::Color(85, 90, 100));
+        target.draw(fbtn);
+
+        sf::Text flbl(font, "FLASHLIGHT: UNAVAILABLE", 13);
+        flbl.setFillColor(sf::Color(135, 140, 150));
+        flbl.setPosition({flashBtnRect_.position.x + 12.f, flashBtnRect_.position.y + 10.f});
+        target.draw(flbl);
     }
 
     // FNAF 1 Floorplan Map Panel (bottom-right)

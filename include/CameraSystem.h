@@ -28,6 +28,7 @@ struct CamNode {
     float yawDeg;
     float pitchDeg;
     sf::FloatRect mapBtn;
+    bool hasFlashlight;
 };
 
 class CameraSystem {
@@ -35,10 +36,14 @@ public:
     void init(const std::string& textureDir);
     void reset();
     void toggle();
-    void close() { open_ = false; }
+    void close();
     void selectCamera(CamId cam);
     bool handleClick(const sf::Vector2f& uiPos);
     void update(float dt);
+
+    void toggleFlashlight();
+    void setFlashlight(bool on);
+    bool isFlashlightOn() const;
 
     bool isOpen() const { return open_; }
     CamId getCurrentCam() const { return currentCam_; }
@@ -48,12 +53,15 @@ public:
 
 private:
     bool open_ = false;
+    bool flashlightOn_ = false;
     CamId currentCam_ = CamId::CAM_1A;
     float switchStaticTimer_ = 0.f;
     float staticScroll_ = 0.f;
     float recBlink_ = 0.f;
+    float flashPulse_ = 0.f;
 
     sf::Texture staticTex_;
+    sf::FloatRect flashBtnRect_{{44.f, 112.f}, {226.f, 36.f}};
     std::array<CamNode, static_cast<size_t>(CamId::Count)> nodes_;
 };
 

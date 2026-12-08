@@ -84,13 +84,17 @@ private:
     float bannerTimer_ = 0.f;
     std::string bannerText_;
     float jumpscareTimer_ = 0.f;
+    static constexpr float kJumpscareDuration = 1.75f;
     int killerIdx_ = 0;
     std::string killerName_;
     int menuIdx_ = 0;
+    int settingsRow_ = 0; // 0..5 audio sliders, 6=display, 7=sens
+    bool draggingSlider_ = false;
     int extrasIdx_ = 0;
     std::string interactPrompt_;
 
     std::array<sf::FloatRect, 5> mainMenuRects_;
+    std::array<sf::FloatRect, 6> sliderRects_;
 
     void loadSave();
     void saveProgress() const;
@@ -98,17 +102,19 @@ private:
     void setupViewport();
     void setMouseLocked(bool locked);
     void startNight(int night);
+    void returnToMainMenu();
 
     void processEvents();
     void update(float dt);
     void render();
-    void render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight);
+    void render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode);
     void renderMainMenu();
     void renderSettings();
     void renderExtras();
     void renderHUD();
     void renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items);
     std::string getDisplayModeLabel() const;
+    void updateSliderFromMouse(sf::Vector2f uiPos);
 };
 
 } // namespace fnn
