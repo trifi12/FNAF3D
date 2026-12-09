@@ -31,8 +31,7 @@ void setPerspective(float fovDeg, float aspect, float zNear, float zFar) {
 void logStage(const char* stage) {
     std::ofstream out("crash_log.txt", std::ios::app);
     if (out.is_open()) {
-        out << "[STAGE] " << stage << "
-";
+        out << "[STAGE] " << stage << "\n";
     }
 }
 
