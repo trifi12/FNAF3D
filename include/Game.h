@@ -3,6 +3,7 @@
 #include "Animatronics.h"
 #include "AudioManager.h"
 #include "CameraSystem.h"
+#include "ObjModel.h"
 #include "WorldMap.h"
 
 #include <SFML/Graphics.hpp>
@@ -21,8 +22,11 @@ enum class DisplayMode {
 
 enum class Screen {
     MainMenu,
+    PreNightIntro,
+    NightIntro,
     Settings,
-    Extras,
+    Tutorial,
+    CustomNight,
     Playing,
     Paused,
     Jumpscare,
@@ -55,6 +59,9 @@ private:
     sf::Texture menuBgTex_;
     sf::Texture staticTex_;
 
+    ObjModel flashlightModel_;
+    bool flashlightModelLoaded_ = false;
+
     AudioManager audio_;
     WorldMap world_;
     CameraSystem cameras_;
@@ -76,16 +83,30 @@ private:
     float battery_ = 100.f;
     float musicBox_ = 100.f;
     bool flashlightOn_ = true;
-    bool carryingFuse_ = false;
+    float flashlightCooldown_ = 0.f;
+    float flashlightMalfunctionTimer_ = 0.f;
+    bool windingMusicBox_ = false;
+
+    // Power Outage & 3-Battery Fuse Box Restoration
+    bool powerOutage_ = false;
+    int heldBatteries_ = 0;
+    int installedBatteries_ = 0;
 
     int currentHour_ = 0; // 0..6 (12 AM .. 6 AM)
     int currentNight_ = 1;
-    int highestUnlockedNight_ = 1;
+    int highestUnlockedNight_ = 1; // 1..6 (6 = Night 6 unlocked)
+    bool night6Completed_ = false;
+    bool isCustomNight_ = false;
+    CustomDifficulty customDiff_{10, 10, 10, 10};
+
+    // Centralized Night Introduction transition state
+    int pendingNight_ = 1;
+    bool pendingCustom_ = false;
+    float nightIntroTimer_ = 0.f;
+    static constexpr float kNightIntroDuration = 3.0f;
 
     float elapsed_ = 0.f;
     float deleteHoldTimer_ = 0.f;
-    float bannerTimer_ = 0.f;
-    std::string bannerText_;
     float jumpscareTimer_ = 0.f;
     static constexpr float kJumpscareDuration = 1.75f;
     float victoryTimer_ = 0.f;
@@ -95,28 +116,38 @@ private:
     int menuIdx_ = 0;
     int settingsRow_ = 0;
     bool draggingSlider_ = false;
-    int extrasIdx_ = 0;
+    int tutorialPage_ = 0;
+    int customRow_ = 0;
     std::string interactPrompt_;
 
-    std::array<sf::FloatRect, 5> mainMenuRects_;
+    std::array<sf::FloatRect, 7> mainMenuRects_;
     std::array<sf::FloatRect, 6> sliderRects_;
+    sf::FloatRect introGoRect_{{1045.f, 555.f}, {175.f, 110.f}};
+    std::array<sf::FloatRect, 4> customMinusRects_;
+    std::array<sf::FloatRect, 4> customPlusRects_;
+    sf::FloatRect customStartRect_{{490.f, 560.f}, {300.f, 52.f}};
 
     void loadSave();
     void saveProgress() const;
     void applyDisplayMode(DisplayMode mode);
     void setupViewport();
     void setMouseLocked(bool locked);
-    void startNight(int night);
+    void beginNightWithIntro(int night, bool custom = false);
+    void startNight(int night, bool custom = false);
     void returnToMainMenu();
     void triggerShock();
+    void unbindSfmlGLState();
 
     void processEvents();
     void update(float dt);
     void render();
     void render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode);
     void renderMainMenu();
+    void renderPreNightIntro();
+    void renderNightIntro();
     void renderSettings();
-    void renderExtras();
+    void renderTutorial();
+    void renderCustomNight();
     void renderHUD();
     void renderSixAMSequence();
     void renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items);

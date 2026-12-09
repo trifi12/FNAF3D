@@ -2,6 +2,7 @@
 
 #include <SFML/Graphics.hpp>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace fnn {
@@ -16,6 +17,12 @@ struct ObjMaterialBatch {
     std::string part;
     std::string material;
     std::vector<ObjVertex> vertices;
+};
+
+struct ObjMtlInfo {
+    sf::Color diffuse{200, 200, 200};
+    sf::Texture texture;
+    bool hasTexture = false;
 };
 
 struct AnimatronicPalette {
@@ -36,12 +43,19 @@ public:
                 float jawOpenDeg = 0.f,
                 float headYawDeg = 0.f,
                 float headRollDeg = 0.f,
-                float armRightPitchDeg = 0.f) const;
+                float armRightPitchDeg = 0.f,
+                float uniformScale = 1.08f) const;
+    void renderProp(float uniformScale = 1.0f) const;
     size_t getTriangleCount() const { return triCount_; }
+    float getHeight() const { return height_; }
 
 private:
     std::vector<ObjMaterialBatch> batches_;
+    std::unordered_map<std::string, ObjMtlInfo> materials_;
     size_t triCount_ = 0;
+    float height_ = 2.15f;
+
+    void loadMtlFile(const std::string& mtlPath, const std::string& objDir);
 };
 
 } // namespace fnn

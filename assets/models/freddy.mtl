@@ -1,0 +1,13 @@
+newmtl mat_0
+Kd 0.7500 0.7500 0.7500
+map_Kd ../textures/freddy_tex_0.png
+
+newmtl mat_1
+Kd 0.7500 0.7500 0.7500
+map_Kd ../textures/freddy_tex_2.png
+
+newmtl mat_2
+Kd 0.1262 0.1262 0.1262
+
+newmtl mat_3
+Kd 0.0928 0.0444 0.0194

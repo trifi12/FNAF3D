@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ObjModel.h"
 #include <SFML/Graphics.hpp>
 #include <string>
 #include <vector>
@@ -21,10 +22,9 @@ struct BlastDoor {
     std::string sideName;
 };
 
-struct FusePickup {
+struct BatteryPickup {
     float x, z;
     bool collected = false;
-    float respawnTimer = 0.f;
     std::string roomName;
 };
 
@@ -39,33 +39,39 @@ public:
     static constexpr float kDoorH = 3.55f;
 
     bool loadTextures(const std::string& texDir);
+    bool loadPropModels(const std::string& modelDir);
     void buildFNAF1Pizzeria();
 
     void resolveCollision(float& x, float& z, float radius) const;
     bool hasLineOfSight(float x1, float z1, float x2, float z2) const;
+    sf::Vector2f steerAroundObstacles(sf::Vector2f pos, sf::Vector2f target, float radius) const;
 
-    // A* Waypoint Navigation for free-roaming animatronics (Foxy & Freddy)
+    // A* Waypoint Navigation for free-roaming animatronics
     int nearestNavNode(sf::Vector2f pos) const;
     sf::Vector2f nextNavTarget(sf::Vector2f from, sf::Vector2f goal) const;
     const std::vector<NavNode>& getNavNodes() const { return navNodes_; }
 
+    void resetBatteries();
     void update(float dt, int foxyStage = 1);
-    void render3D(float timeSec, float musicBoxLevel, bool flashlightOn) const;
+    void render3D(float timeSec, float musicBoxLevel, bool flashlightOn, bool powerOutage, int installedBatteries) const;
 
     std::vector<BlastDoor>& getDoors() { return doors_; }
     const std::vector<BlastDoor>& getDoors() const { return doors_; }
     sf::Vector2f getPlayerSpawn() const { return {15.0f, 28.2f}; }
     sf::Vector2f getOfficeCenter() const { return {15.0f, 28.2f}; }
     sf::Vector2f getDeskPos() const { return {15.0f, 26.2f}; }
-    sf::Vector2f getFuseBoxPos() const { return {17.1f, 30.6f}; }
+    sf::Vector2f getFuseBoxPos() const { return {15.0f, 36.4f}; }
     sf::Vector2f getMusicBoxPos() const { return {13.3f, 26.2f}; }
-    std::vector<FusePickup>& getFuses() { return fuses_; }
+    std::vector<BatteryPickup>& getBatteries() { return batteries_; }
+    const std::vector<BatteryPickup>& getBatteries() const { return batteries_; }
 
 private:
     std::vector<Box3D> boxes_;
     std::vector<BlastDoor> doors_;
-    std::vector<FusePickup> fuses_;
+    std::vector<BatteryPickup> batteries_;
     std::vector<NavNode> navNodes_;
+    ObjModel batteryModel_;
+    bool batteryModelLoaded_ = false;
 
     float curtainOpenAnim_ = 0.f; // 0.0 (Stage 1 closed), 0.28 (Stage 2), 0.90 (Stage 3/4 open)
 
@@ -80,7 +86,6 @@ private:
 
     void addBox(float x, float y, float z, float sx, float sy, float sz, int texKind, bool solid = true);
     void addWallSegment(float x1, float z1, float x2, float z2, int texKind = 0);
-    // Attach poster/sign/mirror flush against a wall surface (no floating)
     void addWallPoster(float wallX, float wallZ, int normalX, int normalZ, float yBottom, float width, float height, int texKind = 5);
     void addDetailedTable(float cx, float cz);
     void addArcadeCabinet(float x, float z, bool faceSouth);

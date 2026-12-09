@@ -1,0 +1,53 @@
+newmtl mat_0
+Kd 0.2159 0.2159 0.2159
+
+newmtl mat_1
+Kd 0.7500 0.7500 0.7500
+map_Kd ../textures/withered_bonnie_tex_0.png
+
+newmtl mat_2
+Kd 0.0222 0.0222 0.0222
+
+newmtl mat_3
+Kd 0.7500 0.7500 0.7500
+map_Kd ../textures/withered_bonnie_tex_2.png
+
+newmtl mat_4
+Kd 0.7500 0.7500 0.7500
+map_Kd ../textures/withered_bonnie_tex_3.png
+
+newmtl mat_5
+Kd 0.7500 0.7500 0.7500
+map_Kd ../textures/withered_bonnie_tex_5.png
+
+newmtl mat_6
+Kd 0.9560 0.0033 0.0033
+
+newmtl mat_7
+Kd 0.0000 0.0000 0.0000
+
+newmtl mat_8
+Kd 0.3140 0.3140 0.3140
+
+newmtl mat_9
+Kd 0.6731 0.1058 0.1058
+
+newmtl mat_10
+Kd 0.7500 0.7500 0.7500
+map_Kd ../textures/withered_bonnie_tex_7.png
+
+newmtl mat_11
+Kd 0.4851 0.0782 0.0782
+
+newmtl mat_12
+Kd 0.0000 0.0000 0.0000
+
+newmtl mat_13
+Kd 0.7500 0.7500 0.7500
+map_Kd ../textures/withered_bonnie_tex_9.png
+
+newmtl mat_14
+Kd 0.6654 0.7991 0.7991
+
+newmtl mat_15
+Kd 0.0082 0.0399 0.8271

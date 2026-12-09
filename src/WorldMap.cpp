@@ -25,6 +25,11 @@ bool WorldMap::loadTextures(const std::string& texDir) {
     return ok;
 }
 
+bool WorldMap::loadPropModels(const std::string& modelDir) {
+    batteryModelLoaded_ = batteryModel_.loadFromFile(modelDir + "/battery.obj");
+    return batteryModelLoaded_;
+}
+
 void WorldMap::addBox(float x, float y, float z, float sx, float sy, float sz, int texKind, bool solid) {
     boxes_.push_back({x, y, z, sx, sy, sz, texKind, solid});
 }
@@ -72,8 +77,8 @@ void WorldMap::addDetailedTable(float cx, float cz) {
 void WorldMap::addArcadeCabinet(float x, float z, bool faceSouth) {
     addBox(x, 0.f, z, 0.85f, 1.95f, 0.80f, 3, true);
     float screenZ = faceSouth ? (z + 0.78f) : (z - 0.03f);
-    addBox(x + 0.12f, 1.05f, screenZ, 0.61f, 0.48f, 0.05f, 5, false); // CRT screen
-    addBox(x + 0.08f, 1.65f, screenZ, 0.69f, 0.22f, 0.05f, 1, false); // Neon marquee
+    addBox(x + 0.12f, 1.05f, screenZ, 0.61f, 0.48f, 0.05f, 5, false);
+    addBox(x + 0.08f, 1.65f, screenZ, 0.69f, 0.22f, 0.05f, 1, false);
 }
 
 void WorldMap::addBathroomStall(float x, float z, float w, float d, bool doorEast) {
@@ -84,20 +89,24 @@ void WorldMap::addBathroomStall(float x, float z, float w, float d, bool doorEas
     } else {
         addBox(x + w, 0.f, z, 0.08f, 2.2f, d, 3, true);
     }
-    // Toilet bowl + tank
     addBox(x + w * 0.35f, 0.f, z + d * 0.32f, 0.46f, 0.44f, 0.54f, 4, true);
     addBox(x + w * 0.35f, 0.44f, z + d * 0.20f, 0.46f, 0.42f, 0.20f, 4, false);
+}
+
+void WorldMap::resetBatteries() {
+    batteries_.clear();
+    batteries_.push_back({3.4f, 5.6f, false, "Backstage"});
+    batteries_.push_back({32.2f, 4.4f, false, "Arcade Room"});
+    batteries_.push_back({34.6f, 22.8f, false, "Storage Warehouse"});
 }
 
 void WorldMap::buildFNAF1Pizzeria() {
     boxes_.clear();
     doors_.clear();
-    fuses_.clear();
+    batteries_.clear();
     curtainOpenAnim_ = 0.f;
 
-    // ---------------------------------------------------------
     // 1. SHOW STAGE (x: 11.5..20.5, z: 0.4..3.5)
-    // ---------------------------------------------------------
     addWallSegment(11.2f, 0.1f, 20.8f, 0.4f, 1);
     addWallSegment(11.2f, 0.4f, 11.5f, 3.5f, 1);
     addWallSegment(20.5f, 0.4f, 20.8f, 3.5f, 1);
@@ -106,20 +115,15 @@ void WorldMap::buildFNAF1Pizzeria() {
     addBox(19.75f, 0.48f, 0.4f, 0.75f, 3.60f, 2.8f, 1, true);
     addBox(15.95f, 0.48f, 3.0f, 0.10f, 1.45f, 0.10f, 3, false);
 
-    // ---------------------------------------------------------
     // 2. DINING AREA (x: 6.0..26.0, z: 3.5..16.5)
-    // ---------------------------------------------------------
     addWallSegment(5.7f, 3.2f, 11.5f, 3.5f, 0);
     addWallSegment(20.5f, 3.2f, 26.3f, 3.5f, 0);
-    // West Dining Wall: doors to Backstage (z=5.5..7.7), Pirate Cove (z=11.8..14.0)
     addWallSegment(5.7f, 3.5f, 6.0f, 5.5f, 0);
     addWallSegment(5.7f, 7.7f, 6.0f, 11.8f, 0);
     addWallSegment(5.7f, 14.0f, 6.0f, 16.5f, 0);
-    // East Dining Wall: doors to Arcade (z=4.2..6.5) & Restrooms (z=11.5..13.8)
     addWallSegment(26.0f, 3.5f, 26.3f, 4.2f, 0);
     addWallSegment(26.0f, 6.5f, 26.3f, 11.5f, 0);
     addWallSegment(26.0f, 13.8f, 26.3f, 16.5f, 0);
-    // South Dining Wall: doors to Playroom Corridor (x=6.0..8.3), West Hall (x=8.8..11.8), East Hall (x=18.2..21.2), Kitchen (x=23.4..25.6)
     addWallSegment(5.7f, 16.5f, 6.2f, 16.8f, 0);
     addWallSegment(8.3f, 16.5f, 8.8f, 16.8f, 0);
     addWallSegment(11.8f, 16.5f, 18.2f, 16.8f, 0);
@@ -135,9 +139,7 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallPoster(6.0f, 9.8f, 1, 0, 1.35f, 1.1f, 1.4f, 5);
     addWallPoster(26.0f, 9.0f, -1, 0, 1.35f, 1.1f, 1.4f, 5);
 
-    // ---------------------------------------------------------
-    // 3. BACKSTAGE (x: 1.5..5.7, z: 3.5..9.5) — Withered Bonnie
-    // ---------------------------------------------------------
+    // 3. BACKSTAGE (x: 1.5..5.7, z: 3.5..9.5)
     addWallSegment(1.2f, 3.2f, 5.7f, 3.5f, 0);
     addWallSegment(1.2f, 3.5f, 1.5f, 9.8f, 0);
     addWallSegment(1.5f, 9.5f, 5.7f, 9.8f, 0);
@@ -145,118 +147,98 @@ void WorldMap::buildFNAF1Pizzeria() {
     addBox(1.7f, 0.f, 7.8f, 0.75f, 2.3f, 1.3f, 3, true);
     addWallPoster(1.5f, 6.2f, 1, 0, 1.4f, 0.9f, 1.2f, 5);
 
-    // ---------------------------------------------------------
-    // 4. PIRATE COVE (x: 1.5..5.7, z: 10.4..15.8) — Foxy 4 Stages
-    // ---------------------------------------------------------
+    // 4. PIRATE COVE (x: 1.5..5.7, z: 10.4..15.8)
     addWallSegment(1.2f, 10.1f, 5.7f, 10.4f, 1);
     addWallSegment(1.2f, 10.4f, 1.5f, 16.1f, 1);
     addWallSegment(1.5f, 15.8f, 5.7f, 16.1f, 1);
     addBox(1.7f, 0.f, 10.8f, 2.2f, 0.35f, 3.8f, 2, true);
 
-    // ---------------------------------------------------------
-    // 5. CHILDREN'S PLAYROOM (x: 0.5..6.0, z: 16.8..24.8) — CAM 9
-    // ---------------------------------------------------------
+    // 5. CHILDREN'S PLAYROOM (x: 0.5..6.0, z: 16.8..24.8)
     addWallSegment(0.2f, 16.5f, 5.7f, 16.8f, 0);
     addWallSegment(0.2f, 16.8f, 0.5f, 25.1f, 0);
     addWallSegment(0.5f, 24.8f, 6.2f, 25.1f, 0);
     addWallSegment(5.9f, 16.8f, 6.2f, 19.0f, 0);
     addWallSegment(5.9f, 21.4f, 6.2f, 24.8f, 0);
-    // Ball Pit + Play Slide + Kids Tables
     addBox(0.9f, 0.f, 17.5f, 3.0f, 0.55f, 2.6f, 1, true);
-    addBox(1.1f, 0.35f, 17.7f, 2.6f, 0.25f, 2.2f, 4, false); // Ball pit fill
-    addBox(1.0f, 0.f, 21.8f, 1.6f, 1.65f, 1.4f, 2, true);    // Play tower
+    addBox(1.1f, 0.35f, 17.7f, 2.6f, 0.25f, 2.2f, 4, false);
+    addBox(1.0f, 0.f, 21.8f, 1.6f, 1.65f, 1.4f, 2, true);
     addDetailedTable(4.2f, 22.8f);
     addWallPoster(0.5f, 20.5f, 1, 0, 1.3f, 1.3f, 1.1f, 5);
 
-    // ---------------------------------------------------------
-    // 6. ARCADE ROOM (x: 26.3..36.5, z: 0.5..8.5) — CAM 8
-    // ---------------------------------------------------------
+    // 6. ARCADE ROOM (x: 26.3..36.5, z: 0.5..8.5)
     addWallSegment(26.3f, 0.2f, 36.8f, 0.5f, 0);
     addWallSegment(36.5f, 0.5f, 36.8f, 8.8f, 0);
     addWallSegment(26.3f, 8.5f, 36.5f, 8.8f, 0);
-    // 6 Arcade Cabinets + Prize Counter
     addArcadeCabinet(28.0f, 0.7f, true);
     addArcadeCabinet(29.3f, 0.7f, true);
     addArcadeCabinet(30.6f, 0.7f, true);
     addArcadeCabinet(32.5f, 0.7f, true);
     addArcadeCabinet(33.8f, 0.7f, true);
     addArcadeCabinet(35.1f, 0.7f, true);
-    addBox(30.0f, 0.f, 6.5f, 4.5f, 0.95f, 1.0f, 4, true); // Prize Counter
+    addBox(30.0f, 0.f, 6.5f, 4.5f, 0.95f, 1.0f, 4, true);
     addWallPoster(36.5f, 4.5f, -1, 0, 1.4f, 1.4f, 1.2f, 1);
 
-    // ---------------------------------------------------------
-    // 7. EXPANDED RESTROOMS (x: 26.3..36.5, z: 9.2..17.2) — CAM 7
-    // ---------------------------------------------------------
+    // 7. EXPANDED RESTROOMS (x: 26.3..36.5, z: 9.2..17.2)
     addWallSegment(26.3f, 8.9f, 36.8f, 9.2f, 0);
     addWallSegment(36.5f, 9.2f, 36.8f, 17.5f, 0);
     addWallSegment(26.3f, 17.2f, 32.2f, 17.5f, 0);
-    addWallSegment(34.6f, 17.2f, 36.5f, 17.5f, 0); // Door south to Warehouse at x=32.2..34.6
-    // Stalls along East wall & Washbasins + Mirrors along North wall
+    addWallSegment(34.6f, 17.2f, 36.5f, 17.5f, 0);
     addBathroomStall(33.8f, 9.6f, 2.4f, 1.8f, true);
     addBathroomStall(33.8f, 11.7f, 2.4f, 1.8f, true);
     addBathroomStall(33.8f, 13.8f, 2.4f, 1.8f, true);
-    addBox(27.5f, 0.f, 9.25f, 4.2f, 0.85f, 0.65f, 3, true); // Washbasin counter
-    addWallPoster(29.6f, 9.2f, 0, 1, 1.05f, 3.6f, 1.1f, 3); // Flush bathroom mirror!
+    addBox(27.5f, 0.f, 9.25f, 4.2f, 0.85f, 0.65f, 3, true);
+    addWallPoster(29.6f, 9.2f, 0, 1, 1.05f, 3.6f, 1.1f, 3);
 
-    // ---------------------------------------------------------
-    // 8. KITCHEN (x: 21.5..29.5, z: 16.8..24.0) — CAM 6 (Live 3D!)
-    // ---------------------------------------------------------
+    // 8. KITCHEN (x: 21.5..29.5, z: 16.8..24.0)
     addWallSegment(21.2f, 16.8f, 21.5f, 24.3f, 0);
     addWallSegment(29.5f, 16.8f, 29.8f, 20.0f, 0);
-    addWallSegment(29.5f, 22.3f, 29.8f, 24.3f, 0); // Door east to Warehouse at z=20.0..22.3
+    addWallSegment(29.5f, 22.3f, 29.8f, 24.3f, 0);
     addWallSegment(21.5f, 24.0f, 29.5f, 24.3f, 0);
-    addBox(22.0f, 0.f, 21.8f, 5.2f, 0.95f, 0.95f, 3, true); // Steel kitchen counter
-    addBox(22.0f, 0.f, 18.0f, 0.9f, 2.1f, 1.6f, 3, true);  // Kitchen fridge
+    addBox(22.0f, 0.f, 21.8f, 5.2f, 0.95f, 0.95f, 3, true);
+    addBox(22.0f, 0.f, 18.0f, 0.9f, 2.1f, 1.6f, 3, true);
 
-    // ---------------------------------------------------------
-    // 9. STORAGE WAREHOUSE (x: 29.8..40.5, z: 17.5..27.5) — CAM 10
-    // ---------------------------------------------------------
+    // 9. STORAGE WAREHOUSE (x: 29.8..40.5, z: 17.5..27.5)
     addWallSegment(29.8f, 17.2f, 32.2f, 17.5f, 0);
     addWallSegment(34.6f, 17.2f, 40.8f, 17.5f, 0);
     addWallSegment(40.5f, 17.5f, 40.8f, 27.8f, 0);
     addWallSegment(29.8f, 27.5f, 40.8f, 27.8f, 0);
     addWallSegment(29.5f, 24.3f, 29.8f, 27.5f, 0);
-    // Heavy storage shelves, cardboard boxes, disassembled spare robot parts
     addBox(31.2f, 0.f, 24.8f, 3.8f, 2.4f, 0.9f, 3, true);
     addBox(36.2f, 0.f, 24.8f, 3.2f, 2.4f, 0.9f, 3, true);
-    addBox(36.5f, 0.f, 19.5f, 1.2f, 0.9f, 1.2f, 2, true); // Crates
+    addBox(36.5f, 0.f, 19.5f, 1.2f, 0.9f, 1.2f, 2, true);
     addBox(37.9f, 0.f, 20.0f, 1.0f, 0.7f, 1.0f, 2, true);
-    addBox(32.5f, 0.f, 21.0f, 1.6f, 0.45f, 0.9f, 3, true); // Abandoned endoskeleton frame
+    addBox(32.5f, 0.f, 21.0f, 1.6f, 0.45f, 0.9f, 3, true);
 
-    // ---------------------------------------------------------
-    // 10. WEST HALL (x: 8.8..11.8, z: 16.8..32.5) & SUPPLY CLOSET (CAM 3)
-    // ---------------------------------------------------------
+    // 10. WEST HALL (x: 8.8..11.8, z: 16.8..36.8) & SUPPLY CLOSET
     addWallSegment(8.5f, 16.8f, 8.8f, 25.0f, 0);
-    addWallSegment(8.5f, 27.3f, 8.8f, 32.8f, 0); // Door to Supply Closet at z=25.0..27.3
+    addWallSegment(8.5f, 27.3f, 8.8f, 36.8f, 0);
     addWallSegment(11.8f, 16.8f, 12.1f, 27.1f, 0);
-    addWallSegment(11.8f, 29.5f, 12.1f, 32.8f, 0);
-    addWallSegment(8.8f, 32.5f, 12.1f, 32.8f, 0);
+    addWallSegment(11.8f, 29.5f, 12.1f, 33.4f, 0);
+    addWallSegment(11.8f, 35.6f, 12.1f, 36.8f, 0); // Doorway to Power Room at z=33.4..35.6
+    addWallSegment(8.5f, 36.8f, 12.1f, 37.1f, 0);  // West Hall South End
     // Supply Closet (x: 4.5..8.5, z: 24.5..30.5)
     addWallSegment(4.2f, 24.2f, 8.5f, 24.5f, 0);
     addWallSegment(4.2f, 24.5f, 4.5f, 30.8f, 0);
     addWallSegment(4.5f, 30.5f, 8.5f, 30.8f, 0);
     addBox(4.7f, 0.f, 25.0f, 0.8f, 2.3f, 2.0f, 2, true);
-    addWallPoster(11.8f, 23.0f, -1, 0, 1.4f, 1.0f, 1.3f, 5); // Flush West Hall poster
+    addWallPoster(11.8f, 23.0f, -1, 0, 1.4f, 1.0f, 1.3f, 5);
 
-    // ---------------------------------------------------------
-    // 11. EAST HALL (x: 18.2..21.2, z: 16.8..32.5) & PARTY / MAINTENANCE ROOM (CAM 11)
-    // ---------------------------------------------------------
+    // 11. EAST HALL (x: 18.2..21.2, z: 16.8..36.8) & PARTY/MAINT ROOM
     addWallSegment(17.9f, 16.8f, 18.2f, 27.1f, 0);
-    addWallSegment(17.9f, 29.5f, 18.2f, 32.8f, 0);
+    addWallSegment(17.9f, 29.5f, 18.2f, 33.4f, 0);
+    addWallSegment(17.9f, 35.6f, 18.2f, 36.8f, 0); // Doorway to Power Room at z=33.4..35.6
     addWallSegment(21.2f, 16.8f, 21.5f, 26.0f, 0);
-    addWallSegment(21.2f, 28.4f, 21.5f, 32.8f, 0); // Door to Party/Maintenance at z=26.0..28.4
-    addWallSegment(18.2f, 32.5f, 21.5f, 32.8f, 0);
-    addWallPoster(21.2f, 22.0f, -1, 0, 1.4f, 1.0f, 1.3f, 5); // Flush East Hall Rules Poster!
+    addWallSegment(21.2f, 28.4f, 21.5f, 36.8f, 0);
+    addWallSegment(17.9f, 36.8f, 21.5f, 37.1f, 0); // East Hall South End
+    addWallPoster(21.2f, 22.0f, -1, 0, 1.4f, 1.0f, 1.3f, 5);
     // Party & Maintenance Room (x: 21.5..29.5, z: 24.8..32.5)
     addWallSegment(21.5f, 24.5f, 29.8f, 24.8f, 0);
     addWallSegment(29.5f, 24.8f, 29.8f, 32.8f, 0);
     addWallSegment(21.5f, 32.5f, 29.5f, 32.8f, 0);
     addDetailedTable(25.5f, 28.8f);
-    addBox(27.8f, 0.f, 25.2f, 1.2f, 2.2f, 1.6f, 3, true); // Electrical panel cabinet
+    addBox(27.8f, 0.f, 25.2f, 1.2f, 2.2f, 1.6f, 3, true);
 
-    // ---------------------------------------------------------
     // 12. SECURITY OFFICE (x: 12.1..17.9, z: 25.0..31.5)
-    // ---------------------------------------------------------
     addWallSegment(12.1f, 24.7f, 17.9f, 25.0f, 0);
     addWallSegment(12.1f, 31.5f, 17.9f, 31.8f, 0);
     addBox(13.6f, 0.f, 25.4f, 2.8f, 0.80f, 0.90f, 2, true); // Desk
@@ -264,68 +246,51 @@ void WorldMap::buildFNAF1Pizzeria() {
     addBox(14.7f, 0.80f, 25.5f, 0.45f, 0.36f, 0.32f, 3, false);
     addBox(15.6f, 0.80f, 25.5f, 0.45f, 0.36f, 0.32f, 3, false);
     addBox(14.7f, 0.f, 27.0f, 0.52f, 0.52f, 0.52f, 3, true); // Chair
-    addBox(16.8f, 0.f, 30.6f, 0.65f, 1.60f, 0.65f, 3, true); // Fuse Box
-    addWallPoster(15.0f, 25.0f, 0, 1, 1.45f, 1.2f, 1.0f, 5); // Flush CELEBRATE poster
+    addWallPoster(15.0f, 25.0f, 0, 1, 1.45f, 1.2f, 1.0f, 5);
+
+    // 13. DEDICATED POWER RESTORATION ROOM (x: 12.1..17.9, z: 32.8..37.6)
+    addWallSegment(12.1f, 32.5f, 17.9f, 32.8f, 0);
+    addWallSegment(12.1f, 37.6f, 17.9f, 37.9f, 0);
+    // Realistic Fuse Box against South Wall (x=14.45..15.55, z=36.85..37.45)
+    addBox(14.45f, 0.f, 36.85f, 1.10f, 1.55f, 0.58f, 3, true);
+    addWallPoster(15.0f, 37.6f, 0, -1, 1.75f, 1.2f, 0.9f, 5);
 
     // Left & Right Interactive Blast Doors
     doors_.push_back({11.95f, 28.30f, 2.40f, false, 0.f, "LEFT DOOR"});
     doors_.push_back({18.05f, 28.30f, 2.40f, false, 0.f, "RIGHT DOOR"});
 
-    // 6 Spare Fuses distributed across the expanded pizzeria
-    fuses_.push_back({4.2f, 5.6f, false, 0.f, "Backstage"});
-    fuses_.push_back({4.6f, 20.2f, false, 0.f, "Playroom"});
-    fuses_.push_back({6.6f, 27.5f, false, 0.f, "Supply Closet"});
-    fuses_.push_back({25.2f, 19.6f, false, 0.f, "Kitchen"});
-    fuses_.push_back({31.5f, 4.2f, false, 0.f, "Arcade Room"});
-    fuses_.push_back({34.2f, 23.0f, false, 0.f, "Storage Warehouse"});
-
+    resetBatteries();
     buildNavGraph();
 }
 
 void WorldMap::buildNavGraph() {
     navNodes_.clear();
-    // Waypoints at room centers & doorway thresholds (guarantees smooth wall-free navigation!)
-    // 0: Show Stage / North Dining
-    // 1: West Dining
-    // 2: Center Dining
-    // 3: East Dining
-    // 4: Pirate Cove Inside
-    // 5: Pirate Cove Doorway
-    // 6: Playroom Doorway
-    // 7: Playroom Center
-    // 8: Arcade Doorway
-    // 9: Arcade Center
-    // 10: Restrooms Center
-    // 11: Kitchen Doorway
-    // 12: Kitchen Center
-    // 13: Warehouse Center
-    // 14: West Hall North
-    // 15: West Hall South
-    // 16: East Hall North
-    // 17: East Hall South
-    // 18: Party/Maintenance Center
-    // 19: Security Office Center
     const std::vector<sf::Vector2f> pts = {
-        {16.0f, 4.8f},  // 0
-        {8.0f,  9.2f},  // 1
-        {16.0f, 9.2f},  // 2
-        {24.0f, 9.2f},  // 3
-        {3.8f,  12.9f}, // 4
-        {6.8f,  12.9f}, // 5
-        {7.2f,  20.2f}, // 6
-        {3.5f,  20.2f}, // 7
-        {27.2f, 5.3f},  // 8
-        {32.0f, 4.8f},  // 9
-        {30.5f, 12.8f}, // 10
-        {24.5f, 17.5f}, // 11
-        {25.5f, 20.5f}, // 12
-        {34.5f, 21.5f}, // 13
-        {10.3f, 18.0f}, // 14
-        {10.3f, 28.3f}, // 15
-        {19.7f, 18.0f}, // 16
-        {19.7f, 28.3f}, // 17
-        {24.8f, 27.2f}, // 18
-        {15.0f, 28.3f}  // 19
+        {16.0f, 4.8f},  // 0: Show Stage
+        {8.0f,  9.2f},  // 1: West Dining
+        {16.0f, 9.2f},  // 2: Center Dining
+        {24.0f, 9.2f},  // 3: East Dining
+        {3.8f,  12.9f}, // 4: Pirate Cove Inside
+        {6.8f,  12.9f}, // 5: Pirate Cove Doorway
+        {7.2f,  20.2f}, // 6: Playroom Doorway
+        {3.5f,  20.2f}, // 7: Playroom Center
+        {27.2f, 5.3f},  // 8: Arcade Doorway
+        {32.0f, 4.8f},  // 9: Arcade Center
+        {30.5f, 12.8f}, // 10: Restrooms Center
+        {24.5f, 17.5f}, // 11: Kitchen Doorway
+        {25.5f, 20.5f}, // 12: Kitchen Center
+        {34.5f, 21.5f}, // 13: Warehouse Center
+        {10.3f, 18.0f}, // 14: West Hall North
+        {10.3f, 28.3f}, // 15: West Hall Office Door
+        {19.7f, 18.0f}, // 16: East Hall North
+        {19.7f, 28.3f}, // 17: East Hall Office Door
+        {24.8f, 27.2f}, // 18: Party/Maint Center
+        {15.0f, 28.3f}, // 19: Security Office Center
+        {10.3f, 34.5f}, // 20: West Hall South (Power Room Door)
+        {19.7f, 34.5f}, // 21: East Hall South (Power Room Door)
+        {15.0f, 34.5f}, // 22: Power Restoration Room Center
+        {3.4f,  6.2f},  // 23: Backstage Center
+        {6.5f,  26.5f}  // 24: Supply Closet
     };
     navNodes_.resize(pts.size());
     for (size_t i = 0; i < pts.size(); ++i) navNodes_[i].pos = pts[i];
@@ -336,15 +301,17 @@ void WorldMap::buildNavGraph() {
     };
     link(0, 1); link(0, 2); link(0, 3);
     link(1, 2); link(2, 3);
+    link(1, 23);
     link(1, 5); link(5, 4);
     link(1, 14); link(1, 6); link(6, 7);
     link(3, 8); link(8, 9);
     link(3, 10); link(10, 13);
     link(3, 11); link(11, 12); link(12, 13);
     link(2, 14); link(2, 16);
-    link(14, 15); link(15, 19);
+    link(14, 15); link(15, 19); link(15, 24);
+    link(15, 20); link(20, 22);
     link(16, 17); link(17, 19);
-    link(17, 18);
+    link(17, 18); link(17, 21); link(21, 22);
 }
 
 int WorldMap::nearestNavNode(sf::Vector2f pos) const {
@@ -410,6 +377,35 @@ sf::Vector2f WorldMap::nextNavTarget(sf::Vector2f from, sf::Vector2f goal) const
     return (cur != -1) ? navNodes_[cur].pos : navNodes_[start].pos;
 }
 
+sf::Vector2f WorldMap::steerAroundObstacles(sf::Vector2f pos, sf::Vector2f target, float radius) const {
+    float dx = target.x - pos.x;
+    float dz = target.y - pos.y;
+    float dist = std::sqrt(dx * dx + dz * dz);
+    if (dist < 0.05f) return target;
+    float baseAng = std::atan2(dz, dx);
+
+    auto isClear = [&](float ang) {
+        float probeDist = std::min(1.4f, dist);
+        for (float d = 0.4f; d <= probeDist; d += 0.35f) {
+            float tx = pos.x + std::cos(ang) * d;
+            float tz = pos.y + std::sin(ang) * d;
+            float rx = tx, rz = tz;
+            resolveCollision(rx, rz, radius);
+            if (std::hypot(rx - tx, rz - tz) > 0.06f) return false;
+        }
+        return true;
+    };
+
+    if (isClear(baseAng)) return target;
+    const float offsets[] = {0.55f, -0.55f, 1.05f, -1.05f, 1.55f, -1.55f};
+    for (float off : offsets) {
+        if (isClear(baseAng + off)) {
+            return {pos.x + std::cos(baseAng + off) * 2.0f, pos.y + std::sin(baseAng + off) * 2.0f};
+        }
+    }
+    return target;
+}
+
 void WorldMap::resolveCollision(float& x, float& z, float radius) const {
     auto pushOut = [&](float rx0, float rx1, float rz0, float rz1) {
         float cx = std::clamp(x, rx0, rx1);
@@ -468,12 +464,6 @@ void WorldMap::update(float dt, int foxyStage) {
         float target = d.closed ? 1.f : 0.f;
         if (d.anim < target) d.anim = std::min(target, d.anim + 4.8f * dt);
         else if (d.anim > target) d.anim = std::max(target, d.anim - 4.8f * dt);
-    }
-    for (auto& f : fuses_) {
-        if (f.collected) {
-            f.respawnTimer -= dt;
-            if (f.respawnTimer <= 0.f) f.collected = false;
-        }
     }
     float targetCurtain = (foxyStage <= 1) ? 0.0f : (foxyStage == 2 ? 0.28f : 0.88f);
     curtainOpenAnim_ += (targetCurtain - curtainOpenAnim_) * std::min(1.f, dt * 3.5f);
@@ -558,11 +548,11 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
     glEnd();
 }
 
-void WorldMap::render3D(float timeSec, float musicBoxLevel, bool) const {
+void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOutage, int installedBatteries) const {
     glColor3f(1.f, 1.f, 1.f);
 
     const int maxX = 42;
-    const int maxZ = 34;
+    const int maxZ = 39;
 
     sf::Texture::bind(&texFloor_);
     glBegin(GL_QUADS);
@@ -618,7 +608,12 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool) const {
             drawTexturedBox(d.x - 0.14f, kDoorH - h, d.z - d.width * 0.5f, 0.28f, h, d.width, texDoor_);
         }
         glDisable(GL_TEXTURE_2D);
-        float emitD[4] = {d.closed ? 0.95f : 0.10f, d.closed ? 0.10f : 0.95f, 0.12f, 1.f};
+        float emitD[4] = {
+            powerOutage ? 0.05f : (d.closed ? 0.95f : 0.10f),
+            powerOutage ? 0.05f : (d.closed ? 0.10f : 0.95f),
+            powerOutage ? 0.05f : 0.12f,
+            1.f
+        };
         glMaterialfv(GL_FRONT, GL_EMISSION, emitD);
         glColor3f(emitD[0], emitD[1], emitD[2]);
         float lx = (d.x < 15.f) ? (d.x + 0.34f) : (d.x - 0.44f);
@@ -631,9 +626,15 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool) const {
         glEnable(GL_TEXTURE_2D);
     }
 
+    // Music Box indicator light on desk
     glDisable(GL_TEXTURE_2D);
     sf::Vector2f mb = getMusicBoxPos();
-    float mbCol[4] = {musicBoxLevel < 25.f ? 0.95f : 0.15f, musicBoxLevel < 25.f ? 0.15f : 0.75f, 0.9f, 1.f};
+    float mbCol[4] = {
+        powerOutage ? 0.02f : (musicBoxLevel < 25.f ? 0.95f : 0.15f),
+        powerOutage ? 0.02f : (musicBoxLevel < 25.f ? 0.15f : 0.75f),
+        powerOutage ? 0.02f : 0.9f,
+        1.f
+    };
     glMaterialfv(GL_FRONT, GL_EMISSION, mbCol);
     glColor3f(mbCol[0], mbCol[1], mbCol[2]);
     glBegin(GL_QUADS);
@@ -641,28 +642,98 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool) const {
     glVertex3f(mb.x + 0.15f, 1.08f, mb.y); glVertex3f(mb.x - 0.15f, 1.08f, mb.y);
     glEnd();
 
-    sf::Vector2f fb = getFuseBoxPos();
-    float fbCol[4] = {0.1f, 0.9f, 0.35f, 1.f};
-    glMaterialfv(GL_FRONT, GL_EMISSION, fbCol);
-    glColor3f(0.15f, 0.9f, 0.35f);
-    glBegin(GL_QUADS);
-    glVertex3f(fb.x - 0.25f, 1.15f, fb.y - 0.35f); glVertex3f(fb.x, 1.15f, fb.y - 0.35f);
-    glVertex3f(fb.x, 1.38f, fb.y - 0.35f); glVertex3f(fb.x - 0.25f, 1.38f, fb.y - 0.35f);
-    glEnd();
-
-    float bob = std::sin(timeSec * 4.f) * 0.05f;
-    float fCol[4] = {0.95f, 0.75f, 0.15f, 1.f};
-    glMaterialfv(GL_FRONT, GL_EMISSION, fCol);
-    glColor3f(1.f, 0.85f, 0.25f);
-    for (const auto& f : fuses_) {
-        if (f.collected) continue;
-        float y = 0.65f + bob;
+    // Fuse Box Details in Power Restoration Room (matching image_ddfbff.png)
+    {
+        float fbx = 15.0f, fbz = 36.85f;
+        // Beacon on top (Green when powered, pulsing Red when power is out!)
+        float pulse = 0.5f + 0.5f * std::sin(timeSec * 6.f);
+        float beacon[4] = {
+            powerOutage ? (0.85f + 0.15f * pulse) : 0.12f,
+            powerOutage ? 0.06f : 0.98f,
+            0.12f,
+            1.f
+        };
+        glMaterialfv(GL_FRONT, GL_EMISSION, beacon);
+        glColor3f(beacon[0], beacon[1], beacon[2]);
         glBegin(GL_QUADS);
-        glVertex3f(f.x - 0.11f, y, f.z + 0.11f); glVertex3f(f.x + 0.11f, y, f.z + 0.11f);
-        glVertex3f(f.x + 0.11f, y + 0.30f, f.z + 0.11f); glVertex3f(f.x - 0.11f, y + 0.30f, f.z + 0.11f);
+        glVertex3f(fbx - 0.14f, 1.56f, fbz + 0.12f); glVertex3f(fbx + 0.14f, 1.56f, fbz + 0.12f);
+        glVertex3f(fbx + 0.14f, 1.78f, fbz + 0.12f); glVertex3f(fbx - 0.14f, 1.78f, fbz + 0.12f);
         glEnd();
+
+        // Yellow warning triangle on front panel
+        float warn[4] = {0.95f, 0.78f, 0.12f, 1.f};
+        glMaterialfv(GL_FRONT, GL_EMISSION, warn);
+        glColor3f(0.95f, 0.78f, 0.12f);
+        glBegin(GL_TRIANGLES);
+        glVertex3f(fbx - 0.24f, 0.88f, fbz - 0.02f);
+        glVertex3f(fbx + 0.24f, 0.88f, fbz - 0.02f);
+        glVertex3f(fbx, 1.32f, fbz - 0.02f);
+        glEnd();
+
+        // Lever on right side of fuse box
+        float zero[4] = {0.f, 0.f, 0.f, 1.f};
+        glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+        glColor3f(0.18f, 0.18f, 0.20f);
+        float leverY = powerOutage ? 0.72f : 1.38f;
+        glBegin(GL_QUADS);
+        glVertex3f(fbx + 0.56f, 1.05f, fbz + 0.20f);
+        glVertex3f(fbx + 0.64f, 1.05f, fbz + 0.20f);
+        glVertex3f(fbx + 0.64f, leverY, fbz + 0.20f);
+        glVertex3f(fbx + 0.56f, leverY, fbz + 0.20f);
+        glEnd();
+
+        // 3 Battery Slot indicators (green if installed, dark red if empty)
+        for (int s = 0; s < 3; ++s) {
+            float sx = fbx - 0.30f + static_cast<float>(s) * 0.30f;
+            bool filled = (s < installedBatteries) || !powerOutage;
+            float sCol[4] = {filled ? 0.15f : 0.55f, filled ? 0.92f : 0.10f, 0.12f, 1.f};
+            glMaterialfv(GL_FRONT, GL_EMISSION, sCol);
+            glColor3f(sCol[0], sCol[1], sCol[2]);
+            glBegin(GL_QUADS);
+            glVertex3f(sx - 0.07f, 0.56f, fbz - 0.02f);
+            glVertex3f(sx + 0.07f, 0.56f, fbz - 0.02f);
+            glVertex3f(sx + 0.07f, 0.72f, fbz - 0.02f);
+            glVertex3f(sx - 0.07f, 0.72f, fbz - 0.02f);
+            glEnd();
+            if (filled && batteryModelLoaded_) {
+                glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+                glPushMatrix();
+                glTranslatef(sx, 0.34f, fbz - 0.12f);
+                batteryModel_.renderProp(0.70f);
+                glPopMatrix();
+                glDisable(GL_TEXTURE_2D);
+            }
+        }
     }
+
+    // 3 Collectible Battery Models in the pizzeria
+    float bob = std::sin(timeSec * 3.5f) * 0.04f;
     float zero[4] = {0.f, 0.f, 0.f, 1.f};
+    glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+    for (const auto& b : batteries_) {
+        if (b.collected) continue;
+        if (batteryModelLoaded_) {
+            float bEmit[4] = {0.10f, 0.32f, 0.12f, 1.f};
+            glMaterialfv(GL_FRONT, GL_EMISSION, bEmit);
+            glPushMatrix();
+            glTranslatef(b.x, 0.35f + bob, b.z);
+            glRotatef(timeSec * 38.f, 0.f, 1.f, 0.f);
+            batteryModel_.renderProp(1.25f);
+            glPopMatrix();
+            glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+        } else {
+            glDisable(GL_TEXTURE_2D);
+            float fCol[4] = {0.25f, 0.90f, 0.35f, 1.f};
+            glMaterialfv(GL_FRONT, GL_EMISSION, fCol);
+            glColor3f(0.25f, 0.90f, 0.35f);
+            glBegin(GL_QUADS);
+            glVertex3f(b.x - 0.12f, 0.5f + bob, b.z + 0.12f);
+            glVertex3f(b.x + 0.12f, 0.5f + bob, b.z + 0.12f);
+            glVertex3f(b.x + 0.12f, 0.8f + bob, b.z + 0.12f);
+            glVertex3f(b.x - 0.12f, 0.8f + bob, b.z + 0.12f);
+            glEnd();
+        }
+    }
     glMaterialfv(GL_FRONT, GL_EMISSION, zero);
     glEnable(GL_TEXTURE_2D);
 }

@@ -12,12 +12,13 @@ constexpr float kPi = 3.14159265359f;
 }
 
 bool AudioManager::loadAll(const std::string& audioDir) {
-    const std::array<std::string, 17> names = {
+    const std::array<std::string, 21> names = {
         "cam_switch", "cam_open", "cam_close", "shock",
         "door_slam", "light_buzz", "footsteps",
         "step_freddy", "step_bonnie", "step_chica", "step_foxy",
         "clank_kitchen", "power_down", "jumpscare", "win_chime",
-        "freddy_laugh", "foxy_stun"
+        "freddy_laugh", "foxy_stun",
+        "freddles", "power_outage", "foxy_running", "flashlight_click"
     };
     bool ok = true;
     for (const auto& name : names) {
@@ -31,28 +32,28 @@ bool AudioManager::loadAll(const std::string& audioDir) {
 
     if (menuMusic_.openFromFile(audioDir + "/menu_music.ogg")) {
         menuMusic_.setLooping(true);
+        menuMusic_.setRelativeToListener(true);
         menuMusicLoaded_ = true;
     }
     if (ambient_.openFromFile(audioDir + "/ambient_fnaf4.ogg")) {
         ambient_.setLooping(true);
+        ambient_.setRelativeToListener(true);
         ambientLoaded_ = true;
     } else if (ambient_.openFromFile(audioDir + "/ambient_hum.wav")) {
         ambient_.setLooping(true);
+        ambient_.setRelativeToListener(true);
         ambientLoaded_ = true;
     }
 
-    // Mono OGG from Once Upon a December Anastasia [Music Box].mp3
     if (musicBox_.openFromFile(audioDir + "/music_box.ogg")) {
         musicBox_.setLooping(true);
-        musicBox_.setRelativeToListener(false);
-        musicBox_.setMinDistance(3.2f);
-        musicBox_.setAttenuation(0.75f);
+        musicBox_.setRelativeToListener(true);
+        musicBox_.setPosition({0.f, 0.f, 0.f});
         musicBoxLoaded_ = true;
     } else if (musicBox_.openFromFile(audioDir + "/music_box.wav")) {
         musicBox_.setLooping(true);
-        musicBox_.setRelativeToListener(false);
-        musicBox_.setMinDistance(3.2f);
-        musicBox_.setAttenuation(0.75f);
+        musicBox_.setRelativeToListener(true);
+        musicBox_.setPosition({0.f, 0.f, 0.f});
         musicBoxLoaded_ = true;
     }
 
@@ -104,10 +105,12 @@ void AudioManager::applyVolumes() {
         menuMusic_.setVolume(effectiveVolume(AudioBus::Music, 100.f));
     }
     if (ambientLoaded_) {
-        ambient_.setVolume(effectiveVolume(AudioBus::Ambience, 100.f));
+        float ambBase = powerOutageMode_ ? 165.f : 100.f;
+        ambient_.setVolume(effectiveVolume(AudioBus::Ambience, ambBase));
     }
     if (musicBoxLoaded_) {
-        musicBox_.setVolume(musicBoxAudible_ ? effectiveVolume(AudioBus::MusicBox, 100.f) : 0.f);
+        bool audible = musicBoxAudible_ && !powerOutageMode_;
+        musicBox_.setVolume(audible ? effectiveVolume(AudioBus::MusicBox, 100.f) : 0.f);
     }
 }
 
@@ -160,6 +163,79 @@ void AudioManager::play3D(const std::string& id, AudioBus bus, sf::Vector3f worl
     snd.play();
 }
 
+void AudioManager::updateFreddlesAudio(bool active, sf::Vector3f freddyPos, float distToPlayer) {
+    if (!active || muted_) {
+        if (freddlesSound_ && freddlesSound_->getStatus() == sf::Sound::Status::Playing) {
+            freddlesSound_->stop();
+        }
+        return;
+    }
+    auto it = buffers_.find("freddles");
+    if (it == buffers_.end()) return;
+
+    if (!freddlesSound_) {
+        freddlesSound_.emplace(it->second);
+        freddlesSound_->setLooping(true);
+        freddlesSound_->setRelativeToListener(false);
+        freddlesSound_->setMinDistance(3.0f);
+        freddlesSound_->setAttenuation(0.85f);
+    }
+
+    float proximity = 1.f - std::clamp((distToPlayer - 2.0f) / 20.0f, 0.f, 1.f);
+    float baseVol = 14.f + proximity * 82.f;
+    float vol = effectiveVolume(AudioBus::Animatronic, baseVol);
+
+    freddlesSound_->setPosition(freddyPos);
+    freddlesSound_->setVolume(vol);
+    if (vol > 0.2f && freddlesSound_->getStatus() != sf::Sound::Status::Playing) {
+        freddlesSound_->play();
+    } else if (vol <= 0.2f && freddlesSound_->getStatus() == sf::Sound::Status::Playing) {
+        freddlesSound_->stop();
+    }
+}
+
+void AudioManager::setFoxyRunningAudio(bool running, sf::Vector3f foxyPos) {
+    if (!running || muted_) {
+        if (foxyRunSound_ && foxyRunSound_->getStatus() == sf::Sound::Status::Playing) {
+            foxyRunSound_->stop();
+        }
+        return;
+    }
+    auto it = buffers_.find("foxy_running");
+    if (it == buffers_.end()) return;
+
+    if (!foxyRunSound_) {
+        foxyRunSound_.emplace(it->second);
+        foxyRunSound_->setLooping(true);
+        foxyRunSound_->setRelativeToListener(false);
+        foxyRunSound_->setMinDistance(3.2f);
+        foxyRunSound_->setAttenuation(0.70f);
+    }
+    foxyRunSound_->setPosition(foxyPos);
+    float vol = effectiveVolume(AudioBus::Animatronic, 96.f);
+    foxyRunSound_->setVolume(vol);
+    if (vol > 0.2f && foxyRunSound_->getStatus() != sf::Sound::Status::Playing) {
+        foxyRunSound_->play();
+    }
+}
+
+void AudioManager::setPowerOutageAudioMode(bool out) {
+    if (powerOutageMode_ == out) return;
+    powerOutageMode_ = out;
+    if (out) {
+        play("power_outage", AudioBus::SFX, 95.f, 1.0f);
+        if (musicBoxLoaded_ && musicBox_.getStatus() == sf::Sound::Status::Playing) {
+            musicBox_.pause();
+        }
+    }
+    applyVolumes();
+}
+
+void AudioManager::stopLoopingEntitySounds() {
+    if (freddlesSound_) freddlesSound_->stop();
+    if (foxyRunSound_) foxyRunSound_->stop();
+}
+
 void AudioManager::playJumpscare() {
     if (jumpscareSound_ && jumpscareSound_->getStatus() == sf::Sound::Status::Playing) {
         return;
@@ -191,8 +267,17 @@ void AudioManager::startMenuMusic() {
     }
 }
 
+void AudioManager::ensureMenuMusicPlaying() {
+    if (!menuMusicLoaded_ || muted_) return;
+    float vol = effectiveVolume(AudioBus::Music, 100.f);
+    menuMusic_.setVolume(vol);
+    if (vol > 0.01f && menuMusic_.getStatus() != sf::Sound::Status::Playing) {
+        menuMusic_.play();
+    }
+}
+
 void AudioManager::stopMenuMusic() {
-    if (menuMusicLoaded_ && menuMusic_.getStatus() == sf::Sound::Status::Playing) {
+    if (menuMusicLoaded_ && menuMusic_.getStatus() != sf::Sound::Status::Stopped) {
         menuMusic_.stop();
     }
 }
@@ -205,36 +290,49 @@ void AudioManager::startAmbient() {
 }
 
 void AudioManager::stopAmbient() {
-    if (ambientLoaded_ && ambient_.getStatus() == sf::Sound::Status::Playing) {
+    if (ambientLoaded_ && ambient_.getStatus() != sf::Sound::Status::Stopped) {
         ambient_.stop();
     }
 }
 
 void AudioManager::startMusicBox(sf::Vector3f pos, int night) {
+    (void)pos;
     if (!musicBoxLoaded_) return;
-    // Prevent duplicate restarts if already playing cleanly
     musicBox_.stop();
-    musicBox_.setPosition(pos);
-    // Gradual subtle speed progression: Night 1 = 1.10x -> Night 5 = 1.26x
-    float speed = 1.10f + static_cast<float>(std::clamp(night, 1, 5) - 1) * 0.04f;
+    musicBox_.setRelativeToListener(true);
+    musicBox_.setPosition({0.f, 0.f, 0.f});
+    float speed = 1.10f + static_cast<float>(std::clamp(night, 1, 6) - 1) * 0.035f;
     musicBox_.setPitch(speed);
+    musicBoxAudible_ = false;
     applyVolumes();
-    if (!muted_) {
-        musicBox_.play();
-    }
 }
 
 void AudioManager::stopMusicBox() {
-    if (musicBoxLoaded_ && musicBox_.getStatus() == sf::Sound::Status::Playing) {
+    musicBoxAudible_ = false;
+    if (musicBoxLoaded_ && musicBox_.getStatus() != sf::Sound::Status::Stopped) {
         musicBox_.stop();
     }
 }
 
 void AudioManager::setMusicBoxActive(bool audible) {
-    if (musicBoxAudible_ == audible) return;
-    musicBoxAudible_ = audible;
-    if (musicBoxLoaded_) {
-        musicBox_.setVolume(musicBoxAudible_ ? effectiveVolume(AudioBus::MusicBox, 100.f) : 0.f);
+    if (!musicBoxLoaded_) return;
+    bool shouldPlay = audible && !powerOutageMode_ && !muted_;
+    if (musicBoxAudible_ == shouldPlay) {
+        if (shouldPlay && musicBox_.getStatus() != sf::Sound::Status::Playing) {
+            musicBox_.play();
+        }
+        return;
+    }
+    musicBoxAudible_ = shouldPlay;
+    applyVolumes();
+    if (shouldPlay) {
+        if (musicBox_.getStatus() != sf::Sound::Status::Playing) {
+            musicBox_.play();
+        }
+    } else {
+        if (musicBox_.getStatus() == sf::Sound::Status::Playing) {
+            musicBox_.pause();
+        }
     }
 }
 
@@ -246,6 +344,7 @@ void AudioManager::setMuted(bool muted) {
         stopAmbient();
         stopMusicBox();
         stopJumpscare();
+        stopLoopingEntitySounds();
         for (auto& s : activeSounds_) s.stop();
         activeSounds_.clear();
     }

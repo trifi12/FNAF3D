@@ -11,6 +11,13 @@ namespace fnn {
 class WorldMap;
 class AudioManager;
 
+struct CustomDifficulty {
+    int freddy = 10;
+    int bonnie = 10;
+    int chica = 10;
+    int foxy = 10;
+};
+
 enum class BonnieStage {
     Stage1_HeadDown = 1,
     Stage2_RedEyes = 2,
@@ -25,12 +32,16 @@ enum class FoxyStage {
     Stage2_SlightlyOpen = 2,
     Stage3_FullyOpen = 3,
     Stage4_AttackLeftDoor = 4,
-    ReturningToCove = 5,
-    SteppingOntoStage = 6
+    Stage4_OfficeSearch = 5,
+    ReturningToCove = 6,
+    SteppingOntoStage = 7
 };
 
 enum class ChicaState {
     InKitchen,
+    Roaming,
+    Alerted,
+    AggressivePursuit,
     RecoveryWindow,
     ReturningToKitchen,
     Hunting
@@ -42,28 +53,25 @@ enum class FreddyState {
 };
 
 struct AIUpdateEvents {
-    bool freddySpawned = false;
     bool freddyRewardedHour = false;
-    bool foxyStunned = false;
-    bool foxyEscaped = false;
-    bool foxyBlockedAtDoor = false;
-    bool chicaWokeUp = false;
-    bool chicaRecovered = false;
-    bool bonnieStageChanged = false;
-    bool bonnieFlickerStarted = false;
+    bool foxyRepelledCost25 = false;
+    bool cupcakeWarning = false;
     std::string killerName;
     int killerModelIndex = -1; // 0=Freddy, 1=Bonnie, 2=Chica, 3=Foxy
 };
 
 class AnimatronicManager {
 public:
-    static constexpr float kFoxyStunDuration = 5.0f;
+    static constexpr float kFreddyInterval = 85.0f;
+    static constexpr float kFlashRepelDuration = 3.0f;
+    static constexpr float kChicaAlertWindow = 2.0f;
     static constexpr float kChicaRecoveryDuration = 5.0f;
     static constexpr float kBonnieFlickerDuration = 3.0f;
 
     bool loadModelsAndTextures(const std::string& modelDir, const std::string& texDir);
-    void reset(int night);
+    void reset(int night, const CustomDifficulty* customDiff = nullptr);
     bool tryShockBonnie(int night);
+    void setPowerOutage(bool out, int night);
 
     AIUpdateEvents update(float dt,
                           int night,
@@ -85,12 +93,15 @@ public:
     BonnieStage getBonnieStage() const { return bonnieStage_; }
     FoxyStage getFoxyStage() const { return foxyStage_; }
     ChicaState getChicaState() const { return chicaState_; }
-    float getChicaRecoveryTimer() const { return chicaRecoveryTimer_; }
     FreddyState getFreddyState() const { return freddyState_; }
     float getFreddyCycleTimer() const { return freddyCycleTimer_; }
     bool isFlashlightFlickering() const { return bonnieStage_ == BonnieStage::Stage4_FlickerWarning; }
-    bool isFoxyStunned() const { return foxyStunTimer_ > 0.f; }
-    float getFoxyStunTimer() const { return foxyStunTimer_; }
+    bool isOfficeLightFlickering() const { return cupcakeActive_; }
+    bool isPowerOutage() const { return powerOutage_; }
+
+    float getFreddyFlashProgress() const { return freddyFaceFlashTimer_ / kFlashRepelDuration; }
+    float getFoxyFlashProgress() const { return foxyFlashTimer_ / kFlashRepelDuration; }
+    float getChicaAlertTimer() const { return chicaAlertTimer_; }
 
 private:
     ObjModel freddyModel_, bonnieModel_, chicaModel_, foxyModel_;
@@ -101,36 +112,44 @@ private:
     AnimatronicPalette palChica_{{168, 142, 34}, {205, 182, 85}, {225, 115, 25}, {255, 22, 22}};
     AnimatronicPalette palFoxy_{{132, 36, 32}, {175, 95, 80}, {140, 145, 155}, {255, 22, 22}};
 
-    // 1. Freddy (Free-Roam + 90s Cycle)
+    CustomDifficulty activeDiff_{};
+    bool powerOutage_ = false;
+    float elapsedAi_ = 0.f;
+
+    // 1. Freddy (85s Cycle + Lurking + 3s Face Flash + Freddles Audio)
     FreddyState freddyState_ = FreddyState::Dormant;
     sf::Vector2f freddyPos_{16.0f, 2.0f};
     sf::Vector2f freddyGoal_{16.0f, 9.2f};
     float freddyYaw_ = 0.f;
     float freddyWalkCycle_ = 0.f;
     float freddyPrevSin_ = 0.f;
-    float freddyCycleTimer_ = 90.0f;
+    float freddyCycleTimer_ = 85.0f;
     float freddyFaceFlashTimer_ = 0.f;
+    bool freddyTwitching_ = false;
     std::vector<sf::Vector2f> roamSpots_;
 
-    // 2. Foxy (4-Stage + Left Door Attack + Return to Cove)
+    // 2. Foxy (4-Stage + Running Sound + Office Search + 3s Flash Defense)
     FoxyStage foxyStage_ = FoxyStage::Stage1_CurtainsClosed;
-    float foxyStageTimer_ = 24.f;
+    float foxyStageTimer_ = 28.f;
     sf::Vector2f foxyPos_{3.1f, 12.9f};
+    sf::Vector2f foxyGoal_{11.0f, 28.3f};
     float foxyYaw_ = 90.f;
     float foxyWalkCycle_ = 0.f;
     float foxyPrevSin_ = 0.f;
     float foxyY_ = 0.35f;
     float foxyStepT_ = 0.f;
-    float foxyStunTimer_ = 0.f;
+    float foxyFlashTimer_ = 0.f;
     bool foxyBlockedOnce_ = false;
 
-    // 3. Chica (Kitchen Animations + 5s Recovery Window)
+    // 3. Chica (Free-Roam + Alert 2s + Pursuit + Right Door Cupcake)
     sf::Vector2f chicaPos_{24.8f, 19.8f};
     sf::Vector2f chicaGoal_{25.0f, 19.5f};
     float chicaYaw_ = 0.f;
     float chicaWalkCycle_ = 0.f;
     float chicaPrevSin_ = 0.f;
     float chicaIdleTimer_ = 2.0f;
+    float chicaRoamTimer_ = 14.0f;
+    float chicaAlertTimer_ = 0.f;
     float chicaLookYaw_ = 0.f;
     float chicaLookPitch_ = 0.f;
     bool chicaMovingInKitchen_ = false;
@@ -138,8 +157,15 @@ private:
     ChicaState chicaState_ = ChicaState::InKitchen;
     std::vector<sf::Vector2f> kitchenSpots_;
 
-    // 4. Withered Bonnie (Slower 4-Stage + Stage 4 Timeout + 3s Flicker Warning)
+    // Cupcake sequence when Right Door blocks Chica
+    bool cupcakeActive_ = false;
+    bool cupcakeTriggered_ = false;
+    float cupcakeTimer_ = 0.f;
+    sf::Vector2f cupcakePos_{18.0f, 28.3f};
+
+    // 4. Withered Bonnie (4-Stage Backstage + Power Outage ActiveHunt)
     sf::Vector2f bonniePos_{2.8f, 6.2f};
+    sf::Vector2f bonnieGoal_{15.0f, 28.2f};
     float bonnieYaw_ = 85.f;
     float bonnieWalkCycle_ = 0.f;
     float bonniePrevSin_ = 0.f;
@@ -149,6 +175,7 @@ private:
 
     bool isLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, sf::Vector2f targetPos, const WorldMap& world, float maxDist = 13.5f) const;
     bool isFaceLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, float playerPitchDeg, float playerEyeY, sf::Vector2f targetPos, float targetFaceY, const WorldMap& world, float maxDist = 12.0f) const;
+    void separateAnimatronics(const WorldMap& world);
 };
 
 } // namespace fnn

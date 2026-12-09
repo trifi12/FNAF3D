@@ -38,7 +38,13 @@ public:
     void playJumpscare();
     void stopJumpscare();
 
+    void updateFreddlesAudio(bool active, sf::Vector3f freddyPos, float distToPlayer);
+    void setFoxyRunningAudio(bool running, sf::Vector3f foxyPos);
+    void setPowerOutageAudioMode(bool out);
+    void stopLoopingEntitySounds();
+
     void startMenuMusic();
+    void ensureMenuMusicPlaying();
     void stopMenuMusic();
     void startAmbient();
     void stopAmbient();
@@ -57,6 +63,8 @@ private:
     std::unordered_map<std::string, sf::SoundBuffer> buffers_;
     std::list<sf::Sound> activeSounds_;
     std::optional<sf::Sound> jumpscareSound_;
+    std::optional<sf::Sound> freddlesSound_;
+    std::optional<sf::Sound> foxyRunSound_;
 
     sf::Music menuMusic_;
     sf::Music ambient_;
@@ -64,7 +72,8 @@ private:
     bool menuMusicLoaded_ = false;
     bool ambientLoaded_ = false;
     bool musicBoxLoaded_ = false;
-    bool musicBoxAudible_ = true;
+    bool musicBoxAudible_ = false;
+    bool powerOutageMode_ = false;
     bool muted_ = false;
 
     AudioSettings settings_;

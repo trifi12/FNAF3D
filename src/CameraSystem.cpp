@@ -21,7 +21,6 @@ CamNode CameraSystem::makeCam(const std::string& code,
     float dy = target.y - pos.y;
     float dz = target.z - pos.z;
     float horiz = std::max(0.01f, std::hypot(dx, dz));
-    // Match Game::render3DWorld: yaw=0 looks along -Z, +pitch looks UP, -pitch looks DOWN
     float yawDeg = std::atan2(dx, -dz) * (180.f / kPi);
     float pitchDeg = std::atan2(dy, horiz) * (180.f / kPi);
     return {code, name, pos, yawDeg, pitchDeg, btn, hasLight};
@@ -31,9 +30,7 @@ void CameraSystem::init(const std::string& textureDir) {
     if (staticTex_.loadFromFile(textureDir + "/static_noise.png")) {
         staticTex_.setRepeated(true);
     }
-    warningLoaded_ = warningTex_.loadFromFile(textureDir + "/warning_icon.png");
 
-    // Compact bottom-right map: x=915..1250 (335px), y=405..650 (245px)
     nodes_[static_cast<size_t>(CamId::CAM_1A)] = makeCam("CAM 1A", "SHOW STAGE",       {16.0f, 3.65f, 6.6f},  {16.0f, 1.3f, 2.0f},  {{1035.f, 412.f}, {54.f, 24.f}}, true);
     nodes_[static_cast<size_t>(CamId::CAM_1B)] = makeCam("CAM 1B", "DINING AREA",      {6.8f,  3.75f, 4.4f},  {16.5f, 1.0f, 10.5f}, {{1020.f, 442.f}, {54.f, 24.f}}, true);
     nodes_[static_cast<size_t>(CamId::CAM_1C)] = makeCam("CAM 1C", "PIRATE COVE",      {7.4f,  3.35f, 12.9f}, {3.6f,  1.4f, 12.9f}, {{962.f,  474.f}, {54.f, 24.f}}, true);
@@ -105,7 +102,11 @@ bool CameraSystem::isFlashlightOn() const {
     return isOpen() && flashlightOn_ && getCurrentNode().hasFlashlight;
 }
 
-bool CameraSystem::handleClick(const sf::Vector2f& uiPos, int bonnieStage, bool& shockTriggered) {
+bool CameraSystem::isWindButtonHit(const sf::Vector2f& uiPos) const {
+    return isOpen() && currentCam_ == CamId::CAM_6 && windBtnRect_.contains(uiPos);
+}
+
+bool CameraSystem::handleClick(const sf::Vector2f& uiPos, bool& shockTriggered) {
     shockTriggered = false;
     if (!isOpen()) return false;
 
@@ -123,7 +124,6 @@ bool CameraSystem::handleClick(const sf::Vector2f& uiPos, int bonnieStage, bool&
             return true;
         }
     }
-    (void)bonnieStage;
     return false;
 }
 
@@ -142,7 +142,7 @@ void CameraSystem::update(float dt) {
     if (staticScroll_ > 720.f) staticScroll_ -= 720.f;
 }
 
-void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font, float bonnieStage) const {
+void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font, float musicBoxLevel, bool windingActive) const {
     if (!isOpen()) return;
 
     const auto& cur = getCurrentNode();
@@ -184,34 +184,18 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font,
     title.setPosition({72.f, 38.f});
     target.draw(title);
 
-    int rawStg = static_cast<int>(bonnieStage);
-    int stg = (rawStg == 5) ? 4 : std::min(4, rawStg);
     if (currentCam_ == CamId::CAM_5) {
-        sf::Text bWarn(font, "BACKSTAGE ANOMALY: STAGE " + std::to_string(std::min(4, stg)) + " / 4", 15);
-        bWarn.setFillColor(stg >= 3 ? sf::Color(255, 85, 85) : sf::Color(235, 200, 110));
-        bWarn.setPosition({44.f, 74.f});
-        target.draw(bWarn);
-
-        // Shock button is visible on CAM 5 (succeeds ONLY at Stage 4; fails & triggers jumpscare at Stage 1-3!)
         sf::RectangleShape sbtn(shockBtnRect_.size);
         sbtn.setPosition(shockBtnRect_.position);
-        sbtn.setFillColor(stg == 4 ? sf::Color(185, 35, 35, 230) : sf::Color(65, 35, 35, 200));
+        sbtn.setFillColor(sf::Color(90, 30, 30, 220));
         sbtn.setOutlineThickness(2.f);
-        sbtn.setOutlineColor(stg == 4 ? sf::Color(255, 210, 110) : sf::Color(135, 85, 85));
+        sbtn.setOutlineColor(sf::Color(185, 115, 115));
         target.draw(sbtn);
 
         sf::Text slbl(font, "[X] SHOCK BONNIE", 15);
         slbl.setFillColor(sf::Color::White);
         slbl.setPosition({shockBtnRect_.position.x + 28.f, shockBtnRect_.position.y + 9.f});
         target.draw(slbl);
-    }
-
-    // Silent blinking triangular warning icon when Bonnie reaches Stage 4 (non-obstructing, above map)
-    if (stg == 4 && warningLoaded_ && (static_cast<int>(recBlink_ * 3.5f) % 2 == 0)) {
-        sf::Sprite wSpr(warningTex_);
-        wSpr.setScale({0.42f, 0.42f});
-        wSpr.setPosition({1190.f, 342.f});
-        target.draw(wSpr);
     }
 
     if (cur.hasFlashlight) {
@@ -229,7 +213,66 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font,
         target.draw(flbl);
     }
 
-    // Compact Camera Map (335x240) so active camera feed stays large & clear
+    // FNAF 2-Style Music Box Winding Interface on CAM 6 (matching image_dd7f9c.png)
+    if (currentCam_ == CamId::CAM_6) {
+        sf::RectangleShape wPanel(windBtnRect_.size);
+        wPanel.setPosition(windBtnRect_.position);
+        wPanel.setFillColor(windingActive ? sf::Color(65, 95, 145, 235) : sf::Color(35, 42, 60, 225));
+        wPanel.setOutlineThickness(2.5f);
+        wPanel.setOutlineColor(sf::Color(235, 240, 245));
+        target.draw(wPanel);
+
+        // Circular progress gauge on the left
+        float cx = windBtnRect_.position.x + 38.f;
+        float cy = windBtnRect_.position.y + 38.f;
+        sf::CircleShape ringBg(24.f);
+        ringBg.setOrigin({24.f, 24.f});
+        ringBg.setPosition({cx, cy});
+        ringBg.setFillColor(sf::Color(15, 18, 24));
+        ringBg.setOutlineThickness(3.f);
+        ringBg.setOutlineColor(sf::Color(180, 190, 205));
+        target.draw(ringBg);
+
+        float frac = std::clamp(musicBoxLevel / 100.f, 0.f, 1.f);
+        int segs = static_cast<int>(std::round(frac * 24.f));
+        if (segs > 0) {
+            sf::VertexArray fan(sf::PrimitiveType::TriangleFan, static_cast<size_t>(segs + 2));
+            sf::Color fillCol = (musicBoxLevel < 25.f) ? sf::Color(235, 55, 55) : sf::Color(245, 245, 245);
+            fan[0].position = {cx, cy};
+            fan[0].color = fillCol;
+            for (int i = 0; i <= segs; ++i) {
+                float a = -kPi * 0.5f + (static_cast<float>(i) / 24.f) * (2.f * kPi);
+                fan[static_cast<size_t>(i + 1)].position = {cx + std::cos(a) * 20.f, cy + std::sin(a) * 20.f};
+                fan[static_cast<size_t>(i + 1)].color = fillCol;
+            }
+            target.draw(fan);
+        }
+
+        sf::Text wTitle(font, "Wind Up\nMusic Box", 17);
+        wTitle.setFillColor(sf::Color::White);
+        wTitle.setPosition({windBtnRect_.position.x + 76.f, windBtnRect_.position.y + 10.f});
+        target.draw(wTitle);
+
+        sf::Text wSub(font, "click & hold  [or hold R]", 12);
+        wSub.setFillColor(windingActive ? sf::Color(160, 255, 175) : sf::Color(215, 225, 235));
+        wSub.setPosition({windBtnRect_.position.x + 76.f, windBtnRect_.position.y + 58.f});
+        target.draw(wSub);
+
+        // Linear Progress Bar below
+        sf::RectangleShape barBg({windBtnRect_.size.x, 12.f});
+        barBg.setPosition({windBtnRect_.position.x, windBtnRect_.position.y + windBtnRect_.size.y + 6.f});
+        barBg.setFillColor(sf::Color(18, 20, 26, 225));
+        barBg.setOutlineThickness(1.5f);
+        barBg.setOutlineColor(sf::Color(180, 190, 205));
+        target.draw(barBg);
+
+        sf::RectangleShape barFill({(windBtnRect_.size.x - 4.f) * frac, 8.f});
+        barFill.setPosition({windBtnRect_.position.x + 2.f, windBtnRect_.position.y + windBtnRect_.size.y + 8.f});
+        barFill.setFillColor(musicBoxLevel < 25.f ? sf::Color(235, 55, 55) : sf::Color(115, 220, 130));
+        target.draw(barFill);
+    }
+
+    // Compact Camera Map
     sf::RectangleShape mapBg({335.f, 240.f});
     mapBg.setPosition({915.f, 402.f});
     mapBg.setFillColor(sf::Color(10, 12, 16, 198));
@@ -249,20 +292,16 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font,
 
         sf::Text lbl(font, nodes_[i].code, 10);
         lbl.setFillColor(sf::Color::White);
-        lbl.setPosition({r.position.x + 5.f, r.position.y + 5.f});
+        sf::FloatRect lb = lbl.getLocalBounds();
+        lbl.setPosition({r.position.x + (r.size.x - lb.size.x) * 0.5f, r.position.y + 5.f});
         target.draw(lbl);
     }
 
-    sf::RectangleShape youBox({38.f, 20.f});
-    youBox.setPosition({1052.f, 606.f});
-    youBox.setFillColor(sf::Color(45, 75, 125));
-    youBox.setOutlineThickness(1.f);
-    youBox.setOutlineColor(sf::Color::White);
-    target.draw(youBox);
-    sf::Text youTxt(font, "YOU", 10);
-    youTxt.setFillColor(sf::Color::White);
-    youTxt.setPosition({1060.f, 610.f});
-    target.draw(youTxt);
+    if (flashPulse_ > 0.f) {
+        sf::RectangleShape pulse({1280.f, 720.f});
+        pulse.setFillColor(sf::Color(255, 255, 235, static_cast<std::uint8_t>((flashPulse_ / 0.18f) * 38.f)));
+        target.draw(pulse);
+    }
 }
 
 } // namespace fnn
