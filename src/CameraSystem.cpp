@@ -207,8 +207,8 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
     title.setPosition({72.f, 38.f});
     target.draw(title);
 
-    // Bonnie Stage Indicator (Synced to Backstage Stage 1..4)
-    {
+    // Bonnie Stage Indicator (ONLY shown when viewing Bonnie's camera CAM 5)
+    if (currentCam_ == CamId::CAM_5) {
         int stNum = 1;
         sf::Color borderCol(145, 160, 175);
         sf::Color textCol(215, 225, 235);

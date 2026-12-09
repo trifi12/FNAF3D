@@ -37,7 +37,9 @@ public:
     void play3D(const std::string& id, AudioBus bus, sf::Vector3f worldPos, float baseVolume = 90.f, float pitch = 1.f);
     void playFlashlightToggle(bool turnedOn, float baseVolume = 85.f);
     void playJumpscare();
+    void startJumpscareFadeOut(float durationSec = 1.35f);
     void stopJumpscare();
+    void update(float dt);
 
     void updateFreddlesAudio(bool active, sf::Vector3f freddyPos, float distToPlayer);
     void setFoxyRunningAudio(bool running, sf::Vector3f foxyPos);
@@ -81,6 +83,10 @@ private:
     bool musicBoxReverseActive_ = false;
     bool powerOutageMode_ = false;
     bool muted_ = false;
+    bool jumpscareFading_ = false;
+    float jumpscareFadeTimer_ = 0.f;
+    float jumpscareFadeDuration_ = 1.35f;
+    float jumpscareFadeStartVol_ = 0.f;
 
     AudioSettings settings_;
 

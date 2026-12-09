@@ -209,6 +209,7 @@ std::string Game::getDisplayModeLabel() const {
 }
 
 void Game::returnToMainMenu() {
+    freddyRedOverlayAlpha_ = 0.f;
     audio_.stopLoopingEntitySounds();
     audio_.stopJumpscare();
     audio_.stopMusicBox();
@@ -258,6 +259,7 @@ void Game::startNight(int night, bool custom) {
     flashlightOn_ = true;
     flashlightCooldown_ = 0.f;
     flashlightMalfunctionTimer_ = 0.f;
+    freddyRedOverlayAlpha_ = 0.f;
     windingMusicBox_ = false;
     powerOutage_ = false;
     heldBatteries_ = 0;
@@ -283,6 +285,7 @@ void Game::triggerShock() {
         setMouseLocked(true);
     } else {
         // Shocking at Stage 1, 2, or 3 fails and immediately triggers Withered Bonnie's jumpscare!
+        freddyRedOverlayAlpha_ = 0.f;
         killerIdx_ = 1;
         killerName_ = "WITHERED BONNIE";
         ++deathTipCount_;
@@ -697,6 +700,7 @@ void Game::processEvents() {
 
 void Game::update(float dt) {
     elapsed_ += dt;
+    audio_.update(dt);
     flashlightCooldown_ = std::max(0.f, flashlightCooldown_ - dt);
     flashlightMalfunctionTimer_ = std::max(0.f, flashlightMalfunctionTimer_ - dt);
 
@@ -738,7 +742,7 @@ void Game::update(float dt) {
     if (screen_ == Screen::Jumpscare) {
         jumpscareTimer_ -= dt;
         if (jumpscareTimer_ <= 0.f) {
-            audio_.stopJumpscare();
+            audio_.startJumpscareFadeOut(1.35f);
             screen_ = Screen::GameOver;
             setMouseLocked(false);
         }
@@ -922,6 +926,20 @@ void Game::update(float dt) {
     if (ev.freddyRewardedHour) {
         currentHour_ += 1;
     }
+
+    // Smooth horror red overlay while shining flashlight on Freddy
+    {
+        float targetRed = 0.f;
+        if (!powerOutage_ && !cameras_.isOpen() && animatronics_.isFreddyBeingFlashed()) {
+            float prog = std::clamp(animatronics_.getFreddyFlashProgress(), 0.f, 1.f);
+            targetRed = 0.08f + 0.34f * prog;
+        }
+        float rate = (targetRed > freddyRedOverlayAlpha_) ? 5.5f : 2.0f;
+        freddyRedOverlayAlpha_ += (targetRed - freddyRedOverlayAlpha_) * std::min(1.f, dt * rate);
+        if (freddyRedOverlayAlpha_ < 0.002f && targetRed == 0.f) {
+            freddyRedOverlayAlpha_ = 0.f;
+        }
+    }
     if (ev.foxyRepelledCost25 && !powerOutage_) {
         battery_ = std::max(0.f, battery_ * 0.75f);
         if (battery_ <= 0.f) {
@@ -939,6 +957,7 @@ void Game::update(float dt) {
     }
 
     if (ev.killerModelIndex >= 0) {
+        freddyRedOverlayAlpha_ = 0.f;
         killerIdx_ = ev.killerModelIndex;
         killerName_ = ev.killerName;
         ++deathTipCount_;
@@ -1089,6 +1108,7 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glLoadIdentity();
     unbindSfmlGLState();
     window_.popGLStates();
+    window_.resetGLStates();
     window_.setView(uiView_);
 }
 
@@ -1130,6 +1150,12 @@ void Game::render() {
             }
             bool useLight = !powerOutage_ && flashlightOn_ && flickerLit;
             render3DWorld({playerPos_.x + sx, eyeHeight_ + bobY, playerPos_.y + sz}, playerYaw_, playerPitch_, 70.f, useLight, false);
+            if (freddyRedOverlayAlpha_ > 0.002f) {
+                window_.setView(uiView_);
+                sf::RectangleShape redOverlay({1280.f, 720.f});
+                redOverlay.setFillColor(sf::Color(165, 10, 14, static_cast<std::uint8_t>(std::clamp(freddyRedOverlayAlpha_, 0.f, 0.50f) * 255.f)));
+                window_.draw(redOverlay);
+            }
         }
         renderHUD();
 
@@ -1198,6 +1224,7 @@ void Game::render() {
         glLoadIdentity();
         unbindSfmlGLState();
         window_.popGLStates();
+        window_.resetGLStates();
         window_.setView(uiView_);
     } else if (screen_ == Screen::SixAMSequence) {
         renderSixAMSequence();
@@ -1718,17 +1745,28 @@ void Game::renderHUD() {
     window_.setView(uiView_);
     if (!fontLoaded_) return;
 
-    std::string hrStr = (currentHour_ == 0) ? "12 AM" : (std::to_string(currentHour_) + " AM");
-    sf::Text timeTxt(font_, hrStr, 30);
-    timeTxt.setFillColor(sf::Color(240, 245, 245));
-    timeTxt.setPosition({1140.f, 26.f});
-    window_.draw(timeTxt);
+    if (!cameras_.isOpen()) {
+        sf::RectangleShape clockBg({176.f, 70.f});
+        clockBg.setPosition({1082.f, 18.f});
+        clockBg.setFillColor(sf::Color(8, 10, 14, 185));
+        clockBg.setOutlineThickness(1.f);
+        clockBg.setOutlineColor(sf::Color(90, 100, 115, 160));
+        window_.draw(clockBg);
 
-    std::string nightLabel = isCustomNight_ ? "CUSTOM NIGHT" : ("NIGHT " + std::to_string(currentNight_));
-    sf::Text nightTxt(monoFont_, nightLabel, 17);
-    nightTxt.setFillColor(sf::Color(200, 205, 215));
-    nightTxt.setPosition({1140.f, 64.f});
-    window_.draw(nightTxt);
+        std::string hrStr = (currentHour_ == 0) ? "12 AM" : (std::to_string(currentHour_) + " AM");
+        sf::Text timeTxt(font_, hrStr, 30);
+        timeTxt.setFillColor(sf::Color(242, 246, 248));
+        sf::FloatRect tb = timeTxt.getLocalBounds();
+        timeTxt.setPosition({1244.f - tb.size.x - tb.position.x, 22.f});
+        window_.draw(timeTxt);
+
+        std::string nightLabel = isCustomNight_ ? "CUSTOM NIGHT" : ("NIGHT " + std::to_string(currentNight_));
+        sf::Text nightTxt(monoFont_, nightLabel, 17);
+        nightTxt.setFillColor(sf::Color(205, 212, 222));
+        sf::FloatRect nb = nightTxt.getLocalBounds();
+        nightTxt.setPosition({1244.f - nb.size.x - nb.position.x, 60.f});
+        window_.draw(nightTxt);
+    }
 
     std::ostringstream ss;
     if (powerOutage_) {

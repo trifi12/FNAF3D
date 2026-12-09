@@ -85,6 +85,7 @@ private:
     bool flashlightOn_ = true;
     float flashlightCooldown_ = 0.f;
     float flashlightMalfunctionTimer_ = 0.f;
+    float freddyRedOverlayAlpha_ = 0.f;
     bool windingMusicBox_ = false;
 
     // Power Outage & 3-Battery Fuse Box Restoration

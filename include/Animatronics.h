@@ -109,6 +109,7 @@ public:
     bool isPowerOutage() const { return powerOutage_; }
 
     float getFreddyFlashProgress() const { return freddyFaceFlashTimer_ / kFlashRepelDuration; }
+    bool isFreddyBeingFlashed() const { return freddyTwitching_ && freddyState_ == FreddyState::Hunting; }
     float getFoxyFlashProgress() const { return foxyFlashTimer_ / kFlashRepelDuration; }
     float getChicaAlertTimer() const { return chicaAlertTimer_; }
 
@@ -141,6 +142,12 @@ private:
     float freddyCycleTimer_ = 85.0f;
     float freddyFaceFlashTimer_ = 0.f;
     bool freddyTwitching_ = false;
+    bool freddyRewardedThisSpawn_ = false;
+    sf::Vector2f lastFreddySpawn_{0.f, 0.f};
+    float freddyStuckTimer_ = 0.f;
+    float foxyStuckTimer_ = 0.f;
+    float chicaStuckTimer_ = 0.f;
+    float bonnieStuckTimer_ = 0.f;
     std::vector<sf::Vector2f> roamSpots_;
 
     // 2. Foxy (Single Persistent Instance: 4-Stage + Running + Office Search + Return)

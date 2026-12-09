@@ -86,20 +86,40 @@ sf::Vector2f pickRandomSpot(const std::vector<sf::Vector2f>& spots, std::mt19937
     return s;
 }
 
-sf::Vector2f pickLurkBehindSpot(const WorldMap& world, sf::Vector2f playerPos, float playerYawDeg, std::mt19937& rng) {
-    float rad = playerYawDeg * (kPi / 180.f);
-    float fx = std::sin(rad), fz = -std::cos(rad);
+sf::Vector2f pickValidFreddySpawn(const WorldMap& world,
+                                  sf::Vector2f playerPos,
+                                  sf::Vector2f lastSpawn,
+                                  std::mt19937& rng) {
+    const sf::Vector2f officeCenter = world.getOfficeCenter();
     std::vector<sf::Vector2f> candidates;
+
     for (const auto& node : world.getNavNodes()) {
-        float d = dist2D(node.pos, playerPos);
-        if (d < 4.5f || d > 13.5f) continue;
-        float tx = (node.pos.x - playerPos.x) / d;
-        float tz = (node.pos.y - playerPos.y) / d;
-        if (fx * tx + fz * tz < -0.20f) {
-            candidates.push_back(node.pos);
-        }
+        sf::Vector2f p = node.pos;
+        // Never inside Security Office or adjacent doorway/hallway traps
+        if (p.x >= 11.2f && p.x <= 18.8f && p.y >= 24.2f && p.y <= 32.5f) continue;
+        if (dist2D(p, officeCenter) < 12.0f) continue;
+        if (dist2D(p, playerPos) < 11.5f) continue;
+
+        // Verify collision clearance for 1.45m wide Freddy
+        float rx = p.x, rz = p.y;
+        world.resolveCollision(rx, rz, kAnimCollisionRadius);
+        if (std::hypot(rx - p.x, rz - p.y) > 0.03f) continue;
+
+        // Never pop in directly in player's line of sight
+        if (world.hasLineOfSight(playerPos.x, playerPos.y, p.x, p.y)) continue;
+
+        candidates.push_back(p);
     }
-    if (candidates.empty()) return {16.0f, 9.2f};
+
+    if (candidates.size() > 1) {
+        std::vector<sf::Vector2f> nonRepeat;
+        for (const auto& c : candidates) {
+            if (dist2D(c, lastSpawn) > 2.5f) nonRepeat.push_back(c);
+        }
+        if (!nonRepeat.empty()) candidates = std::move(nonRepeat);
+    }
+
+    if (candidates.empty()) return {16.0f, 4.8f}; // Show Stage safe fallback
     std::uniform_int_distribution<size_t> dist(0, candidates.size() - 1);
     return candidates[dist(rng)];
 }
@@ -205,6 +225,12 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     freddyCycleTimer_ = kFreddyInterval;
     freddyFaceFlashTimer_ = 0.f;
     freddyTwitching_ = false;
+    freddyRewardedThisSpawn_ = false;
+    lastFreddySpawn_ = {0.f, 0.f};
+    freddyStuckTimer_ = 0.f;
+    foxyStuckTimer_ = 0.f;
+    chicaStuckTimer_ = 0.f;
+    bonnieStuckTimer_ = 0.f;
 
     // 2. Foxy (Single Persistent Instance - Pirate Cove)
     transitionFoxyStage(FoxyStage::Stage1_CurtainsClosed);
@@ -453,10 +479,10 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 freddyState_ = FreddyState::Hunting;
                 freddyFaceFlashTimer_ = 0.f;
                 freddyTwitching_ = false;
-                std::uniform_int_distribution<int> lurkCoin(0, 9);
-                freddyPos_ = (lurkCoin(rng) < 4)
-                                 ? pickLurkBehindSpot(world, playerPos, playerYawDeg, rng)
-                                 : pickRandomSpot(roamSpots_, rng, playerPos, 8.0f);
+                freddyRewardedThisSpawn_ = false;
+                freddyStuckTimer_ = 0.f;
+                freddyPos_ = pickValidFreddySpawn(world, playerPos, lastFreddySpawn_, rng);
+                lastFreddySpawn_ = freddyPos_;
                 freddyGoal_ = playerPos;
                 freddyYaw_ = yawTowards(freddyPos_, freddyGoal_);
                 audio.play3D("freddy_laugh", AudioBus::Animatronic, {freddyPos_.x, 2.8f, freddyPos_.y}, 90.f, 0.92f);
@@ -466,6 +492,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
 
             if (faceLit && !powerOutage_) {
                 freddyTwitching_ = true;
+                freddyStuckTimer_ = 0.f;
                 freddyYaw_ = turnTowardsAngle(freddyYaw_, yawTowards(freddyPos_, playerPos), 240.f * dt);
                 freddyFaceFlashTimer_ += dt;
                 if (freddyFaceFlashTimer_ >= kFlashRepelDuration) {
@@ -473,7 +500,10 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                     freddyTwitching_ = false;
                     freddyState_ = FreddyState::Dormant;
                     freddyCycleTimer_ = kFreddyInterval;
-                    ev.freddyRewardedHour = true;
+                    if (!freddyRewardedThisSpawn_) {
+                        freddyRewardedThisSpawn_ = true;
+                        ev.freddyRewardedHour = true;
+                    }
                     audio.play3D("freddy_laugh", AudioBus::Animatronic, {freddyPos_.x, 2.8f, freddyPos_.y}, 85.f, 1.08f);
                 }
             } else {
@@ -482,22 +512,32 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 freddyMoving = true;
 
                 bool seesPlayer = dist2D(freddyPos_, playerPos) < 15.0f &&
-                                  world.hasLineOfSight(freddyPos_.x, freddyPos_.y, playerPos.x, playerPos.y);
+                                  world.hasClearPath(freddyPos_.x, freddyPos_.y, playerPos.x, playerPos.y, kAnimCollisionRadius);
                 if (seesPlayer || powerOutage_) {
                     freddyGoal_ = playerPos;
                 } else if (dist2D(freddyPos_, freddyGoal_) < 1.3f) {
-                    std::uniform_int_distribution<int> coin(0, 3);
-                    if (coin(rng) == 0) freddyGoal_ = pickLurkBehindSpot(world, playerPos, playerYawDeg, rng);
-                    else if (coin(rng) == 1) freddyGoal_ = playerPos;
-                    else freddyGoal_ = pickRandomSpot(roamSpots_, rng, freddyPos_, 5.5f);
+                    std::uniform_int_distribution<int> coin(0, 2);
+                    freddyGoal_ = (coin(rng) == 0) ? playerPos : pickRandomSpot(roamSpots_, rng, freddyPos_, 5.5f);
                 }
 
-                sf::Vector2f nextWp = world.nextNavTarget(freddyPos_, freddyGoal_);
+                sf::Vector2f nextWp = world.nextNavTarget(freddyPos_, freddyGoal_, kAnimCollisionRadius);
                 float dScale = static_cast<float>(activeDiff_.freddy) * 0.04f;
-                float speed = (seesPlayer || powerOutage_) ? (2.35f + dScale) : (1.90f + dScale * 0.7f);
+                float speed = (seesPlayer || powerOutage_) ? (2.35f + dScale) : (1.95f + dScale * 0.7f);
+                sf::Vector2f prevPos = freddyPos_;
                 freddyPos_ = moveTowards(freddyPos_, nextWp, speed, dt, world);
-                freddyYaw_ = turnTowardsAngle(freddyYaw_, yawTowards(freddyPos_, nextWp), 220.f * dt);
-                freddyWalkCycle_ += dt * (seesPlayer ? 8.0f : 5.8f);
+                float moved = dist2D(prevPos, freddyPos_);
+                if (moved > 0.003f) {
+                    freddyYaw_ = turnTowardsAngle(freddyYaw_, yawTowards(prevPos, freddyPos_), 220.f * dt);
+                    freddyWalkCycle_ += moved * 2.9f;
+                    freddyStuckTimer_ = 0.f;
+                } else {
+                    freddyYaw_ = turnTowardsAngle(freddyYaw_, yawTowards(freddyPos_, nextWp), 180.f * dt);
+                    freddyStuckTimer_ += dt;
+                    if (freddyStuckTimer_ > 0.65f) {
+                        freddyStuckTimer_ = 0.f;
+                        freddyGoal_ = pickRandomSpot(roamSpots_, rng, freddyPos_, 4.5f);
+                    }
+                }
             }
 
             if (freddyState_ == FreddyState::Hunting &&
@@ -563,7 +603,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 if (!leftDoorClosed && dist2D(foxyPos_, {11.5f, 28.3f}) < 1.2f) {
                     target = {13.0f, 28.3f};
                 }
-                sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, target);
+                sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, target, kAnimCollisionRadius);
                 float runSpeed = 4.45f + activeDiff_.foxy * 0.06f;
                 foxyPos_ = moveTowards(foxyPos_, nextWp, runSpeed, dt, world);
                 foxyYaw_ = turnTowardsAngle(foxyYaw_, yawTowards(foxyPos_, nextWp), 300.f * dt);
@@ -600,7 +640,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 } else if (dist2D(foxyPos_, foxyGoal_) < 1.2f) {
                     foxyGoal_ = pickRandomSpot(roamSpots_, rng, foxyPos_, 4.5f);
                 }
-                sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, foxyGoal_);
+                sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, foxyGoal_, kAnimCollisionRadius);
                 float searchSpeed = seesPlayer ? 3.25f : 2.35f;
                 foxyPos_ = moveTowards(foxyPos_, nextWp, searchSpeed, dt, world);
                 foxyYaw_ = turnTowardsAngle(foxyYaw_, yawTowards(foxyPos_, nextWp), 240.f * dt);
@@ -615,7 +655,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             }
         } else if (foxyStage_ == FoxyStage::ReturningToCove) {
             sf::Vector2f stageApproach{4.55f, 12.9f};
-            sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, stageApproach);
+            sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, stageApproach, kAnimCollisionRadius);
             foxyPos_ = moveTowards(foxyPos_, nextWp, 3.1f, dt, world);
             foxyYaw_ = turnTowardsAngle(foxyYaw_, yawTowards(foxyPos_, nextWp), 200.f * dt);
             foxyWalkCycle_ += dt * 8.2f;
@@ -753,11 +793,23 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                                      ? sf::Vector2f{19.4f, 28.3f}
                                      : pickRandomSpot(roamSpots_, rng, chicaPos_, 5.0f);
                 }
-                sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, chicaGoal_);
+                sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, chicaGoal_, kAnimCollisionRadius);
                 float speed = 1.75f + activeDiff_.chica * 0.045f;
+                sf::Vector2f prevPos = chicaPos_;
                 chicaPos_ = moveTowards(chicaPos_, nextWp, speed, dt, world);
-                chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 165.f * dt);
-                chicaWalkCycle_ += dt * 6.2f;
+                float moved = dist2D(prevPos, chicaPos_);
+                if (moved > 0.003f) {
+                    chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(prevPos, chicaPos_), 165.f * dt);
+                    chicaWalkCycle_ += moved * 2.9f;
+                    chicaStuckTimer_ = 0.f;
+                } else {
+                    chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 165.f * dt);
+                    chicaStuckTimer_ += dt;
+                    if (chicaStuckTimer_ > 0.65f) {
+                        chicaStuckTimer_ = 0.f;
+                        chicaGoal_ = pickRandomSpot(roamSpots_, rng, chicaPos_, 4.5f);
+                    }
+                }
             }
         } else if (chicaState_ == ChicaState::Alerted) {
             chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, playerPos), 220.f * dt);
@@ -783,7 +835,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             chicaLookYaw_ = approach(chicaLookYaw_, 0.f, 8.f, dt);
             chicaLookPitch_ = approach(chicaLookPitch_, 0.f, 8.f, dt);
             targetChicaArm = -22.f;
-            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, playerPos);
+            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, playerPos, kAnimCollisionRadius);
             chicaPos_ = moveTowards(chicaPos_, nextWp, 5.85f, dt, world);
             chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 260.f * dt);
             chicaWalkCycle_ += dt * 14.5f;
@@ -795,7 +847,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 chicaMoving = true;
                 chicaChasing = true;
                 chicaRecoveryTimer_ -= dt;
-                sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, playerPos);
+                sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, playerPos, kAnimCollisionRadius);
                 chicaPos_ = moveTowards(chicaPos_, nextWp, 2.0f + night * 0.1f, dt, world);
                 chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 200.f * dt);
                 chicaWalkCycle_ += dt * 7.2f;
@@ -808,7 +860,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             audio.setReverseMusicBoxActive(true);
             chicaNoticeTimer_ = std::max(0.f, chicaNoticeTimer_ - dt);
             sf::Vector2f home{25.2f, 19.6f};
-            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, home);
+            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, home, kAnimCollisionRadius);
             float targetYaw = yawTowards(chicaPos_, nextWp);
             float headDelta = std::clamp(normalizeAngleDeg(targetYaw - chicaYaw_), -55.f, 55.f);
             targetChicaArm = -10.f;
@@ -835,7 +887,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             targetChicaArm = -10.f;
 
             sf::Vector2f home{25.2f, 19.6f};
-            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, home);
+            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, home, kAnimCollisionRadius);
             chicaPos_ = moveTowards(chicaPos_, nextWp, 2.35f, dt, world);
             chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 165.f * dt);
             chicaWalkCycle_ += dt * 7.0f;
@@ -854,7 +906,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             chicaChasing = true;
             chicaLookYaw_ = approach(chicaLookYaw_, 0.f, 8.f, dt);
             chicaLookPitch_ = approach(chicaLookPitch_, 0.f, 8.f, dt);
-            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, playerPos);
+            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, playerPos, kAnimCollisionRadius);
             float speed = 2.50f + activeDiff_.chica * 0.055f;
             chicaPos_ = moveTowards(chicaPos_, nextWp, speed, dt, world);
             chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 210.f * dt);
@@ -882,7 +934,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     if (activeDiff_.bonnie > 0 || powerOutage_) {
         if (bonnieStage_ == BonnieStage::ActiveHunt) {
             bonnieMoving = true;
-            sf::Vector2f nextWp = world.nextNavTarget(bonniePos_, playerPos);
+            sf::Vector2f nextWp = world.nextNavTarget(bonniePos_, playerPos, kAnimCollisionRadius);
             float speed = 2.55f + activeDiff_.bonnie * 0.05f;
             bonniePos_ = moveTowards(bonniePos_, nextWp, speed, dt, world);
             bonnieYaw_ = turnTowardsAngle(bonnieYaw_, yawTowards(bonniePos_, nextWp), 210.f * dt);

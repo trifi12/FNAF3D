@@ -52,17 +52,17 @@ void WorldMap::addWallPoster(float wallX, float wallZ, int normalX, int normalZ,
 }
 
 void WorldMap::addDetailedTable(float cx, float cz) {
-    const float tw = 2.6f, td = 1.3f;
+    const float tw = 2.30f, td = 1.25f;
     float x = cx - tw * 0.5f, z = cz - td * 0.5f;
     addBox(x, 0.76f, z, tw, 0.09f, td, 4, true);
     addBox(x + 0.1f, 0.f, z + 0.1f, 0.08f, 0.76f, 0.08f, 3, false);
     addBox(x + tw - 0.18f, 0.f, z + 0.1f, 0.08f, 0.76f, 0.08f, 3, false);
     addBox(x + 0.1f, 0.f, z + td - 0.18f, 0.08f, 0.76f, 0.08f, 3, false);
     addBox(x + tw - 0.18f, 0.f, z + td - 0.18f, 0.08f, 0.76f, 0.08f, 3, false);
-    addBox(x + 0.45f, 0.85f, z + 0.25f, 0.24f, 0.03f, 0.24f, 5, false);
-    addBox(x + 1.85f, 0.85f, z + 0.75f, 0.24f, 0.03f, 0.24f, 5, false);
-    addBox(x + 1.20f, 0.85f, z + 0.50f, 0.18f, 0.24f, 0.18f, 1, false);
-    for (float ox : {0.45f, 1.70f}) {
+    addBox(x + 0.38f, 0.85f, z + 0.25f, 0.24f, 0.03f, 0.24f, 5, false);
+    addBox(x + 1.62f, 0.85f, z + 0.72f, 0.24f, 0.03f, 0.24f, 5, false);
+    addBox(x + 1.06f, 0.85f, z + 0.48f, 0.18f, 0.24f, 0.18f, 1, false);
+    for (float ox : {0.38f, 1.48f}) {
         for (int side : {-1, 1}) {
             float czPos = (side < 0) ? (z - 0.50f) : (z + td + 0.10f);
             addBox(x + ox, 0.44f, czPos, 0.44f, 0.06f, 0.40f, 2, true);
@@ -130,12 +130,12 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallSegment(21.2f, 16.5f, 23.2f, 16.8f, 0);
     addWallSegment(25.8f, 16.5f, 26.3f, 16.8f, 0);
 
-    addDetailedTable(10.5f, 7.0f);
+    addDetailedTable(9.8f, 7.0f);
     addDetailedTable(16.0f, 7.0f);
-    addDetailedTable(21.5f, 7.0f);
-    addDetailedTable(10.5f, 11.5f);
-    addDetailedTable(16.0f, 11.5f);
-    addDetailedTable(21.5f, 11.5f);
+    addDetailedTable(22.2f, 7.0f);
+    addDetailedTable(9.8f, 12.4f);
+    addDetailedTable(16.0f, 12.4f);
+    addDetailedTable(22.2f, 12.4f);
     addWallPoster(6.0f, 9.8f, 1, 0, 1.35f, 1.1f, 1.4f, 5);
     addWallPoster(26.0f, 9.0f, -1, 0, 1.35f, 1.1f, 1.4f, 5);
 
@@ -162,7 +162,7 @@ void WorldMap::buildFNAF1Pizzeria() {
     addBox(0.9f, 0.f, 17.5f, 3.0f, 0.55f, 2.6f, 1, true);
     addBox(1.1f, 0.35f, 17.7f, 2.6f, 0.25f, 2.2f, 4, false);
     addBox(1.0f, 0.f, 21.8f, 1.6f, 1.65f, 1.4f, 2, true);
-    addDetailedTable(4.2f, 22.8f);
+    addDetailedTable(3.9f, 22.9f);
     addWallPoster(0.5f, 20.5f, 1, 0, 1.3f, 1.3f, 1.1f, 5);
 
     // 6. ARCADE ROOM (x: 26.3..36.5, z: 0.5..8.5)
@@ -267,9 +267,9 @@ void WorldMap::buildNavGraph() {
     navNodes_.clear();
     const std::vector<sf::Vector2f> pts = {
         {16.0f, 4.8f},  // 0: Show Stage
-        {8.0f,  9.2f},  // 1: West Dining
-        {16.0f, 9.2f},  // 2: Center Dining
-        {24.0f, 9.2f},  // 3: East Dining
+        {7.4f,  9.7f},  // 1: West Dining
+        {16.0f, 9.7f},  // 2: Center Dining
+        {24.6f, 9.7f},  // 3: East Dining
         {3.8f,  12.9f}, // 4: Pirate Cove Inside
         {6.8f,  12.9f}, // 5: Pirate Cove Doorway
         {7.2f,  20.2f}, // 6: Playroom Doorway
@@ -314,28 +314,40 @@ void WorldMap::buildNavGraph() {
     link(17, 18); link(17, 21); link(21, 22);
 }
 
-int WorldMap::nearestNavNode(sf::Vector2f pos) const {
-    int best = 0;
-    float bestD = std::numeric_limits<float>::max();
+int WorldMap::nearestNavNode(sf::Vector2f pos, float radius) const {
+    int bestClear = -1;
+    float bestClearD = std::numeric_limits<float>::max();
+    int bestAny = 0;
+    float bestAnyD = std::numeric_limits<float>::max();
+
     for (size_t i = 0; i < navNodes_.size(); ++i) {
         float dx = navNodes_[i].pos.x - pos.x;
         float dy = navNodes_[i].pos.y - pos.y;
         float d = dx * dx + dy * dy;
-        if (d < bestD) {
-            bestD = d;
-            best = static_cast<int>(i);
+        if (d < bestAnyD) {
+            bestAnyD = d;
+            bestAny = static_cast<int>(i);
+        }
+        if (d < bestClearD && hasClearPath(pos.x, pos.y, navNodes_[i].pos.x, navNodes_[i].pos.y, radius * 0.8f)) {
+            bestClearD = d;
+            bestClear = static_cast<int>(i);
         }
     }
-    return best;
+    return (bestClear >= 0) ? bestClear : bestAny;
 }
 
-sf::Vector2f WorldMap::nextNavTarget(sf::Vector2f from, sf::Vector2f goal) const {
+sf::Vector2f WorldMap::nextNavTarget(sf::Vector2f from, sf::Vector2f goal, float radius) const {
     if (navNodes_.empty()) return goal;
-    if (hasLineOfSight(from.x, from.y, goal.x, goal.y)) return goal;
+    if (hasClearPath(from.x, from.y, goal.x, goal.y, radius)) return goal;
 
-    int start = nearestNavNode(from);
-    int end = nearestNavNode(goal);
-    if (start == end) return navNodes_[end].pos;
+    int start = nearestNavNode(from, radius);
+    int end = nearestNavNode(goal, radius);
+    if (start == end) {
+        if (std::hypot(navNodes_[end].pos.x - from.x, navNodes_[end].pos.y - from.y) < 0.85f) {
+            return goal;
+        }
+        return navNodes_[end].pos;
+    }
 
     size_t n = navNodes_.size();
     std::vector<float> gScore(n, std::numeric_limits<float>::max());
@@ -370,11 +382,31 @@ sf::Vector2f WorldMap::nextNavTarget(sf::Vector2f from, sf::Vector2f goal) const
         }
     }
 
+    // Reconstruct path from start -> end
+    std::vector<int> path;
     int cur = end;
-    while (cur != -1 && parent[cur] != start && parent[cur] != -1) {
+    while (cur != -1) {
+        path.push_back(cur);
+        if (cur == start) break;
         cur = parent[cur];
     }
-    return (cur != -1) ? navNodes_[cur].pos : navNodes_[start].pos;
+    std::reverse(path.begin(), path.end());
+    if (path.empty()) return navNodes_[start].pos;
+
+    // String-pulling: pick furthest visible node along path so agents round corners smoothly
+    int chosen = path.front();
+    for (size_t i = path.size(); i-- > 0;) {
+        int nid = path[i];
+        if (hasClearPath(from.x, from.y, navNodes_[nid].pos.x, navNodes_[nid].pos.y, radius * 0.85f)) {
+            chosen = nid;
+            break;
+        }
+    }
+    if (chosen == start && path.size() > 1 &&
+        std::hypot(navNodes_[start].pos.x - from.x, navNodes_[start].pos.y - from.y) < 0.90f) {
+        chosen = path[1];
+    }
+    return navNodes_[chosen].pos;
 }
 
 sf::Vector2f WorldMap::steerAroundObstacles(sf::Vector2f pos, sf::Vector2f target, float radius) const {
@@ -385,25 +417,37 @@ sf::Vector2f WorldMap::steerAroundObstacles(sf::Vector2f pos, sf::Vector2f targe
     float baseAng = std::atan2(dz, dx);
 
     auto isClear = [&](float ang) {
-        float probeDist = std::min(1.4f, dist);
-        for (float d = 0.4f; d <= probeDist; d += 0.35f) {
+        float probeDist = std::min(1.6f, dist);
+        for (float d = 0.35f; d <= probeDist; d += 0.32f) {
             float tx = pos.x + std::cos(ang) * d;
             float tz = pos.y + std::sin(ang) * d;
             float rx = tx, rz = tz;
             resolveCollision(rx, rz, radius);
-            if (std::hypot(rx - tx, rz - tz) > 0.06f) return false;
+            if (std::hypot(rx - tx, rz - tz) > 0.05f) return false;
         }
         return true;
     };
 
     if (isClear(baseAng)) return target;
-    const float offsets[] = {0.55f, -0.55f, 1.05f, -1.05f, 1.55f, -1.55f};
+    const float offsets[] = {0.45f, -0.45f, 0.90f, -0.90f, 1.35f, -1.35f, 1.80f, -1.80f, 2.25f, -2.25f};
     for (float off : offsets) {
         if (isClear(baseAng + off)) {
-            return {pos.x + std::cos(baseAng + off) * 2.0f, pos.y + std::sin(baseAng + off) * 2.0f};
+            return {pos.x + std::cos(baseAng + off) * 2.2f, pos.y + std::sin(baseAng + off) * 2.2f};
         }
     }
     return target;
+}
+
+bool WorldMap::hasClearPath(float x1, float z1, float x2, float z2, float radius) const {
+    float dx = x2 - x1, dz = z2 - z1;
+    float dist = std::sqrt(dx * dx + dz * dz);
+    if (dist < 0.05f) return true;
+    float nx = -dz / dist;
+    float nz = dx / dist;
+    float off = radius * 0.85f;
+    return hasLineOfSight(x1, z1, x2, z2) &&
+           hasLineOfSight(x1 + nx * off, z1 + nz * off, x2 + nx * off, z2 + nz * off) &&
+           hasLineOfSight(x1 - nx * off, z1 - nz * off, x2 - nx * off, z2 - nz * off);
 }
 
 void WorldMap::resolveCollision(float& x, float& z, float radius) const {

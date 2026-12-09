@@ -259,6 +259,7 @@ void AudioManager::playJumpscare() {
     if (jumpscareSound_ && jumpscareSound_->getStatus() == sf::Sound::Status::Playing) {
         return;
     }
+    jumpscareFading_ = false;
     auto it = buffers_.find("jumpscare");
     if (it == buffers_.end()) return;
     float vol = effectiveVolume(AudioBus::SFX, 100.f);
@@ -272,11 +273,43 @@ void AudioManager::playJumpscare() {
     jumpscareSound_->play();
 }
 
+void AudioManager::startJumpscareFadeOut(float durationSec) {
+    if (!jumpscareSound_ || jumpscareSound_->getStatus() != sf::Sound::Status::Playing) {
+        stopJumpscare();
+        return;
+    }
+    jumpscareFading_ = true;
+    jumpscareFadeTimer_ = 0.f;
+    jumpscareFadeDuration_ = std::max(0.15f, durationSec);
+    jumpscareFadeStartVol_ = jumpscareSound_->getVolume();
+}
+
 void AudioManager::stopJumpscare() {
+    jumpscareFading_ = false;
     if (jumpscareSound_) {
         jumpscareSound_->stop();
         jumpscareSound_.reset();
     }
+}
+
+void AudioManager::update(float dt) {
+    if (jumpscareFading_) {
+        if (!jumpscareSound_ || jumpscareSound_->getStatus() == sf::Sound::Status::Stopped) {
+            stopJumpscare();
+        } else {
+            jumpscareFadeTimer_ += dt;
+            float t = std::clamp(jumpscareFadeTimer_ / jumpscareFadeDuration_, 0.f, 1.f);
+            float factor = (1.f - t) * (1.f - t);
+            float v = jumpscareFadeStartVol_ * factor;
+            jumpscareSound_->setVolume(v);
+            if (t >= 1.f || v <= 0.05f) {
+                stopJumpscare();
+            }
+        }
+    }
+    activeSounds_.remove_if([](const sf::Sound& s) {
+        return s.getStatus() == sf::Sound::Status::Stopped;
+    });
 }
 
 void AudioManager::startMenuMusic() {

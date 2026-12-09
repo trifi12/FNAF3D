@@ -44,11 +44,12 @@ public:
 
     void resolveCollision(float& x, float& z, float radius) const;
     bool hasLineOfSight(float x1, float z1, float x2, float z2) const;
+    bool hasClearPath(float x1, float z1, float x2, float z2, float radius) const;
     sf::Vector2f steerAroundObstacles(sf::Vector2f pos, sf::Vector2f target, float radius) const;
 
     // A* Waypoint Navigation for free-roaming animatronics
-    int nearestNavNode(sf::Vector2f pos) const;
-    sf::Vector2f nextNavTarget(sf::Vector2f from, sf::Vector2f goal) const;
+    int nearestNavNode(sf::Vector2f pos, float radius = 0.74f) const;
+    sf::Vector2f nextNavTarget(sf::Vector2f from, sf::Vector2f goal, float radius = 0.74f) const;
     const std::vector<NavNode>& getNavNodes() const { return navNodes_; }
 
     void resetBatteries();
