@@ -311,7 +311,7 @@ bool AudioManager::startDoorCloseSound(size_t doorIdx, sf::Vector3f pos) {
 
 bool AudioManager::startDoorOpenSound(size_t doorIdx, sf::Vector3f pos) {
     if (doorIdx >= doorSounds_.size() || muted_) return false;
-    auto it = buffers_.find("door_open");
+    auto it = buffers_.find("door_close");
     if (it == buffers_.end()) return false;
     float vol = effectiveVolume(AudioBus::SFX, 92.f);
     if (vol <= 0.01f) return false;
