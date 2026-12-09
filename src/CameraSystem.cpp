@@ -147,23 +147,31 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font,
 
     const auto& cur = getCurrentNode();
 
-    sf::Sprite noise(staticTex_);
-    noise.setScale({2.1f, 2.1f});
-    noise.setPosition({static_cast<float>((std::rand() % 48) - 24), static_cast<float>((std::rand() % 48) - 24)});
-    std::uint8_t noiseAlpha = switchStaticTimer_ > 0.f ? 190 : (isFlashlightOn() ? 22 : 52);
-    noise.setColor(sf::Color(255, 255, 255, noiseAlpha));
-    target.draw(noise);
+    if (staticTex_.getSize().x > 0 && staticTex_.getSize().y > 0) {
+        sf::Sprite noise(staticTex_);
+        noise.setScale({2.1f, 2.1f});
+        noise.setPosition({static_cast<float>((std::rand() % 48) - 24), static_cast<float>((std::rand() % 48) - 24)});
+        std::uint8_t noiseAlpha = switchStaticTimer_ > 0.f ? 190 : (isFlashlightOn() ? 22 : 52);
+        noise.setColor(sf::Color(255, 255, 255, noiseAlpha));
+        target.draw(noise);
+    }
 
     sf::RectangleShape roll({1280.f, 24.f});
     roll.setPosition({0.f, staticScroll_});
     roll.setFillColor(sf::Color(220, 235, 225, 20));
     target.draw(roll);
 
-    for (int y = 0; y < 720; y += 4) {
-        sf::RectangleShape scan({1280.f, 1.f});
-        scan.setPosition({0.f, static_cast<float>(y)});
-        scan.setFillColor(sf::Color(0, 0, 0, 38));
-        target.draw(scan);
+    {
+        sf::VertexArray scanLines(sf::PrimitiveType::Lines, 360);
+        const sf::Color scanCol(0, 0, 0, 38);
+        for (int i = 0; i < 180; ++i) {
+            float y = static_cast<float>(i * 4);
+            scanLines[static_cast<size_t>(i * 2)].position = {0.f, y};
+            scanLines[static_cast<size_t>(i * 2)].color = scanCol;
+            scanLines[static_cast<size_t>(i * 2 + 1)].position = {1280.f, y};
+            scanLines[static_cast<size_t>(i * 2 + 1)].color = scanCol;
+        }
+        target.draw(scanLines);
     }
 
     sf::RectangleShape border({1240.f, 680.f});

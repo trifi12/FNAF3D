@@ -2,11 +2,17 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#define FNN_GL_API APIENTRY
+#else
+#define FNN_GL_API
 #endif
 #include <GL/gl.h>
+#include <SFML/Window/Context.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -14,6 +20,36 @@
 namespace fnn {
 
 namespace {
+constexpr unsigned int kGLArrayBuffer = 0x8892u;
+constexpr unsigned int kGLStaticDraw  = 0x88E4u;
+
+using PFN_GenBuffers    = void(FNN_GL_API*)(GLsizei, GLuint*);
+using PFN_BindBuffer    = void(FNN_GL_API*)(unsigned int, GLuint);
+using PFN_BufferData    = void(FNN_GL_API*)(unsigned int, std::ptrdiff_t, const void*, unsigned int);
+using PFN_DeleteBuffers = void(FNN_GL_API*)(GLsizei, const GLuint*);
+
+struct GLBufferProcs {
+    PFN_GenBuffers    genBuffers = nullptr;
+    PFN_BindBuffer    bindBuffer = nullptr;
+    PFN_BufferData    bufferData = nullptr;
+    PFN_DeleteBuffers deleteBuffers = nullptr;
+    bool initialized = false;
+    bool supported = false;
+};
+
+const GLBufferProcs& getGLBufferProcs() {
+    static GLBufferProcs procs;
+    if (!procs.initialized) {
+        procs.genBuffers    = reinterpret_cast<PFN_GenBuffers>(sf::Context::getFunction("glGenBuffers"));
+        procs.bindBuffer    = reinterpret_cast<PFN_BindBuffer>(sf::Context::getFunction("glBindBuffer"));
+        procs.bufferData    = reinterpret_cast<PFN_BufferData>(sf::Context::getFunction("glBufferData"));
+        procs.deleteBuffers = reinterpret_cast<PFN_DeleteBuffers>(sf::Context::getFunction("glDeleteBuffers"));
+        procs.supported = (procs.genBuffers && procs.bindBuffer && procs.bufferData && procs.deleteBuffers);
+        procs.initialized = true;
+    }
+    return procs;
+}
+
 std::string dirOf(const std::string& path) {
     size_t pos = path.find_last_of("/\\");
     return (pos == std::string::npos) ? "." : path.substr(0, pos);
@@ -25,6 +61,43 @@ std::string trimLeft(const std::string& s) {
     return s.substr(i);
 }
 } // namespace
+
+ObjModel::~ObjModel() {
+    releaseVBOs();
+}
+
+void ObjModel::releaseVBOs() {
+    const auto& glp = getGLBufferProcs();
+    if (glp.supported && sf::Context::getActiveContext() != nullptr) {
+        for (auto& b : batches_) {
+            if (b.vboId != 0) {
+                GLuint id = static_cast<GLuint>(b.vboId);
+                glp.deleteBuffers(1, &id);
+                b.vboId = 0;
+            }
+            b.vboInitialized = false;
+        }
+    }
+}
+
+void ObjModel::ensureBatchVBO(const ObjMaterialBatch& batch) const {
+    if (batch.vboInitialized || batch.vertices.empty()) return;
+    batch.vboInitialized = true;
+    const auto& glp = getGLBufferProcs();
+    if (!glp.supported) return;
+
+    GLuint id = 0;
+    glp.genBuffers(1, &id);
+    if (id != 0) {
+        glp.bindBuffer(kGLArrayBuffer, id);
+        glp.bufferData(kGLArrayBuffer,
+                       static_cast<std::ptrdiff_t>(batch.vertices.size() * sizeof(ObjVertex)),
+                       batch.vertices.data(),
+                       kGLStaticDraw);
+        glp.bindBuffer(kGLArrayBuffer, 0);
+        batch.vboId = static_cast<unsigned int>(id);
+    }
+}
 
 void ObjModel::loadMtlFile(const std::string& mtlPath, const std::string& objDir) {
     std::ifstream in(mtlPath);
@@ -64,6 +137,8 @@ void ObjModel::loadMtlFile(const std::string& mtlPath, const std::string& objDir
 }
 
 bool ObjModel::loadFromFile(const std::string& path) {
+    releaseVBOs();
+
     std::ifstream in(path, std::ios::binary);
     if (!in.is_open()) return false;
 
@@ -81,6 +156,10 @@ bool ObjModel::loadFromFile(const std::string& path) {
     triCount_ = 0;
     float minY = 1e9f, maxY = -1e9f;
 
+    float minHeadY = 1e9f, maxHeadY = -1e9f;
+    float maxArmY = -1e9f;
+    float maxLegY = -1e9f;
+
     std::unordered_map<std::string, size_t> batchMap;
     std::string currentPart = "torso";
     std::string currentMat = "body";
@@ -90,7 +169,7 @@ bool ObjModel::loadFromFile(const std::string& path) {
         auto it = batchMap.find(key);
         if (it == batchMap.end()) {
             size_t idx = batches_.size();
-            batches_.push_back({part, mat, {}});
+            batches_.push_back({part, mat, {}, 0, false});
             batchMap[key] = idx;
             return batches_[idx];
         }
@@ -148,6 +227,15 @@ bool ObjModel::loadFromFile(const std::string& path) {
                 sf::Vector2f uv = (ti > 0 && static_cast<size_t>(ti) <= uvs.size()) ? uvs[ti - 1] : sf::Vector2f{};
                 sf::Vector3f n = (ni > 0 && static_cast<size_t>(ni) <= norms.size()) ? norms[ni - 1] : sf::Vector3f{0.f, 1.f, 0.f};
                 batch.vertices.push_back({vp.x, vp.y, vp.z, uv.x, uv.y, n.x, n.y, n.z});
+
+                if (currentPart == "head") {
+                    minHeadY = std::min(minHeadY, vp.y);
+                    maxHeadY = std::max(maxHeadY, vp.y);
+                } else if (currentPart == "arm_l" || currentPart == "arm_r") {
+                    maxArmY = std::max(maxArmY, vp.y);
+                } else if (currentPart == "leg_l" || currentPart == "leg_r") {
+                    maxLegY = std::max(maxLegY, vp.y);
+                }
             }
             ++triCount_;
         } else if (p[0] == 'g' && p[1] == ' ') {
@@ -166,6 +254,10 @@ bool ObjModel::loadFromFile(const std::string& path) {
     if (maxY > minY) {
         height_ = maxY - minY;
     }
+    legPivotY_ = (maxLegY > 0.f) ? (maxLegY - height_ * 0.045f) : (height_ * 0.44f);
+    armPivotY_ = (maxArmY > 0.f) ? (maxArmY - height_ * 0.055f) : (height_ * 0.72f);
+    headPivotY_ = (maxHeadY > minHeadY) ? (minHeadY + height_ * 0.035f) : (height_ * 0.80f);
+
     return triCount_ > 0;
 }
 
@@ -180,24 +272,21 @@ void ObjModel::render(const AnimatronicPalette& palette,
                       float armRightPitchDeg,
                       float uniformScale) const {
     const float noEmit[4] = {0.f, 0.f, 0.f, 1.f};
+    const auto& glp = getGLBufferProcs();
 
     // Rigid, heavy mechanical robotic gait quantization
     float steppedCycle = std::floor(walkCycle * 3.5f) / 3.5f * 0.35f + walkCycle * 0.65f;
-    const float strideAmp = isChasing ? 32.f : 19.f;
+    const float strideAmp = isChasing ? 30.f : 18.f;
     const float legSwing = std::sin(steppedCycle) * strideAmp;
-    const float armSwing = std::sin(steppedCycle) * (isChasing ? 24.f : 13.f);
-    const float headTilt = std::sin(steppedCycle * 0.7f) * (isChasing ? 9.f : 3.5f) + headRollDeg;
-
-    const float legPivotY = height_ * 0.44f;
-    const float armPivotY = height_ * 0.76f;
-    const float headPivotY = height_ * 0.83f;
+    const float armSwing = std::sin(steppedCycle) * (isChasing ? 22.f : 12.f);
+    const float headTilt = std::sin(steppedCycle * 0.7f) * (isChasing ? 7.f : 3.0f) + headRollDeg;
 
     const bool fogWasEnabled = (glIsEnabled(GL_FOG) == GL_TRUE);
 
     glPushMatrix();
     glScalef(uniformScale, uniformScale, uniformScale);
     if (isChasing) {
-        glRotatef(8.f, 1.f, 0.f, 0.f);
+        glRotatef(6.5f, 1.f, 0.f, 0.f);
     }
 
     glEnableClientState(GL_VERTEX_ARRAY);
@@ -206,47 +295,46 @@ void ObjModel::render(const AnimatronicPalette& palette,
 
     for (const auto& batch : batches_) {
         if (batch.vertices.empty()) continue;
+        ensureBatchVBO(batch);
+
         glPushMatrix();
 
         if (batch.part == "leg_l") {
-            glTranslatef(0.f, legPivotY, 0.f);
+            glTranslatef(0.f, legPivotY_, 0.f);
             glRotatef(legSwing, 1.f, 0.f, 0.f);
-            glTranslatef(0.f, -legPivotY, 0.f);
+            glTranslatef(0.f, -legPivotY_, 0.f);
         } else if (batch.part == "leg_r") {
-            glTranslatef(0.f, legPivotY, 0.f);
+            glTranslatef(0.f, legPivotY_, 0.f);
             glRotatef(-legSwing, 1.f, 0.f, 0.f);
-            glTranslatef(0.f, -legPivotY, 0.f);
+            glTranslatef(0.f, -legPivotY_, 0.f);
         } else if (batch.part == "arm_l") {
-            glTranslatef(0.f, armPivotY, 0.f);
-            glRotatef(isChasing ? (-56.f - armSwing * 0.55f) : -armSwing, 1.f, 0.f, 0.f);
-            glTranslatef(0.f, -armPivotY, 0.f);
+            glTranslatef(0.f, armPivotY_, 0.f);
+            glRotatef(isChasing ? (-52.f - armSwing * 0.50f) : -armSwing, 1.f, 0.f, 0.f);
+            glTranslatef(0.f, -armPivotY_, 0.f);
         } else if (batch.part == "arm_r") {
-            glTranslatef(0.f, armPivotY, 0.f);
+            glTranslatef(0.f, armPivotY_, 0.f);
             float rAngle = (std::abs(armRightPitchDeg) > 0.1f)
                                ? armRightPitchDeg
-                               : (isChasing ? (-56.f + armSwing * 0.55f) : armSwing);
+                               : (isChasing ? (-52.f + armSwing * 0.50f) : armSwing);
             glRotatef(rAngle, 1.f, 0.f, 0.f);
-            glTranslatef(0.f, -armPivotY, 0.f);
+            glTranslatef(0.f, -armPivotY_, 0.f);
         } else if (batch.part == "head") {
-            glTranslatef(0.f, headPivotY, 0.f);
+            glTranslatef(0.f, headPivotY_, 0.f);
             glRotatef(headYawDeg, 0.f, 1.f, 0.f);
             glRotatef(headPitchDeg, 1.f, 0.f, 0.f);
             glRotatef(headTilt, 0.f, 0.f, 1.f);
             if (jawOpenDeg > 0.1f) {
-                // Subtle mechanical jaw shudder
                 glRotatef(std::sin(jawOpenDeg * 0.25f) * 2.5f, 1.f, 0.f, 0.f);
             }
-            glTranslatef(0.f, -headPivotY, 0.f);
+            glTranslatef(0.f, -headPivotY_, 0.f);
         }
 
         auto mtlIt = materials_.find(batch.material);
-        bool useTex = false;
         if (mtlIt != materials_.end()) {
             if (mtlIt->second.hasTexture) {
                 glEnable(GL_TEXTURE_2D);
                 sf::Texture::bind(&mtlIt->second.texture);
                 glColor3f(1.f, 1.f, 1.f);
-                useTex = true;
             } else {
                 glDisable(GL_TEXTURE_2D);
                 const sf::Color& c = mtlIt->second.diffuse;
@@ -258,26 +346,34 @@ void ObjModel::render(const AnimatronicPalette& palette,
                 glEnable(GL_TEXTURE_2D);
                 sf::Texture::bind(furTex);
                 glColor3f(1.f, 1.f, 1.f);
-                useTex = true;
             } else {
                 glDisable(GL_TEXTURE_2D);
                 glColor3f(c.r / 255.f, c.g / 255.f, c.b / 255.f);
             }
         }
-        (void)useTex;
 
         if (fogWasEnabled) glEnable(GL_FOG);
         glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noEmit);
 
-        const auto* ptr = batch.vertices.data();
-        glVertexPointer(3, GL_FLOAT, sizeof(ObjVertex), &ptr->x);
-        glTexCoordPointer(2, GL_FLOAT, sizeof(ObjVertex), &ptr->u);
-        glNormalPointer(GL_FLOAT, sizeof(ObjVertex), &ptr->nx);
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.vertices.size()));
+        if (batch.vboId != 0 && glp.supported) {
+            glp.bindBuffer(kGLArrayBuffer, static_cast<GLuint>(batch.vboId));
+            glVertexPointer(3, GL_FLOAT, sizeof(ObjVertex), reinterpret_cast<const void*>(offsetof(ObjVertex, x)));
+            glTexCoordPointer(2, GL_FLOAT, sizeof(ObjVertex), reinterpret_cast<const void*>(offsetof(ObjVertex, u)));
+            glNormalPointer(GL_FLOAT, sizeof(ObjVertex), reinterpret_cast<const void*>(offsetof(ObjVertex, nx)));
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.vertices.size()));
+            glp.bindBuffer(kGLArrayBuffer, 0);
+        } else {
+            const auto* ptr = batch.vertices.data();
+            glVertexPointer(3, GL_FLOAT, sizeof(ObjVertex), &ptr->x);
+            glTexCoordPointer(2, GL_FLOAT, sizeof(ObjVertex), &ptr->u);
+            glNormalPointer(GL_FLOAT, sizeof(ObjVertex), &ptr->nx);
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.vertices.size()));
+        }
 
         glPopMatrix();
     }
 
+    if (glp.supported) glp.bindBuffer(kGLArrayBuffer, 0);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisableClientState(GL_NORMAL_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);
@@ -289,6 +385,8 @@ void ObjModel::render(const AnimatronicPalette& palette,
 }
 
 void ObjModel::renderProp(float uniformScale) const {
+    const auto& glp = getGLBufferProcs();
+
     glPushMatrix();
     glScalef(uniformScale, uniformScale, uniformScale);
 
@@ -298,6 +396,8 @@ void ObjModel::renderProp(float uniformScale) const {
 
     for (const auto& batch : batches_) {
         if (batch.vertices.empty()) continue;
+        ensureBatchVBO(batch);
+
         auto mtlIt = materials_.find(batch.material);
         if (mtlIt != materials_.end() && mtlIt->second.hasTexture) {
             glEnable(GL_TEXTURE_2D);
@@ -312,13 +412,23 @@ void ObjModel::renderProp(float uniformScale) const {
             glColor3f(0.75f, 0.75f, 0.75f);
         }
 
-        const auto* ptr = batch.vertices.data();
-        glVertexPointer(3, GL_FLOAT, sizeof(ObjVertex), &ptr->x);
-        glTexCoordPointer(2, GL_FLOAT, sizeof(ObjVertex), &ptr->u);
-        glNormalPointer(GL_FLOAT, sizeof(ObjVertex), &ptr->nx);
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.vertices.size()));
+        if (batch.vboId != 0 && glp.supported) {
+            glp.bindBuffer(kGLArrayBuffer, static_cast<GLuint>(batch.vboId));
+            glVertexPointer(3, GL_FLOAT, sizeof(ObjVertex), reinterpret_cast<const void*>(offsetof(ObjVertex, x)));
+            glTexCoordPointer(2, GL_FLOAT, sizeof(ObjVertex), reinterpret_cast<const void*>(offsetof(ObjVertex, u)));
+            glNormalPointer(GL_FLOAT, sizeof(ObjVertex), reinterpret_cast<const void*>(offsetof(ObjVertex, nx)));
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.vertices.size()));
+            glp.bindBuffer(kGLArrayBuffer, 0);
+        } else {
+            const auto* ptr = batch.vertices.data();
+            glVertexPointer(3, GL_FLOAT, sizeof(ObjVertex), &ptr->x);
+            glTexCoordPointer(2, GL_FLOAT, sizeof(ObjVertex), &ptr->u);
+            glNormalPointer(GL_FLOAT, sizeof(ObjVertex), &ptr->nx);
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.vertices.size()));
+        }
     }
 
+    if (glp.supported) glp.bindBuffer(kGLArrayBuffer, 0);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisableClientState(GL_NORMAL_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);

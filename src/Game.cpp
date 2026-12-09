@@ -79,19 +79,21 @@ Game::Game()
 }
 
 void Game::loadSave() {
+    highestUnlockedNight_ = 1;
+    night6Completed_ = false;
     std::ifstream in("save_progress.dat");
+    if (!in.is_open()) return;
+
     int unlocked = 1;
     int n6Done = 0;
-    if (in >> unlocked) {
-        highestUnlockedNight_ = std::clamp(unlocked, 1, 6);
-        if (in >> n6Done) {
-            night6Completed_ = (n6Done != 0);
-        } else {
-            night6Completed_ = false;
-        }
-    } else {
-        highestUnlockedNight_ = 1;
-        night6Completed_ = false;
+    if (!(in >> unlocked) || unlocked < 1 || unlocked > 6) {
+        in.close();
+        saveProgress();
+        return;
+    }
+    highestUnlockedNight_ = std::clamp(unlocked, 1, 6);
+    if (in >> n6Done) {
+        night6Completed_ = (n6Done == 1);
     }
 }
 
@@ -398,14 +400,18 @@ void Game::processEvents() {
                 } else if (kp->code == sf::Keyboard::Key::F) {
                     if (!powerOutage_ && battery_ > 0.5f && flashlightCooldown_ <= 0.f) {
                         if (cameras_.isOpen()) {
+                            bool wasCamLight = cameras_.isFlashlightOn();
                             cameras_.toggleFlashlight();
-                            flashlightCooldown_ = 0.22f;
-                            audio_.play("flashlight_click", AudioBus::SFX, 75.f, 1.0f);
+                            bool nowCamLight = cameras_.isFlashlightOn();
+                            if (wasCamLight != nowCamLight) {
+                                flashlightCooldown_ = 0.22f;
+                                audio_.playFlashlightToggle(nowCamLight, 80.f);
+                            }
                         } else {
                             if (!(flashlightOn_ && flashlightMalfunctionTimer_ > 0.f)) {
                                 flashlightOn_ = !flashlightOn_;
                                 flashlightCooldown_ = 0.22f;
-                                audio_.play("flashlight_click", AudioBus::SFX, 80.f, 1.0f);
+                                audio_.playFlashlightToggle(flashlightOn_, 85.f);
                                 if (flashlightOn_) {
                                     std::uniform_real_distribution<float> dist(0.f, 1.f);
                                     if (dist(rng_) < 0.12f) {
@@ -417,10 +423,14 @@ void Game::processEvents() {
                     }
                 } else if (kp->code == sf::Keyboard::Key::Space) {
                     if (powerOutage_ || cameras_.isBlackedOut()) {
-                        audio_.play("flashlight_click", AudioBus::SFX, 45.f, 0.7f);
+                        audio_.play("cam_switch", AudioBus::SFX, 45.f, 0.7f);
                     } else {
                         bool wasOpen = cameras_.isOpen();
+                        bool wasCamLight = cameras_.isFlashlightOn();
                         cameras_.toggle();
+                        if (wasOpen && wasCamLight && !cameras_.isFlashlightOn()) {
+                            audio_.playFlashlightToggle(false, 75.f);
+                        }
                         audio_.play(wasOpen ? "cam_close" : "cam_open", AudioBus::SFX, 82.f, 1.0f);
                         setMouseLocked(!cameras_.isOpen());
                     }
@@ -500,7 +510,11 @@ void Game::processEvents() {
                         idx = 9;
                     }
                     if (idx >= 0 && idx < static_cast<int>(CamId::Count)) {
+                        bool wasCamLight = cameras_.isFlashlightOn();
                         cameras_.selectCamera(static_cast<CamId>(idx));
+                        if (wasCamLight && !cameras_.isFlashlightOn()) {
+                            audio_.playFlashlightToggle(false, 75.f);
+                        }
                         audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.0f);
                     }
                 }
@@ -578,11 +592,19 @@ void Game::processEvents() {
                     }
                 } else if (screen_ == Screen::Playing && cameras_.isOpen()) {
                     bool shockReq = false;
+                    bool wasCamLight = cameras_.isFlashlightOn();
+                    CamId prevCam = cameras_.getCurrentCam();
                     if (cameras_.handleClick(uiPos, shockReq)) {
                         if (shockReq) {
                             triggerShock();
                         } else {
-                            audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.0f);
+                            bool nowCamLight = cameras_.isFlashlightOn();
+                            if (wasCamLight != nowCamLight) {
+                                audio_.playFlashlightToggle(nowCamLight, 80.f);
+                            }
+                            if (cameras_.getCurrentCam() != prevCam) {
+                                audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.0f);
+                            }
                         }
                     }
                 } else if (screen_ == Screen::Playing && !cameras_.isOpen() && !mouseLocked_) {
@@ -877,6 +899,8 @@ void Game::update(float dt) {
 
 void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode) {
     unbindSfmlGLState();
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS);
 
     auto sz = window_.getSize();
     glViewport(0, 0, static_cast<GLsizei>(sz.x), static_cast<GLsizei>(sz.y));
@@ -976,10 +1000,13 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glDisable(GL_LIGHT1);
     glDisable(GL_DEPTH_TEST);
     glBindTexture(GL_TEXTURE_2D, 0);
+    glPopClientAttrib();
+    glPopAttrib();
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
+    unbindSfmlGLState();
     window_.resetGLStates();
     window_.setView(uiView_);
 }
@@ -1055,6 +1082,8 @@ void Game::render() {
         }
     } else if (screen_ == Screen::Jumpscare) {
         unbindSfmlGLState();
+        glPushAttrib(GL_ALL_ATTRIB_BITS);
+        glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS);
 
         auto sz = window_.getSize();
         glViewport(0, 0, static_cast<GLsizei>(sz.x), static_cast<GLsizei>(sz.y));
@@ -1083,10 +1112,13 @@ void Game::render() {
         glDisable(GL_LIGHT0);
         glDisable(GL_DEPTH_TEST);
         glBindTexture(GL_TEXTURE_2D, 0);
+        glPopClientAttrib();
+        glPopAttrib();
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
+        unbindSfmlGLState();
         window_.resetGLStates();
         window_.setView(uiView_);
     } else if (screen_ == Screen::SixAMSequence) {
@@ -1185,9 +1217,11 @@ void Game::renderSixAMSequence() {
 
 void Game::renderMainMenu() {
     window_.setView(uiView_);
-    sf::Sprite bg(menuBgTex_);
-    bg.setScale({1280.f / std::max(1u, menuBgTex_.getSize().x), 720.f / std::max(1u, menuBgTex_.getSize().y)});
-    window_.draw(bg);
+    if (menuBgTex_.getSize().x > 0 && menuBgTex_.getSize().y > 0) {
+        sf::Sprite bg(menuBgTex_);
+        bg.setScale({1280.f / static_cast<float>(menuBgTex_.getSize().x), 720.f / static_cast<float>(menuBgTex_.getSize().y)});
+        window_.draw(bg);
+    }
 
     for (int y = 0; y < 720; y += 6) {
         sf::RectangleShape scan({1280.f, 1.5f});

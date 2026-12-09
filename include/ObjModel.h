@@ -17,6 +17,8 @@ struct ObjMaterialBatch {
     std::string part;
     std::string material;
     std::vector<ObjVertex> vertices;
+    mutable unsigned int vboId = 0;
+    mutable bool vboInitialized = false;
 };
 
 struct ObjMtlInfo {
@@ -34,6 +36,8 @@ struct AnimatronicPalette {
 
 class ObjModel {
 public:
+    ~ObjModel();
+
     bool loadFromFile(const std::string& path);
     void render(const AnimatronicPalette& palette,
                 const sf::Texture* furTex = nullptr,
@@ -44,7 +48,7 @@ public:
                 float headYawDeg = 0.f,
                 float headRollDeg = 0.f,
                 float armRightPitchDeg = 0.f,
-                float uniformScale = 1.08f) const;
+                float uniformScale = 1.0f) const;
     void renderProp(float uniformScale = 1.0f) const;
     size_t getTriangleCount() const { return triCount_; }
     float getHeight() const { return height_; }
@@ -54,8 +58,13 @@ private:
     std::unordered_map<std::string, ObjMtlInfo> materials_;
     size_t triCount_ = 0;
     float height_ = 2.15f;
+    float legPivotY_ = 0.95f;
+    float armPivotY_ = 1.60f;
+    float headPivotY_ = 1.75f;
 
     void loadMtlFile(const std::string& mtlPath, const std::string& objDir);
+    void ensureBatchVBO(const ObjMaterialBatch& batch) const;
+    void releaseVBOs();
 };
 
 } // namespace fnn

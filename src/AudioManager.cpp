@@ -12,13 +12,14 @@ constexpr float kPi = 3.14159265359f;
 }
 
 bool AudioManager::loadAll(const std::string& audioDir) {
-    const std::array<std::string, 21> names = {
+    const std::array<std::string, 22> names = {
         "cam_switch", "cam_open", "cam_close", "shock",
         "door_slam", "light_buzz", "footsteps",
         "step_freddy", "step_bonnie", "step_chica", "step_foxy",
         "clank_kitchen", "power_down", "jumpscare", "win_chime",
         "freddy_laugh", "foxy_stun",
-        "freddles", "power_outage", "foxy_running", "flashlight_click"
+        "freddles", "power_outage", "foxy_running",
+        "flashlight_on", "flashlight_off"
     };
     bool ok = true;
     for (const auto& name : names) {
@@ -234,6 +235,10 @@ void AudioManager::setPowerOutageAudioMode(bool out) {
 void AudioManager::stopLoopingEntitySounds() {
     if (freddlesSound_) freddlesSound_->stop();
     if (foxyRunSound_) foxyRunSound_->stop();
+}
+
+void AudioManager::playFlashlightToggle(bool turnedOn, float baseVolume) {
+    play(turnedOn ? "flashlight_on" : "flashlight_off", AudioBus::SFX, baseVolume, 1.0f);
 }
 
 void AudioManager::playJumpscare() {

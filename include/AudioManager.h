@@ -35,6 +35,7 @@ public:
     void setListener(sf::Vector3f pos, float yawDeg);
     void play(const std::string& id, AudioBus bus = AudioBus::SFX, float baseVolume = 85.f, float pitch = 1.f);
     void play3D(const std::string& id, AudioBus bus, sf::Vector3f worldPos, float baseVolume = 90.f, float pitch = 1.f);
+    void playFlashlightToggle(bool turnedOn, float baseVolume = 85.f);
     void playJumpscare();
     void stopJumpscare();
 
