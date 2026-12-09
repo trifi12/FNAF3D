@@ -2,6 +2,7 @@
 
 #include "ObjModel.h"
 #include <SFML/Graphics.hpp>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,8 @@ public:
     const std::vector<NavNode>& getNavNodes() const { return navNodes_; }
 
     void resetBatteries();
+    void clearBatteries();
+    void spawnOutageFuses(std::mt19937& rng);
     void update(float dt, int foxyStage = 1);
     void render3D(float timeSec, float musicBoxLevel, bool flashlightOn, bool powerOutage, int installedBatteries) const;
 
@@ -85,6 +88,8 @@ private:
     sf::Texture texDoor_;
     sf::Texture texTablecloth_;
     sf::Texture texPoster_;
+    sf::Texture texOfficePhoto_;
+    std::vector<int> recentFuseSpots_;
 
     void addBox(float x, float y, float z, float sx, float sy, float sz, int texKind, bool solid = true);
     void addWallSegment(float x1, float z1, float x2, float z2, int texKind = 0);

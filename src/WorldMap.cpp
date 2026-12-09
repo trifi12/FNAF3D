@@ -22,6 +22,7 @@ bool WorldMap::loadTextures(const std::string& texDir) {
     ok &= texDoor_.loadFromFile(texDir + "/door_steel.png");
     ok &= texTablecloth_.loadFromFile(texDir + "/tablecloth.png");
     ok &= texPoster_.loadFromFile(texDir + "/poster_rules.png");
+    ok &= texOfficePhoto_.loadFromFile(texDir + "/office_photo.jpg");
     return ok;
 }
 
@@ -93,11 +94,89 @@ void WorldMap::addBathroomStall(float x, float z, float w, float d, bool doorEas
     addBox(x + w * 0.35f, 0.44f, z + d * 0.20f, 0.46f, 0.42f, 0.20f, 4, false);
 }
 
+void WorldMap::clearBatteries() {
+    batteries_.clear();
+}
+
 void WorldMap::resetBatteries() {
     batteries_.clear();
-    batteries_.push_back({3.4f, 5.6f, false, "Backstage"});
-    batteries_.push_back({32.2f, 4.4f, false, "Arcade Room"});
-    batteries_.push_back({34.6f, 22.8f, false, "Storage Warehouse"});
+}
+
+void WorldMap::spawnOutageFuses(std::mt19937& rng) {
+    batteries_.clear();
+    struct CandidateSpot {
+        float x, z;
+        const char* room;
+    };
+    static const std::vector<CandidateSpot> kPool = {
+        {3.4f,  5.6f,  "Backstage"},
+        {3.2f,  13.2f, "Pirate Cove"},
+        {3.6f,  20.2f, "Playroom"},
+        {6.2f,  27.8f, "Supply Closet"},
+        {10.3f, 21.5f, "West Hall"},
+        {19.7f, 21.5f, "East Hall"},
+        {24.8f, 27.2f, "Party & Maint."},
+        {25.5f, 19.8f, "Kitchen"},
+        {32.2f, 4.4f,  "Arcade Room"},
+        {30.2f, 13.0f, "Restrooms"},
+        {34.6f, 22.8f, "Storage Warehouse"},
+        {16.0f, 10.2f, "Dining Area"}
+    };
+
+    auto isSpotClear = [&](float cx, float cz) {
+        for (const auto& b : boxes_) {
+            if (!b.solid) continue;
+            if (cx + 0.45f > b.x && cx - 0.45f < b.x + b.sx &&
+                cz + 0.45f > b.z && cz - 0.45f < b.z + b.sz) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    std::vector<int> validIdx;
+    for (int i = 0; i < static_cast<int>(kPool.size()); ++i) {
+        if (isSpotClear(kPool[i].x, kPool[i].z)) {
+            validIdx.push_back(i);
+        }
+    }
+
+    std::vector<int> preferred;
+    for (int idx : validIdx) {
+        if (std::find(recentFuseSpots_.begin(), recentFuseSpots_.end(), idx) == recentFuseSpots_.end()) {
+            preferred.push_back(idx);
+        }
+    }
+    if (preferred.size() < 3) {
+        preferred = validIdx;
+    }
+
+    std::shuffle(preferred.begin(), preferred.end(), rng);
+    std::vector<int> chosen;
+    for (int idx : preferred) {
+        bool tooClose = false;
+        for (int prev : chosen) {
+            float d = std::hypot(kPool[idx].x - kPool[prev].x, kPool[idx].z - kPool[prev].z);
+            if (d < 4.5f) { tooClose = true; break; }
+        }
+        if (!tooClose) {
+            chosen.push_back(idx);
+            if (chosen.size() == 3) break;
+        }
+    }
+    while (chosen.size() < 3 && chosen.size() < validIdx.size()) {
+        for (int idx : validIdx) {
+            if (std::find(chosen.begin(), chosen.end(), idx) == chosen.end()) {
+                chosen.push_back(idx);
+                break;
+            }
+        }
+    }
+
+    recentFuseSpots_ = chosen;
+    for (int idx : chosen) {
+        batteries_.push_back({kPool[idx].x, kPool[idx].z, false, kPool[idx].room});
+    }
 }
 
 void WorldMap::buildFNAF1Pizzeria() {
@@ -135,7 +214,6 @@ void WorldMap::buildFNAF1Pizzeria() {
     addDetailedTable(22.2f, 7.0f);
     addDetailedTable(9.8f, 12.4f);
     addDetailedTable(16.0f, 12.4f);
-    addDetailedTable(22.2f, 12.4f);
     addWallPoster(6.0f, 9.8f, 1, 0, 1.35f, 1.1f, 1.4f, 5);
     addWallPoster(26.0f, 9.0f, -1, 0, 1.35f, 1.1f, 1.4f, 5);
 
@@ -242,11 +320,11 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallSegment(12.1f, 24.7f, 17.9f, 25.0f, 0);
     addWallSegment(12.1f, 31.5f, 17.9f, 31.8f, 0);
     addBox(13.6f, 0.f, 25.4f, 2.8f, 0.80f, 0.90f, 2, true); // Desk
-    addBox(13.8f, 0.80f, 25.5f, 0.45f, 0.36f, 0.32f, 3, false);
-    addBox(14.7f, 0.80f, 25.5f, 0.45f, 0.36f, 0.32f, 3, false);
-    addBox(15.6f, 0.80f, 25.5f, 0.45f, 0.36f, 0.32f, 3, false);
+    // Single decorative security monitor on the Office desk
+    addBox(14.88f, 0.80f, 25.60f, 0.24f, 0.05f, 0.22f, 3, false); // Monitor base
+    addBox(14.95f, 0.85f, 25.66f, 0.10f, 0.12f, 0.10f, 3, false); // Monitor neck
+    addBox(14.64f, 0.97f, 25.54f, 0.72f, 0.46f, 0.24f, 3, false); // Monitor casing
     addBox(14.7f, 0.f, 27.0f, 0.52f, 0.52f, 0.52f, 3, true); // Chair
-    addWallPoster(15.0f, 25.0f, 0, 1, 1.45f, 1.2f, 1.0f, 5);
 
     // 13. DEDICATED POWER RESTORATION ROOM (x: 12.1..17.9, z: 32.8..37.6)
     addWallSegment(12.1f, 32.5f, 17.9f, 32.8f, 0);
@@ -259,7 +337,7 @@ void WorldMap::buildFNAF1Pizzeria() {
     doors_.push_back({11.95f, 28.30f, 2.40f, false, 0.f, "LEFT DOOR"});
     doors_.push_back({18.05f, 28.30f, 2.40f, false, 0.f, "RIGHT DOOR"});
 
-    resetBatteries();
+    clearBatteries();
     buildNavGraph();
 }
 
@@ -654,8 +732,47 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
         drawTexturedBox(5.78f, 0.f, 14.25f - panelW, 0.14f, kDoorH, panelW, texCurtain_);
     }
 
+    // Framed Two-Men Photo above Security Office Desk (1:1 aspect ratio, un-tiled)
+    {
+        drawTexturedBox(14.37f, 1.37f, 25.00f, 1.26f, 1.26f, 0.03f, texStage_);
+        glColor3f(1.f, 1.f, 1.f);
+        sf::Texture::bind(&texOfficePhoto_);
+        glBegin(GL_QUADS);
+        glNormal3f(0.f, 0.f, 1.f);
+        glTexCoord2f(0.f, 1.f); glVertex3f(14.425f, 1.425f, 25.035f);
+        glTexCoord2f(1.f, 1.f); glVertex3f(15.575f, 1.425f, 25.035f);
+        glTexCoord2f(1.f, 0.f); glVertex3f(15.575f, 2.575f, 25.035f);
+        glTexCoord2f(0.f, 0.f); glVertex3f(14.425f, 2.575f, 25.035f);
+        glEnd();
+    }
+
+    // Decorative monitor screen glass on Office desk
+    {
+        glDisable(GL_TEXTURE_2D);
+        float zeroEmit[4] = {0.f, 0.f, 0.f, 1.f};
+        float scrEmit[4] = {
+            powerOutage ? 0.0f : 0.04f,
+            powerOutage ? 0.0f : 0.07f,
+            powerOutage ? 0.0f : 0.06f,
+            1.f
+        };
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, scrEmit);
+        glColor3f(powerOutage ? 0.04f : 0.08f, powerOutage ? 0.04f : 0.13f, powerOutage ? 0.05f : 0.11f);
+        glBegin(GL_QUADS);
+        glNormal3f(0.f, 0.f, 1.f);
+        glVertex3f(14.69f, 1.02f, 25.785f);
+        glVertex3f(15.31f, 1.02f, 25.785f);
+        glVertex3f(15.31f, 1.38f, 25.785f);
+        glVertex3f(14.69f, 1.38f, 25.785f);
+        glEnd();
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zeroEmit);
+        glColor3f(1.f, 1.f, 1.f);
+        glEnable(GL_TEXTURE_2D);
+    }
+
     // Blast Doors + Steel Architectural Door Frames + Wall-Mounted Control Panels
     for (const auto& d : doors_) {
+        glColor3f(1.f, 1.f, 1.f);
         const float zMin = d.z - d.width * 0.5f;
         const float zMax = d.z + d.width * 0.5f;
         const bool isLeft = (d.x < 15.f);
@@ -724,31 +841,14 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
         glVertex3f(btnX, by1, bz1); glVertex3f(faceX, by1, bz1);
         glVertex3f(faceX, by0, bz0); glVertex3f(btnX, by0, bz0);
         glVertex3f(btnX, by0, bz1); glVertex3f(faceX, by0, bz1);
-        // Top status LED bar
-        glVertex3f(faceX + (isLeft ? 0.006f : -0.006f), 1.54f, panelZ + 0.08f);
-        glVertex3f(faceX + (isLeft ? 0.006f : -0.006f), 1.54f, panelZ + 0.30f);
-        glVertex3f(faceX + (isLeft ? 0.006f : -0.006f), 1.60f, panelZ + 0.30f);
-        glVertex3f(faceX + (isLeft ? 0.006f : -0.006f), 1.60f, panelZ + 0.08f);
         glEnd();
         glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zeroEmit);
+        glColor3f(1.f, 1.f, 1.f);
         glEnable(GL_TEXTURE_2D);
     }
+    (void)musicBoxLevel;
 
-    // Music Box indicator light on desk
     glDisable(GL_TEXTURE_2D);
-    sf::Vector2f mb = getMusicBoxPos();
-    float mbCol[4] = {
-        powerOutage ? 0.02f : (musicBoxLevel < 25.f ? 0.95f : 0.15f),
-        powerOutage ? 0.02f : (musicBoxLevel < 25.f ? 0.15f : 0.75f),
-        powerOutage ? 0.02f : 0.9f,
-        1.f
-    };
-    glMaterialfv(GL_FRONT, GL_EMISSION, mbCol);
-    glColor3f(mbCol[0], mbCol[1], mbCol[2]);
-    glBegin(GL_QUADS);
-    glVertex3f(mb.x - 0.15f, 0.88f, mb.y); glVertex3f(mb.x + 0.15f, 0.88f, mb.y);
-    glVertex3f(mb.x + 0.15f, 1.08f, mb.y); glVertex3f(mb.x - 0.15f, 1.08f, mb.y);
-    glEnd();
 
     // Fuse Box Details in Power Restoration Room (matching image_ddfbff.png)
     {

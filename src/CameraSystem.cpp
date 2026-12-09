@@ -157,18 +157,44 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
                                  bool windingActive,
                                  bool reverseBoxActive,
                                  bool chicaInKitchen,
+                                 bool chicaReturning,
+                                 int chicaCamIdx,
                                  BonnieStage bonnieStage) const {
     if (!isOpen()) return;
 
     const auto& cur = getCurrentNode();
+    const bool chicaStaticBlocked = chicaReturning && !chicaInKitchen &&
+        (currentCam_ == CamId::CAM_6 || static_cast<int>(currentCam_) == chicaCamIdx);
+
+    if (chicaStaticBlocked) {
+        sf::RectangleShape darkBg({1280.f, 720.f});
+        darkBg.setFillColor(sf::Color(14, 16, 18, 245));
+        target.draw(darkBg);
+    }
 
     if (staticTex_.getSize().x > 0 && staticTex_.getSize().y > 0) {
         sf::Sprite noise(staticTex_);
         noise.setScale({2.1f, 2.1f});
         noise.setPosition({static_cast<float>((std::rand() % 48) - 24), static_cast<float>((std::rand() % 48) - 24)});
-        std::uint8_t noiseAlpha = switchStaticTimer_ > 0.f ? 190 : (isFlashlightOn() ? 22 : 52);
+        std::uint8_t noiseAlpha = chicaStaticBlocked ? 215 : (switchStaticTimer_ > 0.f ? 190 : (isFlashlightOn() ? 22 : 52));
         noise.setColor(sf::Color(255, 255, 255, noiseAlpha));
         target.draw(noise);
+    }
+
+    if (chicaStaticBlocked) {
+        int dotCount = 1 + (static_cast<int>(recBlink_ * 2.2f) % 3);
+        std::string dots(static_cast<size_t>(dotCount), '.');
+        sf::Text sigTxt(font, "SIGNAL INTERRUPTED" + dots, 32);
+        sigTxt.setFillColor(sf::Color(235, 235, 240));
+        sf::FloatRect sb = sigTxt.getLocalBounds();
+        sigTxt.setPosition({(1280.f - sb.size.x) * 0.5f - sb.position.x, 326.f});
+        target.draw(sigTxt);
+
+        sf::Text subTxt(font, "AUDIO RECALL ACTIVE" + dots, 16);
+        subTxt.setFillColor(sf::Color(185, 190, 200));
+        sf::FloatRect subB = subTxt.getLocalBounds();
+        subTxt.setPosition({(1280.f - subB.size.x) * 0.5f - subB.position.x, 374.f});
+        target.draw(subTxt);
     }
 
     sf::RectangleShape roll({1280.f, 24.f});

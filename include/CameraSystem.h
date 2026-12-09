@@ -66,6 +66,8 @@ public:
                        bool windingActive,
                        bool reverseBoxActive,
                        bool chicaInKitchen,
+                       bool chicaReturning,
+                       int chicaCamIdx,
                        BonnieStage bonnieStage) const;
 
 private:

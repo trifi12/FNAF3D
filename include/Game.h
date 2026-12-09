@@ -81,6 +81,7 @@ private:
 
     float stamina_ = 100.f;
     float battery_ = 100.f;
+    float flashlightBattery_ = 100.f;
     float musicBox_ = 100.f;
     bool flashlightOn_ = true;
     float flashlightCooldown_ = 0.f;
@@ -88,10 +89,14 @@ private:
     float freddyRedOverlayAlpha_ = 0.f;
     bool windingMusicBox_ = false;
 
-    // Power Outage & 3-Battery Fuse Box Restoration
+    // Power Outage & 3-Fuse Restoration
     bool powerOutage_ = false;
     int heldBatteries_ = 0;
     int installedBatteries_ = 0;
+    float nightElapsed_ = 0.f;
+    bool randomOutageScheduled_ = false;
+    bool randomOutageTriggered_ = false;
+    float randomOutageTriggerTime_ = 9999.f;
 
     int currentHour_ = 0; // 0..6 (12 AM .. 6 AM)
     int currentNight_ = 1;
@@ -125,6 +130,8 @@ private:
     std::array<sf::FloatRect, 7> mainMenuRects_;
     std::array<sf::FloatRect, 6> sliderRects_;
     sf::FloatRect introGoRect_{{1045.f, 555.f}, {175.f, 110.f}};
+    sf::FloatRect tutorialPrevRect_{{95.f, 598.f}, {170.f, 44.f}};
+    sf::FloatRect tutorialNextRect_{{1015.f, 598.f}, {170.f, 44.f}};
     std::array<sf::FloatRect, 4> customMinusRects_;
     std::array<sf::FloatRect, 4> customPlusRects_;
     sf::FloatRect customStartRect_{{490.f, 560.f}, {300.f, 52.f}};
@@ -137,6 +144,7 @@ private:
     void beginNightWithIntro(int night, bool custom = false);
     void startNight(int night, bool custom = false);
     void returnToMainMenu();
+    void triggerPowerOutage();
     void triggerShock();
     void unbindSfmlGLState();
 

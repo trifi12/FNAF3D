@@ -283,6 +283,13 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     bonnieStage_ = BonnieStage::Stage1_HeadDown;
     bonnieStageTimer_ = (activeDiff_.bonnie == 0) ? 9999.f : std::max(12.f, 46.f - activeDiff_.bonnie * 1.55f);
     bonnieFlickerTimer_ = 0.f;
+    for (int i = 0; i < 4; ++i) {
+        huntFlashReactTimer_[i] = 0.f;
+    }
+    huntPatrolGoal_[0] = {16.0f, 9.2f};
+    huntPatrolGoal_[1] = {9.8f, 10.5f};
+    huntPatrolGoal_[2] = {22.0f, 10.5f};
+    huntPatrolGoal_[3] = {10.3f, 20.5f};
 }
 
 bool AnimatronicManager::tryShockBonnie(int night) {
@@ -340,13 +347,23 @@ void AnimatronicManager::setPowerOutage(bool out, int night) {
         if (validateSingleFoxyInstance() &&
             foxyStage_ != FoxyStage::Stage4_AttackLeftDoor &&
             foxyStage_ != FoxyStage::Stage4_OfficeSearch) {
-            transitionFoxyStage(FoxyStage::Stage4_AttackLeftDoor);
+            transitionFoxyStage(FoxyStage::Stage4_OfficeSearch);
             foxyPos_ = {6.8f, 12.9f};
             foxyY_ = 0.0f;
             foxyFlashTimer_ = 0.f;
             foxyBlockedOnce_ = false;
         }
+        for (int i = 0; i < 4; ++i) {
+            huntFlashReactTimer_[i] = 0.f;
+        }
+        huntPatrolGoal_[0] = {16.0f, 9.2f};
+        huntPatrolGoal_[1] = {9.8f, 10.5f};
+        huntPatrolGoal_[2] = {22.0f, 10.5f};
+        huntPatrolGoal_[3] = {10.3f, 20.5f};
     } else {
+        for (int i = 0; i < 4; ++i) {
+            huntFlashReactTimer_[i] = 0.f;
+        }
         freddyState_ = FreddyState::Dormant;
         freddyPos_ = {16.0f, 2.0f};
         freddyCycleTimer_ = kFreddyInterval;
@@ -448,6 +465,25 @@ bool AnimatronicManager::isFaceLitByFlashlight(sf::Vector2f playerPos,
     return world.hasLineOfSight(playerPos.x, playerPos.y, targetPos.x, targetPos.y);
 }
 
+int AnimatronicManager::getChicaCurrentCamIndex() const {
+    if (chicaPos_.x >= 21.3f && chicaPos_.x <= 29.6f && chicaPos_.y >= 16.7f && chicaPos_.y <= 24.2f) return 9; // CAM_6 Kitchen
+    if (chicaPos_.x <= 5.8f && chicaPos_.y >= 10.2f && chicaPos_.y <= 16.0f) return 2; // CAM_1C Pirate Cove
+    if (chicaPos_.x <= 6.1f && chicaPos_.y >= 16.6f && chicaPos_.y <= 25.0f) return 12; // CAM_9 Playroom
+    if (chicaPos_.x >= 26.2f && chicaPos_.y <= 8.6f) return 11; // CAM_8 Arcade
+    if (chicaPos_.x >= 26.2f && chicaPos_.y >= 9.0f && chicaPos_.y <= 17.3f) return 10; // CAM_7 Restrooms
+    if (chicaPos_.x >= 29.7f && chicaPos_.y >= 17.3f) return 13; // CAM_10 Warehouse
+    if (chicaPos_.x >= 21.4f && chicaPos_.y >= 24.6f) return 14; // CAM_11 Party & Maint
+    if (chicaPos_.x >= 8.5f && chicaPos_.x <= 12.1f && chicaPos_.y >= 16.8f) {
+        return (chicaPos_.y >= 24.0f) ? 4 : 3; // CAM_2B : CAM_2A
+    }
+    if (chicaPos_.x >= 17.9f && chicaPos_.x <= 21.5f && chicaPos_.y >= 16.8f) {
+        return (chicaPos_.y >= 24.0f) ? 7 : 6; // CAM_4B : CAM_4A
+    }
+    if (chicaPos_.x >= 4.2f && chicaPos_.x <= 8.6f && chicaPos_.y >= 24.3f) return 5; // CAM_3 Supply Closet
+    if (chicaPos_.y <= 3.6f) return 0; // CAM_1A Show Stage
+    return 1; // CAM_1B Dining Area
+}
+
 AIUpdateEvents AnimatronicManager::update(float dt,
                                           int night,
                                           const WorldMap& world,
@@ -456,6 +492,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                                           float playerPitchDeg,
                                           float playerEyeHeight,
                                           bool flashlightOn,
+                                          bool playerCrouching,
                                           float& musicBoxLevel,
                                           bool cameraOpen,
                                           int currentCamIdx,
@@ -466,6 +503,82 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     (void)currentCamIdx;
     elapsedAi_ += dt;
     std::uniform_real_distribution<float> pitchDist(0.92f, 1.08f);
+
+    if (powerOutage_) {
+        audio.setReverseMusicBoxActive(false);
+        audio.setFoxyRunningAudio(false, {0.f, 0.f, 0.f});
+        audio.updateFreddlesAudio(false, {freddyPos_.x, 2.2f, freddyPos_.y}, dist2D(freddyPos_, playerPos));
+
+        const float detectRange = playerCrouching ? 5.2f : 9.2f;
+        const float kMinPlayerSep = 1.95f;
+        const char* names[4] = {"NIGHTMARE FREDDY", "WITHERED BONNIE", "NIGHTMARE CHICA", "NIGHTMARE FOXY"};
+        sf::Vector2f* positions[4] = {&freddyPos_, &bonniePos_, &chicaPos_, &foxyPos_};
+        float* yaws[4] = {&freddyYaw_, &bonnieYaw_, &chicaYaw_, &foxyYaw_};
+        float* cycles[4] = {&freddyWalkCycle_, &bonnieWalkCycle_, &chicaWalkCycle_, &foxyWalkCycle_};
+        float* walkBlends[4] = {&freddyWalkBlend_, &bonnieWalkBlend_, &chicaWalkBlend_, &foxyWalkBlend_};
+        float* chaseBlends[4] = {&freddyChaseBlend_, &bonnieChaseBlend_, &chicaChaseBlend_, &foxyChaseBlend_};
+        float* stuckTimers[4] = {&freddyStuckTimer_, &bonnieStuckTimer_, &chicaStuckTimer_, &foxyStuckTimer_};
+        const float patrolSpeeds[4] = {1.62f, 1.58f, 1.54f, 1.72f};
+
+        for (int i = 0; i < 4; ++i) {
+            sf::Vector2f& pos = *positions[i];
+            float& yaw = *yaws[i];
+            float dPlayer = dist2D(pos, playerPos);
+            bool hasLos = (dPlayer <= detectRange) && world.hasLineOfSight(pos.x, pos.y, playerPos.x, playerPos.y);
+
+            if (!flashlightOn) {
+                huntFlashReactTimer_[i] = 0.f;
+            } else if (hasLos || huntFlashReactTimer_[i] > 0.f) {
+                // Animatronic notices flashlight and turns to look at player: 2.0s reaction window
+                huntFlashReactTimer_[i] += dt;
+                yaw = turnTowardsAngle(yaw, yawTowards(pos, playerPos), 210.f * dt);
+                *walkBlends[i] = approach(*walkBlends[i], 0.f, 7.0f, dt);
+                *chaseBlends[i] = approach(*chaseBlends[i], 0.f, 6.0f, dt);
+                if (huntFlashReactTimer_[i] >= 2.0f) {
+                    ev.killerName = names[i];
+                    ev.killerModelIndex = i;
+                    return ev;
+                }
+                continue;
+            }
+
+            if (dist2D(pos, huntPatrolGoal_[i]) < 1.35f) {
+                huntPatrolGoal_[i] = pickRandomSpot(roamSpots_, rng, pos, 5.5f);
+            }
+            sf::Vector2f nextWp = world.nextNavTarget(pos, huntPatrolGoal_[i], kAnimCollisionRadius);
+            sf::Vector2f prevPos = pos;
+            pos = moveTowards(pos, nextWp, patrolSpeeds[i], dt, world);
+
+            // Keep safe distance from player so animatronics walk past without clipping/instant-killing
+            float postDist = dist2D(pos, playerPos);
+            if (postDist < kMinPlayerSep && postDist > 1e-4f) {
+                float push = kMinPlayerSep - postDist;
+                pos.x += ((pos.x - playerPos.x) / postDist) * push;
+                pos.y += ((pos.y - playerPos.y) / postDist) * push;
+                world.resolveCollision(pos.x, pos.y, kAnimCollisionRadius);
+            }
+
+            float moved = dist2D(prevPos, pos);
+            if (moved > 0.003f) {
+                yaw = turnTowardsAngle(yaw, yawTowards(prevPos, pos), 165.f * dt);
+                *cycles[i] += moved * 2.8f;
+                *stuckTimers[i] = 0.f;
+                *walkBlends[i] = approach(*walkBlends[i], 1.f, 6.5f, dt);
+            } else {
+                yaw = turnTowardsAngle(yaw, yawTowards(pos, nextWp), 165.f * dt);
+                *stuckTimers[i] += dt;
+                *walkBlends[i] = approach(*walkBlends[i], 0.f, 6.5f, dt);
+                if (*stuckTimers[i] > 0.75f) {
+                    *stuckTimers[i] = 0.f;
+                    huntPatrolGoal_[i] = pickRandomSpot(roamSpots_, rng, pos, 4.5f);
+                }
+            }
+            *chaseBlends[i] = approach(*chaseBlends[i], 0.f, 6.0f, dt);
+        }
+
+        separateAnimatronics(world);
+        return ev;
+    }
 
     // ---------------------------------------------------------
     // 1. FREDDY - 85s CYCLE, LURKING, 3s FACE FLASH & FREDDLES 3D AUDIO

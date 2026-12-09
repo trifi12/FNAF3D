@@ -86,6 +86,7 @@ public:
                           float playerPitchDeg,
                           float playerEyeHeight,
                           bool flashlightOn,
+                          bool playerCrouching,
                           float& musicBoxLevel,
                           bool cameraOpen,
                           int currentCamIdx,
@@ -103,6 +104,7 @@ public:
         return chicaState_ == ChicaState::ReturningNotice || chicaState_ == ChicaState::ReturningToKitchen;
     }
     bool isChicaInKitchen() const { return chicaState_ == ChicaState::InKitchen; }
+    int getChicaCurrentCamIndex() const;
     float getFreddyCycleTimer() const { return freddyCycleTimer_; }
     bool isFlashlightFlickering() const { return bonnieStage_ == BonnieStage::Stage4_FlickerWarning; }
     bool isOfficeLightFlickering() const { return cupcakeActive_; }
@@ -149,6 +151,8 @@ private:
     float chicaStuckTimer_ = 0.f;
     float bonnieStuckTimer_ = 0.f;
     std::vector<sf::Vector2f> roamSpots_;
+    float huntFlashReactTimer_[4] = {0.f, 0.f, 0.f, 0.f};
+    sf::Vector2f huntPatrolGoal_[4] = {{16.f, 9.2f}, {9.8f, 10.5f}, {22.f, 10.5f}, {10.3f, 20.5f}};
 
     // 2. Foxy (Single Persistent Instance: 4-Stage + Running + Office Search + Return)
     FoxyStage foxyStage_ = FoxyStage::Stage1_CurtainsClosed;

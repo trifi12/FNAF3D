@@ -232,7 +232,6 @@ void Game::beginNightWithIntro(int night, bool custom) {
     audio_.stopAmbient();
     audio_.setPowerOutageAudioMode(false);
     audio_.stopMenuMusic();
-    audio_.play("cam_switch", AudioBus::SFX, 70.f, 0.85f);
 
     screen_ = Screen::NightIntro;
     setMouseLocked(false);
@@ -243,7 +242,7 @@ void Game::startNight(int night, bool custom) {
     isCustomNight_ = custom;
     currentNight_ = std::clamp(night, 1, 6);
     world_.buildFNAF1Pizzeria();
-    world_.resetBatteries();
+    world_.clearBatteries();
     cameras_.reset();
     animatronics_.reset(currentNight_, isCustomNight_ ? &customDiff_ : nullptr);
 
@@ -255,6 +254,7 @@ void Game::startNight(int night, bool custom) {
     walkBlend_ = 0.f;
     stamina_ = 100.f;
     battery_ = 100.f;
+    flashlightBattery_ = 100.f;
     musicBox_ = 100.f;
     flashlightOn_ = true;
     flashlightCooldown_ = 0.f;
@@ -265,6 +265,20 @@ void Game::startNight(int night, bool custom) {
     heldBatteries_ = 0;
     installedBatteries_ = 0;
     currentHour_ = 0;
+    nightElapsed_ = 0.f;
+
+    // Centralized per-night random Power Outage probability (max 1 random outage per night)
+    static constexpr float kPowerOutageNightProb[6] = {0.06f, 0.12f, 0.18f, 0.25f, 0.34f, 0.42f};
+    float prob = kPowerOutageNightProb[std::clamp(currentNight_, 1, 6) - 1];
+    std::uniform_real_distribution<float> u01(0.f, 1.f);
+    randomOutageTriggered_ = false;
+    randomOutageScheduled_ = (u01(rng_) < prob);
+    if (randomOutageScheduled_) {
+        std::uniform_real_distribution<float> tDist(95.f, 245.f);
+        randomOutageTriggerTime_ = tDist(rng_);
+    } else {
+        randomOutageTriggerTime_ = 9999.f;
+    }
 
     screen_ = Screen::Playing;
     audio_.stopLoopingEntitySounds();
@@ -274,6 +288,21 @@ void Game::startNight(int night, bool custom) {
     audio_.startAmbient();
     auto mb = world_.getMusicBoxPos();
     audio_.startMusicBox({mb.x, 1.0f, mb.y}, currentNight_);
+    setMouseLocked(true);
+}
+
+void Game::triggerPowerOutage() {
+    if (powerOutage_) return;
+    powerOutage_ = true;
+    heldBatteries_ = 0;
+    installedBatteries_ = 0;
+    world_.spawnOutageFuses(rng_);
+    cameras_.close();
+    for (auto& d : world_.getDoors()) {
+        d.closed = false;
+    }
+    audio_.setPowerOutageAudioMode(true);
+    animatronics_.setPowerOutage(true, currentNight_);
     setMouseLocked(true);
 }
 
@@ -425,9 +454,9 @@ void Game::processEvents() {
                 if (kp->code == sf::Keyboard::Key::Escape) {
                     screen_ = Screen::MainMenu;
                 } else if (kp->code == sf::Keyboard::Key::Left || kp->code == sf::Keyboard::Key::A) {
-                    tutorialPage_ = (tutorialPage_ + 2) % 3;
+                    if (tutorialPage_ > 0) --tutorialPage_;
                 } else if (kp->code == sf::Keyboard::Key::Right || kp->code == sf::Keyboard::Key::D) {
-                    tutorialPage_ = (tutorialPage_ + 1) % 3;
+                    if (tutorialPage_ < 2) ++tutorialPage_;
                 }
             } else if (screen_ == Screen::Playing) {
                 if (kp->code == sf::Keyboard::Key::Escape) {
@@ -436,16 +465,18 @@ void Game::processEvents() {
                 } else if (kp->code == sf::Keyboard::Key::L || kp->code == sf::Keyboard::Key::Tab) {
                     setMouseLocked(!mouseLocked_);
                 } else if (kp->code == sf::Keyboard::Key::F) {
-                    if (!powerOutage_ && battery_ > 0.5f && flashlightCooldown_ <= 0.f) {
+                    if (flashlightCooldown_ <= 0.f) {
                         if (cameras_.isOpen()) {
-                            bool wasCamLight = cameras_.isFlashlightOn();
-                            cameras_.toggleFlashlight();
-                            bool nowCamLight = cameras_.isFlashlightOn();
-                            if (wasCamLight != nowCamLight) {
-                                flashlightCooldown_ = 0.22f;
-                                audio_.playFlashlightToggle(nowCamLight, 80.f);
+                            if (!powerOutage_ && battery_ > 0.5f) {
+                                bool wasCamLight = cameras_.isFlashlightOn();
+                                cameras_.toggleFlashlight();
+                                bool nowCamLight = cameras_.isFlashlightOn();
+                                if (wasCamLight != nowCamLight) {
+                                    flashlightCooldown_ = 0.22f;
+                                    audio_.playFlashlightToggle(nowCamLight, 80.f);
+                                }
                             }
-                        } else {
+                        } else if (flashlightBattery_ > 0.5f) {
                             if (!(flashlightOn_ && flashlightMalfunctionTimer_ > 0.f)) {
                                 flashlightOn_ = !flashlightOn_;
                                 flashlightCooldown_ = 0.22f;
@@ -482,24 +513,12 @@ void Game::processEvents() {
                             audio_.play("cam_switch", AudioBus::SFX, 65.f, 0.78f);
                         }
                     }
-                } else if (kp->code == sf::Keyboard::Key::Q || kp->code == sf::Keyboard::Key::T) {
-                    if (!powerOutage_) {
-                        auto& doors = world_.getDoors();
-                        size_t idx = (kp->code == sf::Keyboard::Key::Q) ? 0u : 1u;
-                        if (idx < doors.size()) {
-                            float officeDist = std::hypot(playerPos_.x - world_.getOfficeCenter().x,
-                                                          playerPos_.y - world_.getOfficeCenter().y);
-                            if (officeDist < 5.2f && (battery_ > 1.f || doors[idx].closed)) {
-                                doors[idx].closed = !doors[idx].closed;
-                                audio_.play3D("door_slam", AudioBus::SFX, {doors[idx].x, 1.5f, doors[idx].z}, 85.f, 1.0f);
-                            }
-                        }
-                    }
                 } else if (kp->code == sf::Keyboard::Key::E) {
                     bool acted = false;
                     if (powerOutage_) {
                         for (auto& b : world_.getBatteries()) {
-                            if (!b.collected && std::hypot(playerPos_.x - b.x, playerPos_.y - b.z) < 2.6f) {
+                            if (!b.collected && heldBatteries_ < 3 &&
+                                std::hypot(playerPos_.x - b.x, playerPos_.y - b.z) < 2.6f) {
                                 b.collected = true;
                                 ++heldBatteries_;
                                 audio_.play("cam_switch", AudioBus::SFX, 75.f, 1.35f);
@@ -507,32 +526,29 @@ void Game::processEvents() {
                                 break;
                             }
                         }
-                        if (!acted && heldBatteries_ > 0 && installedBatteries_ < 3) {
+                        if (!acted && heldBatteries_ >= 3 && installedBatteries_ < 3) {
                             sf::Vector2f fb = world_.getFuseBoxPos();
                             if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.9f) {
-                                --heldBatteries_;
-                                ++installedBatteries_;
-                                audio_.play("light_buzz", AudioBus::SFX, 88.f, 1.1f + installedBatteries_ * 0.1f);
+                                heldBatteries_ = 0;
+                                installedBatteries_ = 3;
+                                world_.clearBatteries();
+                                powerOutage_ = false;
+                                battery_ = 100.f;
+                                audio_.setPowerOutageAudioMode(false);
+                                animatronics_.setPowerOutage(false, currentNight_);
+                                audio_.play("light_buzz", AudioBus::SFX, 95.f, 1.25f);
                                 acted = true;
-
-                                if (installedBatteries_ >= 3) {
-                                    powerOutage_ = false;
-                                    battery_ = 100.f;
-                                    heldBatteries_ = 0;
-                                    audio_.setPowerOutageAudioMode(false);
-                                    animatronics_.setPowerOutage(false, currentNight_);
-                                    audio_.play("light_buzz", AudioBus::SFX, 95.f, 1.25f);
-                                }
                             }
                         }
                     }
 
-                    if (!acted && !powerOutage_) {
-                        float bestD = 3.1f;
+                    if (!acted && !powerOutage_ && !cameras_.isOpen()) {
+                        float bestD = 1.85f;
                         int bestIdx = -1;
                         auto& doors = world_.getDoors();
                         for (size_t i = 0; i < doors.size(); ++i) {
-                            float dist = std::hypot(playerPos_.x - doors[i].x, playerPos_.y - doors[i].z);
+                            sf::Vector3f ppos = world_.getDoorPanelPos(i);
+                            float dist = std::hypot(playerPos_.x - ppos.x, playerPos_.y - ppos.z);
                             if (dist < bestD) {
                                 bestD = dist;
                                 bestIdx = static_cast<int>(i);
@@ -609,6 +625,12 @@ void Game::processEvents() {
                     if (introGoRect_.contains(uiPos)) {
                         beginNightWithIntro(1, false);
                     }
+                } else if (screen_ == Screen::Tutorial) {
+                    if (tutorialPage_ > 0 && tutorialPrevRect_.contains(uiPos)) {
+                        --tutorialPage_;
+                    } else if (tutorialPage_ < 2 && tutorialNextRect_.contains(uiPos)) {
+                        ++tutorialPage_;
+                    }
                 } else if (screen_ == Screen::CustomNight) {
                     int* vals[4] = {&customDiff_.freddy, &customDiff_.bonnie, &customDiff_.chica, &customDiff_.foxy};
                     for (size_t i = 0; i < 4; ++i) {
@@ -653,25 +675,6 @@ void Game::processEvents() {
                             }
                             if (cameras_.getCurrentCam() != prevCam) {
                                 audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.0f);
-                            }
-                        }
-                    }
-                } else if (screen_ == Screen::Playing && !cameras_.isOpen() && mouseLocked_ && !powerOutage_) {
-                    // Direct click on wall-mounted Office door control panels
-                    float yr = playerYaw_ * (kPi / 180.f);
-                    float pr = playerPitch_ * (kPi / 180.f);
-                    sf::Vector3f look{std::sin(yr) * std::cos(pr), std::sin(pr), -std::cos(yr) * std::cos(pr)};
-                    auto& doors = world_.getDoors();
-                    for (size_t i = 0; i < doors.size(); ++i) {
-                        sf::Vector3f ppos = world_.getDoorPanelPos(i);
-                        sf::Vector3f dvec{ppos.x - playerPos_.x, ppos.y - eyeHeight_, ppos.z - playerPos_.y};
-                        float dlen = std::sqrt(dvec.x * dvec.x + dvec.y * dvec.y + dvec.z * dvec.z);
-                        if (dlen < 3.4f && dlen > 0.1f) {
-                            float dot = (look.x * dvec.x + look.y * dvec.y + look.z * dvec.z) / dlen;
-                            if (dot > 0.80f && (battery_ > 1.f || doors[i].closed)) {
-                                doors[i].closed = !doors[i].closed;
-                                audio_.play3D("door_slam", AudioBus::SFX, {doors[i].x, 1.5f, doors[i].z}, 85.f, 1.0f);
-                                break;
                             }
                         }
                     }
@@ -782,12 +785,15 @@ void Game::update(float dt) {
         }
     }
 
+    nightElapsed_ += dt;
     bool moving = false;
+    bool playerCrouching = false;
     windingMusicBox_ = false;
 
     if (!cameras_.isOpen()) {
         bool crouch = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) ||
                       sf::Keyboard::isKeyPressed(sf::Keyboard::Key::C);
+        playerCrouching = crouch;
         bool sprint = !crouch && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) && stamina_ > 5.f;
         float targetEye = crouch ? 0.95f : 1.62f;
         eyeHeight_ += (targetEye - eyeHeight_) * std::min(1.f, dt * 10.f);
@@ -840,31 +846,44 @@ void Game::update(float dt) {
     interactPrompt_.clear();
     if (powerOutage_) {
         for (const auto& b : world_.getBatteries()) {
-            if (!b.collected && std::hypot(playerPos_.x - b.x, playerPos_.y - b.z) < 2.6f) {
-                interactPrompt_ = "[E] PICK UP BATTERY (" + b.roomName + ")";
+            if (!b.collected && heldBatteries_ < 3 &&
+                std::hypot(playerPos_.x - b.x, playerPos_.y - b.z) < 2.6f) {
+                interactPrompt_ = "[E] PICK UP FUSE (" + b.roomName + ")";
                 break;
             }
         }
-        if (interactPrompt_.empty() && heldBatteries_ > 0 && installedBatteries_ < 3) {
+        if (interactPrompt_.empty() && installedBatteries_ < 3) {
             sf::Vector2f fb = world_.getFuseBoxPos();
             if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.9f) {
-                interactPrompt_ = "[E] INSERT BATTERY INTO FUSE BOX (" + std::to_string(installedBatteries_) + "/3)";
+                if (heldBatteries_ >= 3) {
+                    interactPrompt_ = "[E] INSTALL ALL 3 FUSES & RESTORE POWER";
+                } else {
+                    interactPrompt_ = "NEED ALL 3 FUSES TO RESTORE POWER (" + std::to_string(heldBatteries_) + "/3)";
+                }
             }
         }
     } else if (!cameras_.isOpen()) {
         const auto& doors = world_.getDoors();
         for (size_t i = 0; i < doors.size(); ++i) {
             sf::Vector3f ppos = world_.getDoorPanelPos(i);
-            if (std::hypot(playerPos_.x - ppos.x, playerPos_.y - ppos.z) < 2.6f) {
-                interactPrompt_ = std::string("[E / CLICK] ") + (doors[i].closed ? "OPEN " : "CLOSE ") + doors[i].sideName;
+            if (std::hypot(playerPos_.x - ppos.x, playerPos_.y - ppos.z) <= 1.85f) {
+                interactPrompt_ = std::string("[E] ") + (doors[i].closed ? "OPEN " : "CLOSE ") + doors[i].sideName;
                 break;
             }
         }
     }
 
+    // Separate Flashlight battery (works during Power Outage, never drains Office power)
+    if (flashlightOn_ && !cameras_.isOpen()) {
+        flashlightBattery_ = std::max(0.f, flashlightBattery_ - 0.38f * dt);
+        if (flashlightBattery_ <= 0.f) {
+            flashlightOn_ = false;
+            audio_.playFlashlightToggle(false, 80.f);
+        }
+    }
+
     if (!powerOutage_) {
         float drain = 0.05f;
-        if (flashlightOn_ && !cameras_.isOpen()) drain += 0.48f;
         if (cameras_.isOpen()) {
             drain += 0.26f;
             if (cameras_.isFlashlightOn()) drain += 0.58f;
@@ -874,19 +893,11 @@ void Game::update(float dt) {
         }
         battery_ = std::max(0.f, battery_ - drain * dt);
         if (battery_ <= 0.f) {
-            powerOutage_ = true;
-            heldBatteries_ = 0;
-            installedBatteries_ = 0;
-            world_.resetBatteries();
-            flashlightOn_ = false;
-            flashlightMalfunctionTimer_ = 0.f;
-            cameras_.close();
-            for (auto& d : world_.getDoors()) {
-                d.closed = false;
-            }
-            audio_.setPowerOutageAudioMode(true);
-            animatronics_.setPowerOutage(true, currentNight_);
-            setMouseLocked(true);
+            triggerPowerOutage();
+        } else if (randomOutageScheduled_ && !randomOutageTriggered_ &&
+                   nightElapsed_ >= randomOutageTriggerTime_) {
+            randomOutageTriggered_ = true;
+            triggerPowerOutage();
         }
     }
 
@@ -900,7 +911,7 @@ void Game::update(float dt) {
     audio_.setMusicBoxActive(musicBoxAudible);
 
     bool effectiveFlashlight = false;
-    if (!powerOutage_ && flashlightOn_ && !cameras_.isOpen()) {
+    if (flashlightOn_ && flashlightBattery_ > 0.f && !cameras_.isOpen()) {
         effectiveFlashlight = true;
         if (flashlightMalfunctionTimer_ > 0.f) {
             effectiveFlashlight = (std::sin(elapsed_ * 55.f) + std::cos(elapsed_ * 83.f)) > 0.05f;
@@ -916,6 +927,7 @@ void Game::update(float dt) {
         playerPitch_,
         eyeHeight_,
         effectiveFlashlight,
+        playerCrouching,
         musicBox_,
         cameras_.isOpen(),
         static_cast<int>(cameras_.getCurrentCam()),
@@ -943,16 +955,7 @@ void Game::update(float dt) {
     if (ev.foxyRepelledCost25 && !powerOutage_) {
         battery_ = std::max(0.f, battery_ * 0.75f);
         if (battery_ <= 0.f) {
-            powerOutage_ = true;
-            heldBatteries_ = 0;
-            installedBatteries_ = 0;
-            world_.resetBatteries();
-            flashlightOn_ = false;
-            flashlightMalfunctionTimer_ = 0.f;
-            cameras_.close();
-            for (auto& d : world_.getDoors()) d.closed = false;
-            audio_.setPowerOutageAudioMode(true);
-            animatronics_.setPowerOutage(true, currentNight_);
+            triggerPowerOutage();
         }
     }
 
@@ -1069,8 +1072,8 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
         float bobY = std::sin(headBob_) * 0.008f * walkBlend_;
         glPushMatrix();
         glTranslatef(0.22f, -0.18f + bobY, -0.36f);
-        glRotatef(-10.f, 0.f, 1.f, 0.f);
-        glRotatef(6.f, 1.f, 0.f, 0.f);
+        glRotatef(172.f, 0.f, 1.f, 0.f);
+        glRotatef(-6.f, 1.f, 0.f, 0.f);
         flashlightModel_.renderProp(1.0f);
         glPopMatrix();
     }
@@ -1132,7 +1135,7 @@ void Game::render() {
             const auto& node = cameras_.getCurrentNode();
             render3DWorld(node.pos, node.yawDeg, node.pitchDeg, 68.f, cameras_.isFlashlightOn(), true);
             if (fontLoaded_) {
-                cameras_.renderOverlay(window_, font_, musicBox_, windingMusicBox_, audio_.isReverseMusicBoxActive(), animatronics_.isChicaInKitchen(), animatronics_.getBonnieStage());
+                cameras_.renderOverlay(window_, font_, musicBox_, windingMusicBox_, audio_.isReverseMusicBoxActive(), animatronics_.isChicaInKitchen(), animatronics_.isChicaReturning(), animatronics_.getChicaCurrentCamIndex(), animatronics_.getBonnieStage());
             }
         } else {
             float bobY = std::sin(headBob_) * 0.032f * walkBlend_;
@@ -1148,7 +1151,7 @@ void Game::render() {
             } else if (animatronics_.isOfficeLightFlickering()) {
                 flickerLit = (std::sin(elapsed_ * 48.f) * std::cos(elapsed_ * 71.f)) > -0.1f;
             }
-            bool useLight = !powerOutage_ && flashlightOn_ && flickerLit;
+            bool useLight = flashlightOn_ && flashlightBattery_ > 0.f && flickerLit;
             render3DWorld({playerPos_.x + sx, eyeHeight_ + bobY, playerPos_.y + sz}, playerYaw_, playerPitch_, 70.f, useLight, false);
             if (freddyRedOverlayAlpha_ > 0.002f) {
                 window_.setView(uiView_);
@@ -1602,14 +1605,14 @@ void Game::renderTutorial() {
     if (tutorialPage_ == 0) {
         heading = "POWER, FLASHLIGHT & BLACKOUT RECOVERY";
         body =
-            "- Doors ([Q] Left, [T] Right), Cameras ([SPACE]), and Flashlight ([F]) consume Power.\n"
-            "- Flashlight has an activation cooldown and may briefly flicker when switched on.\n"
-            "- If Power reaches 0%, a BLACKOUT occurs: Doors open & lock disabled, Cameras fail,\n"
-            "  Music Box stops, and ALL FOUR animatronics immediately enter Hunt Mode.\n"
+            "- Doors (press [E] near a door's wall button) and Cameras ([SPACE]) consume Power.\n"
+            "- Flashlight ([F]) uses its own separate battery and keeps working during a Blackout.\n"
+            "- If Office Power reaches 0% (or a rare outage occurs), Doors open & Cameras fail,\n"
+            "  and ALL FOUR animatronics patrol slowly in Hunt Mode. Crouch ([C]) to stay hidden;\n"
+            "  if an animatronic spots your flashlight, turn it OFF within 2.0 seconds!\n"
             "- To restore power during a Blackout:\n"
-            "  1. Explore the pizzeria to collect 3 Batteries ([E] near glowing batteries).\n"
-            "  2. Enter the Power Restoration Room behind the Office.\n"
-            "  3. Insert all 3 Batteries into the Fuse Box ([E]) one by one.";
+            "  1. Explore the pizzeria to collect all 3 Fuses ([E] near glowing fuses).\n"
+            "  2. Bring all 3 Fuses to the Fuse Box in the Power Room and press [E].";
     } else if (tutorialPage_ == 1) {
         heading = "NIGHTMARE FREDDY  &  WITHERED BONNIE";
         body =
@@ -1631,8 +1634,8 @@ void Game::renderTutorial() {
             "  Cupcake escape inside the Office - do not rely on the Right Door to block Chica.\n\n"
             "- NIGHTMARE FOXY:\n"
             "  Opens Pirate Cove curtains (CAM 1C) across 3 stages, then sprints down the West Hall.\n"
-            "  Close the Left Door [Q] before he arrives! If he slips into the Office, shine\n"
-            "  your flashlight on him for 3.0s to repel him (costs 25% of current power).";
+            "  Shut the Left Door ([E] at the door button) before he arrives! If he slips inside,\n"
+            "  shine your flashlight on him for 3.0s to repel him (costs 25% of current power).";
     }
 
     sf::Text hTxt(font_, heading, 25);
@@ -1646,9 +1649,28 @@ void Game::renderTutorial() {
     bTxt.setPosition({128.f, 225.f});
     window_.draw(bTxt);
 
-    sf::Text nav(monoFont_, "[LEFT / RIGHT] SWITCH PAGE   |   [ESC] BACK TO MAIN MENU", 17);
+    auto drawTutorialBtn = [&](const sf::FloatRect& r, const std::string& label, bool enabled) {
+        sf::RectangleShape btn(r.size);
+        btn.setPosition(r.position);
+        btn.setFillColor(enabled ? sf::Color(38, 22, 26) : sf::Color(18, 16, 20));
+        btn.setOutlineThickness(2.f);
+        btn.setOutlineColor(enabled ? sf::Color(200, 85, 85) : sf::Color(65, 60, 70));
+        window_.draw(btn);
+
+        sf::Text lbl(monoFont_, label, 18);
+        lbl.setFillColor(enabled ? sf::Color(245, 235, 235) : sf::Color(95, 90, 100));
+        sf::FloatRect lb = lbl.getLocalBounds();
+        lbl.setPosition({r.position.x + (r.size.x - lb.size.x) * 0.5f - lb.position.x,
+                         r.position.y + (r.size.y - lb.size.y) * 0.5f - lb.position.y});
+        window_.draw(lbl);
+    };
+    drawTutorialBtn(tutorialPrevRect_, "<  PREV", tutorialPage_ > 0);
+    drawTutorialBtn(tutorialNextRect_, "NEXT  >", tutorialPage_ < 2);
+
+    sf::Text nav(monoFont_, "[LEFT / RIGHT] SWITCH PAGE   |   [ESC] BACK TO MAIN MENU", 16);
     nav.setFillColor(sf::Color(180, 170, 175));
-    nav.setPosition({95.f, 610.f});
+    sf::FloatRect nb = nav.getLocalBounds();
+    nav.setPosition({(1280.f - nb.size.x) * 0.5f - nb.position.x, 610.f});
     window_.draw(nav);
 }
 
@@ -1770,10 +1792,12 @@ void Game::renderHUD() {
 
     std::ostringstream ss;
     if (powerOutage_) {
-        ss << "POWER OUTAGE!  |  BATTERIES HELD: " << heldBatteries_
-           << "  |  FUSE BOX: " << installedBatteries_ << "/3  |  STAMINA: " << static_cast<int>(stamina_) << "%";
+        ss << "POWER OUTAGE!  |  FUSES HELD: " << heldBatteries_ << "/3"
+           << "  |  FLASHLIGHT: " << static_cast<int>(flashlightBattery_) << "%"
+           << "  |  STAMINA: " << static_cast<int>(stamina_) << "%";
     } else {
-        ss << "POWER: " << static_cast<int>(battery_) << "%  |  STAMINA: " << static_cast<int>(stamina_) << "%";
+        ss << "POWER: " << static_cast<int>(battery_) << "%  |  FLASH: " << static_cast<int>(flashlightBattery_)
+           << "%  |  STAMINA: " << static_cast<int>(stamina_) << "%";
         if (animatronics_.getFreddyState() == FreddyState::Hunting) {
             ss << "  |  FREDDY: HUNTING";
         } else {
@@ -1828,7 +1852,7 @@ void Game::renderHUD() {
 std::string Game::getDeathTip() const {
     static const std::array<std::array<const char*, 3>, 4> kTips = {{
         {{
-            "TIP: Listen for Freddles audio — Freddy often lurks behind you.",
+            "TIP: Listen for Freddles audio - Freddy often lurks behind you.",
             "TIP: Shine your flashlight directly onto Freddy's face for 3.0s to repel him.",
             "TIP: Repelling Nightmare Freddy advances the clock by +1 Hour."
         }},
@@ -1840,11 +1864,11 @@ std::string Game::getDeathTip() const {
         {{
             "TIP: Turn OFF your flashlight within 2.0s if you shine it on Chica while she roams.",
             "TIP: Use REVERSE MUSIC BOX [V] on CAM 6 to recall Chica back to the Kitchen.",
-            "TIP: Do not rely on the Right Door against Chica — her Cupcake can slip inside."
+            "TIP: Do not rely on the Right Door against Chica - her Cupcake can slip inside."
         }},
         {{
-            "TIP: Watch Pirate Cove (CAM 1C) — when curtains open fully, Foxy is about to sprint.",
-            "TIP: Shut the Left Door [Q] before Nightmare Foxy reaches the Office.",
+            "TIP: Watch Pirate Cove (CAM 1C) - when curtains open fully, Foxy is about to sprint.",
+            "TIP: Shut the Left Door [E] at the door panel before Nightmare Foxy reaches the Office.",
             "TIP: If Foxy enters the Office, shine your flashlight on him for 3.0s (costs 25% power)."
         }}
     }};
