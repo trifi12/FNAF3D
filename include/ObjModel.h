@@ -52,6 +52,7 @@ public:
     void renderProp(float uniformScale = 1.0f) const;
     size_t getTriangleCount() const { return triCount_; }
     float getHeight() const { return height_; }
+    static void bumpContextEpoch();
 
 private:
     std::vector<ObjMaterialBatch> batches_;
@@ -64,7 +65,6 @@ private:
 
     void loadMtlFile(const std::string& mtlPath, const std::string& objDir);
     void ensureBatchVBO(const ObjMaterialBatch& batch) const;
-    static void bumpContextEpoch();
     void releaseVBOs();
 };
 
