@@ -161,6 +161,8 @@ private:
     std::vector<sf::Vector2f> roamSpots_;
     float huntFlashReactTimer_[4] = {0.f, 0.f, 0.f, 0.f};
     sf::Vector2f huntPatrolGoal_[4] = {{16.f, 9.2f}, {9.8f, 10.5f}, {22.f, 10.5f}, {10.3f, 20.5f}};
+    float crowdWaitTimer_[4] = {0.f, 0.f, 0.f, 0.f};
+    int crowdDodgeDir_[4] = {1, -1, 1, -1};
 
     // 2. Foxy (Single Persistent Instance: 4-Stage + Running + Office Search + Return)
     FoxyStage foxyStage_ = FoxyStage::Stage1_CurtainsClosed;
@@ -225,6 +227,18 @@ private:
     bool isLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, sf::Vector2f targetPos, const WorldMap& world, float maxDist = 13.5f) const;
     bool isFaceLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, float playerPitchDeg, float playerEyeY, sf::Vector2f targetPos, float targetFaceY, const WorldMap& world, float maxDist = 12.0f) const;
     void separateAnimatronics(const WorldMap& world);
+    sf::Vector2f pickDispersedSpot(int selfIdx, sf::Vector2f curPos, const WorldMap& world, std::mt19937& rng, float minSelfDist) const;
+    bool moveWithCrowdAvoidance(int selfIdx,
+                                sf::Vector2f& pos,
+                                float& yaw,
+                                sf::Vector2f nextWp,
+                                float speed,
+                                float dt,
+                                const WorldMap& world,
+                                std::mt19937& rng,
+                                bool allowRepickGoal,
+                                sf::Vector2f* outGoal,
+                                bool isMandatoryGoal);
 };
 
 } // namespace fnn

@@ -256,7 +256,6 @@ void Game::startNight(int night, bool custom) {
     walkBlend_ = 0.f;
     stamina_ = 100.f;
     battery_ = 100.f;
-    flashlightBattery_ = 100.f;
     musicBox_ = 100.f;
     flashlightOn_ = true;
     flashlightCooldown_ = 0.f;
@@ -484,7 +483,7 @@ void Game::processEvents() {
                                     audio_.playFlashlightToggle(nowCamLight, 80.f);
                                 }
                             }
-                        } else if (flashlightBattery_ > 0.5f) {
+                        } else {
                             if (!(flashlightOn_ && flashlightMalfunctionTimer_ > 0.f)) {
                                 flashlightOn_ = !flashlightOn_;
                                 flashlightCooldown_ = 0.22f;
@@ -896,15 +895,6 @@ void Game::update(float dt) {
         }
     }
 
-    // Separate Flashlight battery (works during Power Outage, never drains Office power)
-    if (flashlightOn_ && !cameras_.isOpen()) {
-        flashlightBattery_ = std::max(0.f, flashlightBattery_ - 0.38f * dt);
-        if (flashlightBattery_ <= 0.f) {
-            flashlightOn_ = false;
-            audio_.playFlashlightToggle(false, 80.f);
-        }
-    }
-
     if (!powerOutage_) {
         float drain = 0.05f;
         if (cameras_.isOpen()) {
@@ -934,7 +924,7 @@ void Game::update(float dt) {
     audio_.setMusicBoxActive(musicBoxAudible);
 
     bool effectiveFlashlight = false;
-    if (flashlightOn_ && flashlightBattery_ > 0.f && !cameras_.isOpen()) {
+    if (flashlightOn_ && !cameras_.isOpen()) {
         effectiveFlashlight = true;
         if (flashlightMalfunctionTimer_ > 0.f) {
             effectiveFlashlight = (std::sin(elapsed_ * 55.f) + std::cos(elapsed_ * 83.f)) > 0.05f;
@@ -1187,7 +1177,7 @@ void Game::render() {
             } else if (animatronics_.isOfficeLightFlickering()) {
                 flickerLit = (std::sin(elapsed_ * 48.f) * std::cos(elapsed_ * 71.f)) > -0.1f;
             }
-            bool useLight = flashlightOn_ && flashlightBattery_ > 0.f && flickerLit;
+            bool useLight = flashlightOn_ && flickerLit;
             render3DWorld({playerPos_.x + sx, eyeHeight_ + bobY, playerPos_.y + sz}, playerYaw_, playerPitch_, 70.f, useLight, false);
             if (freddyRedOverlayAlpha_ > 0.002f) {
                 window_.setView(uiView_);
@@ -1642,7 +1632,7 @@ void Game::renderTutorial() {
         heading = "POWER, FLASHLIGHT & BLACKOUT RECOVERY";
         body =
             "- Doors (press [E] near a door's wall button) and Cameras ([SPACE]) consume Power.\n"
-            "- Flashlight ([F]) uses its own separate battery and keeps working during a Blackout.\n"
+            "- Flashlight ([F]) has infinite power and keeps working during a Blackout.\n"
             "- If Office Power reaches 0% (or a rare outage occurs), Doors open & Cameras fail,\n"
             "  and ALL FOUR animatronics patrol slowly in Hunt Mode. Crouch ([C]) to stay hidden;\n"
             "  if an animatronic spots your flashlight, turn it OFF within 2.0 seconds!\n"
@@ -1829,10 +1819,9 @@ void Game::renderHUD() {
     std::ostringstream ss;
     if (powerOutage_) {
         ss << "POWER OUTAGE!  |  FUSES HELD: " << heldBatteries_ << "/3"
-           << "  |  FLASHLIGHT: " << static_cast<int>(flashlightBattery_) << "%"
            << "  |  STAMINA: " << static_cast<int>(stamina_) << "%";
     } else {
-        ss << "POWER: " << static_cast<int>(battery_) << "%  |  FLASH: " << static_cast<int>(flashlightBattery_)
+        ss << "POWER: " << static_cast<int>(battery_)
            << "%  |  STAMINA: " << static_cast<int>(stamina_) << "%";
         if (animatronics_.getFreddyState() == FreddyState::Hunting) {
             ss << "  |  FREDDY: HUNTING";

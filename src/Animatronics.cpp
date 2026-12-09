@@ -291,6 +291,8 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     bonnieFlickerTimer_ = 0.f;
     for (int i = 0; i < 4; ++i) {
         huntFlashReactTimer_[i] = 0.f;
+        crowdWaitTimer_[i] = 0.f;
+        crowdDodgeDir_[i] = (i % 2 == 0) ? 1 : -1;
     }
     huntPatrolGoal_[0] = {16.0f, 9.2f};
     huntPatrolGoal_[1] = {9.8f, 10.5f};
@@ -417,7 +419,7 @@ void AnimatronicManager::separateAnimatronics(const WorldMap& world) {
             float dz = pts[j]->y - pts[i]->y;
             float d = std::sqrt(dx * dx + dz * dz);
             if (d < minSep && d > 1e-4f) {
-                float push = (minSep - d) * 0.5f;
+                float push = (minSep - d) * 0.38f;
                 pts[i]->x -= (dx / d) * push;
                 pts[i]->y -= (dz / d) * push;
                 pts[j]->x += (dx / d) * push;
@@ -427,6 +429,170 @@ void AnimatronicManager::separateAnimatronics(const WorldMap& world) {
             }
         }
     }
+}
+
+sf::Vector2f AnimatronicManager::pickDispersedSpot(int selfIdx,
+                                                   sf::Vector2f curPos,
+                                                   const WorldMap& world,
+                                                   std::mt19937& rng,
+                                                   float minSelfDist) const {
+    if (roamSpots_.empty()) return curPos;
+    const sf::Vector2f peers[4] = {freddyPos_, bonniePos_, chicaPos_, foxyPos_};
+    const bool peerActive[4] = {
+        freddyState_ == FreddyState::Hunting,
+        bonnieStage_ == BonnieStage::ActiveHunt || powerOutage_,
+        chicaState_ != ChicaState::InKitchen || powerOutage_,
+        validateSingleFoxyInstance() && (foxyStage_ != FoxyStage::Stage1_CurtainsClosed || powerOutage_)
+    };
+    const sf::Vector2f sectorAnchor[4] = {
+        {16.0f, 8.0f},  // Freddy: Center/Stage
+        {7.5f,  20.0f}, // Bonnie: West side
+        {26.0f, 18.0f}, // Chica: East side
+        {32.0f, 8.0f}   // Foxy: Arcade/Warehouse
+    };
+
+    std::uniform_real_distribution<float> jitter(0.f, 2.8f);
+    sf::Vector2f best = roamSpots_[0];
+    float bestScore = -1e9f;
+
+    for (const auto& cand : roamSpots_) {
+        if (dist2D(cand, curPos) < minSelfDist) continue;
+        float rx = cand.x, rz = cand.y;
+        world.resolveCollision(rx, rz, kAnimCollisionRadius);
+        if (std::hypot(rx - cand.x, rz - cand.y) > 0.08f) continue;
+
+        float minPeerDist = 25.0f;
+        int crowdCount = 0;
+        for (int j = 0; j < 4; ++j) {
+            if (j == selfIdx || !peerActive[j]) continue;
+            float d = dist2D(cand, peers[j]);
+            minPeerDist = std::min(minPeerDist, d);
+            if (d < 5.5f) ++crowdCount;
+        }
+
+        float sectorDist = dist2D(cand, sectorAnchor[std::clamp(selfIdx, 0, 3)]);
+        float sectorBonus = std::max(0.f, 18.f - sectorDist) * 0.25f;
+        float score = std::min(minPeerDist, 14.0f) * 1.8f
+                    - static_cast<float>(crowdCount) * 14.0f
+                    + sectorBonus
+                    + jitter(rng);
+        if (score > bestScore) {
+            bestScore = score;
+            best = cand;
+        }
+    }
+    return best;
+}
+
+bool AnimatronicManager::moveWithCrowdAvoidance(int selfIdx,
+                                                sf::Vector2f& pos,
+                                                float& yaw,
+                                                sf::Vector2f nextWp,
+                                                float speed,
+                                                float dt,
+                                                const WorldMap& world,
+                                                std::mt19937& rng,
+                                                bool allowRepickGoal,
+                                                sf::Vector2f* outGoal,
+                                                bool isMandatoryGoal) {
+    const sf::Vector2f peers[4] = {freddyPos_, bonniePos_, chicaPos_, foxyPos_};
+    const bool peerActive[4] = {
+        freddyState_ == FreddyState::Hunting,
+        bonnieStage_ == BonnieStage::ActiveHunt || powerOutage_,
+        chicaState_ != ChicaState::InKitchen || powerOutage_,
+        validateSingleFoxyInstance() &&
+            (foxyStage_ == FoxyStage::Stage4_AttackLeftDoor ||
+             foxyStage_ == FoxyStage::Stage4_OfficeSearch ||
+             foxyStage_ == FoxyStage::ReturningToCove ||
+             powerOutage_)
+    };
+
+    float dx = nextWp.x - pos.x;
+    float dz = nextWp.y - pos.y;
+    float distToWp = std::sqrt(dx * dx + dz * dz);
+    if (distToWp < 0.04f) return false;
+    float dirX = dx / distToWp;
+    float dirZ = dz / distToWp;
+    float baseAng = std::atan2(dirZ, dirX);
+
+    int blockingIdx = -1;
+    float blockingDist = 2.45f;
+    for (int j = 0; j < 4; ++j) {
+        if (j == selfIdx || !peerActive[j]) continue;
+        float px = peers[j].x - pos.x;
+        float pz = peers[j].y - pos.y;
+        float pd = std::sqrt(px * px + pz * pz);
+        if (pd >= blockingDist || pd < 1e-4f) continue;
+        float dot = (px * dirX + pz * dirZ) / pd;
+        if (dot > 0.38f || pd < 1.55f) {
+            blockingDist = pd;
+            blockingIdx = j;
+        }
+    }
+
+    if (blockingIdx >= 0) {
+        int s = crowdDodgeDir_[selfIdx];
+        const float angles[6] = {
+            s * 0.72f, -s * 0.72f,
+            s * 1.32f, -s * 1.32f,
+            s * 1.85f, -s * 1.85f
+        };
+        sf::Vector2f chosenTarget = pos;
+        bool foundSidestep = false;
+
+        for (float off : angles) {
+            float ang = baseAng + off;
+            float tx = pos.x + std::cos(ang) * 1.45f;
+            float tz = pos.y + std::sin(ang) * 1.45f;
+            if (!world.hasClearPath(pos.x, pos.y, tx, tz, kAnimCollisionRadius)) continue;
+            if (dist2D({tx, tz}, peers[blockingIdx]) > blockingDist + 0.15f) {
+                chosenTarget = {tx, tz};
+                foundSidestep = true;
+                break;
+            }
+        }
+
+        if (foundSidestep) {
+            crowdWaitTimer_[selfIdx] = std::max(0.f, crowdWaitTimer_[selfIdx] - dt);
+            sf::Vector2f prev = pos;
+            pos = moveTowards(pos, chosenTarget, speed * 0.88f, dt, world);
+            float moved = dist2D(prev, pos);
+            if (moved > 0.002f) {
+                yaw = turnTowardsAngle(yaw, yawTowards(prev, pos), 185.f * dt);
+                return true;
+            }
+        }
+
+        // Narrow corridor fallback: lower-priority animatronic yields (backs up slightly or pauses)
+        bool shouldYield = !isMandatoryGoal && (selfIdx > blockingIdx || blockingDist < 1.65f);
+        if (shouldYield) {
+            crowdWaitTimer_[selfIdx] += dt;
+            if (blockingDist < 1.68f) {
+                float bx = pos.x - dirX * (speed * 0.65f * dt);
+                float bz = pos.y - dirZ * (speed * 0.65f * dt);
+                world.resolveCollision(bx, bz, kAnimCollisionRadius);
+                if (dist2D({bx, bz}, peers[blockingIdx]) > blockingDist) {
+                    pos = {bx, bz};
+                }
+            }
+            if (allowRepickGoal && outGoal != nullptr && crowdWaitTimer_[selfIdx] > 1.15f) {
+                crowdWaitTimer_[selfIdx] = 0.f;
+                crowdDodgeDir_[selfIdx] = -crowdDodgeDir_[selfIdx];
+                *outGoal = pickDispersedSpot(selfIdx, pos, world, rng, 4.5f);
+            }
+            return false;
+        }
+    }
+
+    crowdWaitTimer_[selfIdx] = std::max(0.f, crowdWaitTimer_[selfIdx] - dt);
+    sf::Vector2f prev = pos;
+    pos = moveTowards(pos, nextWp, speed, dt, world);
+    float moved = dist2D(prev, pos);
+    if (moved > 0.002f) {
+        yaw = turnTowardsAngle(yaw, yawTowards(prev, pos), 195.f * dt);
+        return true;
+    }
+    return false;
 }
 
 bool AnimatronicManager::isLitByFlashlight(sf::Vector2f playerPos,
@@ -550,11 +716,11 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             }
 
             if (dist2D(pos, huntPatrolGoal_[i]) < 1.35f) {
-                huntPatrolGoal_[i] = pickRandomSpot(roamSpots_, rng, pos, 5.5f);
+                huntPatrolGoal_[i] = pickDispersedSpot(i, pos, world, rng, 5.0f);
             }
             sf::Vector2f nextWp = world.nextNavTarget(pos, huntPatrolGoal_[i], kAnimCollisionRadius);
             sf::Vector2f prevPos = pos;
-            pos = moveTowards(pos, nextWp, patrolSpeeds[i], dt, world);
+            bool movedOk = moveWithCrowdAvoidance(i, pos, yaw, nextWp, patrolSpeeds[i], dt, world, rng, true, &huntPatrolGoal_[i], false);
 
             // Keep safe distance from player so animatronics walk past without clipping/instant-killing
             float postDist = dist2D(pos, playerPos);
@@ -566,18 +732,16 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             }
 
             float moved = dist2D(prevPos, pos);
-            if (moved > 0.003f) {
-                yaw = turnTowardsAngle(yaw, yawTowards(prevPos, pos), 165.f * dt);
+            if (movedOk && moved > 0.003f) {
                 *cycles[i] += moved * 2.8f;
                 *stuckTimers[i] = 0.f;
                 *walkBlends[i] = approach(*walkBlends[i], 1.f, 6.5f, dt);
             } else {
-                yaw = turnTowardsAngle(yaw, yawTowards(pos, nextWp), 165.f * dt);
                 *stuckTimers[i] += dt;
                 *walkBlends[i] = approach(*walkBlends[i], 0.f, 6.5f, dt);
-                if (*stuckTimers[i] > 0.75f) {
+                if (*stuckTimers[i] > 0.90f) {
                     *stuckTimers[i] = 0.f;
-                    huntPatrolGoal_[i] = pickRandomSpot(roamSpots_, rng, pos, 4.5f);
+                    huntPatrolGoal_[i] = pickDispersedSpot(i, pos, world, rng, 4.5f);
                 }
             }
             *chaseBlends[i] = approach(*chaseBlends[i], 0.f, 6.0f, dt);
@@ -637,25 +801,23 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                     freddyGoal_ = playerPos;
                 } else if (dist2D(freddyPos_, freddyGoal_) < 1.3f) {
                     std::uniform_int_distribution<int> coin(0, 2);
-                    freddyGoal_ = (coin(rng) == 0) ? playerPos : pickRandomSpot(roamSpots_, rng, freddyPos_, 5.5f);
+                    freddyGoal_ = (coin(rng) == 0) ? playerPos : pickDispersedSpot(0, freddyPos_, world, rng, 5.5f);
                 }
 
                 sf::Vector2f nextWp = world.nextNavTarget(freddyPos_, freddyGoal_, kAnimCollisionRadius);
                 float dScale = static_cast<float>(activeDiff_.freddy) * 0.04f;
                 float speed = (seesPlayer || powerOutage_) ? (2.35f + dScale) : (1.95f + dScale * 0.7f);
                 sf::Vector2f prevPos = freddyPos_;
-                freddyPos_ = moveTowards(freddyPos_, nextWp, speed, dt, world);
+                bool movedOk = moveWithCrowdAvoidance(0, freddyPos_, freddyYaw_, nextWp, speed, dt, world, rng, !seesPlayer, &freddyGoal_, seesPlayer);
                 float moved = dist2D(prevPos, freddyPos_);
-                if (moved > 0.003f) {
-                    freddyYaw_ = turnTowardsAngle(freddyYaw_, yawTowards(prevPos, freddyPos_), 220.f * dt);
+                if (movedOk && moved > 0.003f) {
                     freddyWalkCycle_ += moved * 2.9f;
                     freddyStuckTimer_ = 0.f;
                 } else {
-                    freddyYaw_ = turnTowardsAngle(freddyYaw_, yawTowards(freddyPos_, nextWp), 180.f * dt);
                     freddyStuckTimer_ += dt;
-                    if (freddyStuckTimer_ > 0.65f) {
+                    if (freddyStuckTimer_ > 0.85f) {
                         freddyStuckTimer_ = 0.f;
-                        freddyGoal_ = pickRandomSpot(roamSpots_, rng, freddyPos_, 4.5f);
+                        freddyGoal_ = pickDispersedSpot(0, freddyPos_, world, rng, 4.5f);
                     }
                 }
             }
@@ -764,12 +926,11 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 if (seesPlayer || powerOutage_) {
                     foxyGoal_ = playerPos;
                 } else if (dist2D(foxyPos_, foxyGoal_) < 1.2f) {
-                    foxyGoal_ = pickRandomSpot(roamSpots_, rng, foxyPos_, 4.5f);
+                    foxyGoal_ = pickDispersedSpot(3, foxyPos_, world, rng, 4.5f);
                 }
                 sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, foxyGoal_, kAnimCollisionRadius);
                 float searchSpeed = seesPlayer ? 3.25f : 2.35f;
-                foxyPos_ = moveTowards(foxyPos_, nextWp, searchSpeed, dt, world);
-                foxyYaw_ = turnTowardsAngle(foxyYaw_, yawTowards(foxyPos_, nextWp), 240.f * dt);
+                moveWithCrowdAvoidance(3, foxyPos_, foxyYaw_, nextWp, searchSpeed, dt, world, rng, !seesPlayer, &foxyGoal_, seesPlayer);
                 foxyWalkCycle_ += dt * 8.2f;
             }
 
@@ -971,23 +1132,21 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                     std::uniform_int_distribution<int> officeCoin(0, 3);
                     chicaGoal_ = (officeCoin(rng) == 0)
                                      ? sf::Vector2f{19.4f, 28.3f}
-                                     : pickRandomSpot(roamSpots_, rng, chicaPos_, 5.0f);
+                                     : pickDispersedSpot(2, chicaPos_, world, rng, 5.0f);
                 }
                 sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, chicaGoal_, kAnimCollisionRadius);
                 float speed = 1.75f + activeDiff_.chica * 0.045f;
                 sf::Vector2f prevPos = chicaPos_;
-                chicaPos_ = moveTowards(chicaPos_, nextWp, speed, dt, world);
+                bool movedOk = moveWithCrowdAvoidance(2, chicaPos_, chicaYaw_, nextWp, speed, dt, world, rng, true, &chicaGoal_, false);
                 float moved = dist2D(prevPos, chicaPos_);
-                if (moved > 0.003f) {
-                    chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(prevPos, chicaPos_), 165.f * dt);
+                if (movedOk && moved > 0.003f) {
                     chicaWalkCycle_ += moved * 2.9f;
                     chicaStuckTimer_ = 0.f;
                 } else {
-                    chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 165.f * dt);
                     chicaStuckTimer_ += dt;
-                    if (chicaStuckTimer_ > 0.65f) {
+                    if (chicaStuckTimer_ > 0.85f) {
                         chicaStuckTimer_ = 0.f;
-                        chicaGoal_ = pickRandomSpot(roamSpots_, rng, chicaPos_, 4.5f);
+                        chicaGoal_ = pickDispersedSpot(2, chicaPos_, world, rng, 4.5f);
                     }
                 }
             }

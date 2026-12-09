@@ -81,7 +81,6 @@ private:
 
     float stamina_ = 100.f;
     float battery_ = 100.f;
-    float flashlightBattery_ = 100.f;
     float musicBox_ = 100.f;
     bool flashlightOn_ = true;
     float flashlightCooldown_ = 0.f;
