@@ -30,15 +30,17 @@ enum class BonnieStage {
 enum class FoxyStage {
     Stage1_CurtainsClosed = 1,
     Stage2_SlightlyOpen = 2,
-    Stage3_FullyOpen = 3,
-    Stage4_AttackLeftDoor = 4,
-    Stage4_OfficeSearch = 5,
-    ReturningToCove = 6,
-    SteppingOntoStage = 7
+    Stage3_FullyOpen = 3, // Preparing Pose in Pirate Cove
+    Stage4_FinalReady = 4, // Final Pose in Pirate Cove before sprint
+    Stage4_AttackLeftDoor = 5,
+    Stage4_OfficeSearch = 6,
+    ReturningToCove = 7,
+    SteppingOntoStage = 8
 };
 
 enum class ChicaState {
     InKitchen,
+    WatchingPlayer,
     Roaming,
     Alerted,
     AggressivePursuit,
@@ -93,6 +95,12 @@ public:
                           AudioManager& audio,
                           std::mt19937& rng);
 
+    bool resolvePlayerCollision(sf::Vector2f& playerPos,
+                                float playerRadius,
+                                const WorldMap& world,
+                                std::string& outKillerName,
+                                int& outKillerIdx) const;
+
     void renderAll3D() const;
     void renderKillerJumpscare(int idx, float progress, float shakeX, float shakeY) const;
 
@@ -106,7 +114,7 @@ public:
     bool isChicaInKitchen() const { return chicaState_ == ChicaState::InKitchen; }
     int getChicaCurrentCamIndex() const;
     float getFreddyCycleTimer() const { return freddyCycleTimer_; }
-    bool isFlashlightFlickering() const { return bonnieStage_ == BonnieStage::Stage4_FlickerWarning; }
+    bool isFlashlightFlickering() const { return bonnieStage_ == BonnieStage::Stage4_FlickerWarning || chicaState_ == ChicaState::WatchingPlayer; }
     bool isOfficeLightFlickering() const { return cupcakeActive_; }
     bool isPowerOutage() const { return powerOutage_; }
 
@@ -164,7 +172,12 @@ private:
     float foxyWalkBlend_ = 0.f;
     float foxyChaseBlend_ = 0.f;
     float foxyJawOpen_ = 0.f;
-    float foxyArmPitch_ = -8.f;
+    float foxyArmLPitch_ = -6.f;
+    float foxyArmRPitch_ = -6.f;
+    float foxyTorsoPitch_ = 8.f;
+    float foxyHeadPitch_ = -22.f;
+    float foxyHeadYaw_ = -14.f;
+    float foxyHeadRoll_ = 0.f;
     float foxyY_ = 0.35f;
     float foxyStepT_ = 0.f;
     float foxyFlashTimer_ = 0.f;
@@ -181,6 +194,7 @@ private:
     float chicaIdleTimer_ = 2.0f;
     float chicaRoamTimer_ = 14.0f;
     float chicaAlertTimer_ = 0.f;
+    float chicaWatchTimer_ = 0.f;
     float chicaNoticeTimer_ = 0.f;
     float chicaLookYaw_ = 0.f;
     float chicaLookPitch_ = 0.f;

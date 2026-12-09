@@ -15,10 +15,18 @@ struct Box3D {
     bool solid = true;
 };
 
+enum class DoorState {
+    Open = 0,
+    Closing,
+    Closed,
+    Opening
+};
+
 struct BlastDoor {
     float x, z;
     float width;
     bool closed = false;
+    DoorState state = DoorState::Open;
     float anim = 0.f;
     std::string sideName;
 };
@@ -56,7 +64,7 @@ public:
     void resetBatteries();
     void clearBatteries();
     void spawnOutageFuses(std::mt19937& rng);
-    void update(float dt, int foxyStage = 1);
+    void update(float dt, int foxyStage = 1, bool leftDoorAudioPlaying = false, bool rightDoorAudioPlaying = false);
     void render3D(float timeSec, float musicBoxLevel, bool flashlightOn, bool powerOutage, int installedBatteries) const;
 
     std::vector<BlastDoor>& getDoors() { return doors_; }

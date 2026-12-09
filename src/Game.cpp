@@ -211,6 +211,8 @@ std::string Game::getDisplayModeLabel() const {
 void Game::returnToMainMenu() {
     freddyRedOverlayAlpha_ = 0.f;
     audio_.stopLoopingEntitySounds();
+    audio_.stopCameraAmbience();
+    audio_.stopDoorSounds();
     audio_.stopJumpscare();
     audio_.stopMusicBox();
     audio_.stopAmbient();
@@ -282,6 +284,8 @@ void Game::startNight(int night, bool custom) {
 
     screen_ = Screen::Playing;
     audio_.stopLoopingEntitySounds();
+    audio_.stopCameraAmbience();
+    audio_.stopDoorSounds();
     audio_.stopMenuMusic();
     audio_.stopJumpscare();
     audio_.setPowerOutageAudioMode(false);
@@ -298,8 +302,11 @@ void Game::triggerPowerOutage() {
     installedBatteries_ = 0;
     world_.spawnOutageFuses(rng_);
     cameras_.close();
+    audio_.stopCameraAmbience();
+    audio_.stopDoorSounds();
     for (auto& d : world_.getDoors()) {
         d.closed = false;
+        d.state = DoorState::Open;
     }
     audio_.setPowerOutageAudioMode(true);
     animatronics_.setPowerOutage(true, currentNight_);
@@ -311,6 +318,7 @@ void Game::triggerShock() {
     if (animatronics_.tryShockBonnie(currentNight_)) {
         audio_.play("shock", AudioBus::SFX, 95.f, 1.0f);
         cameras_.triggerBlackout(2.0f); // Exact 2.0-second real camera blackout
+        audio_.setCameraAmbienceActive(false);
         setMouseLocked(true);
     } else {
         // Shocking at Stage 1, 2, or 3 fails and immediately triggers Withered Bonnie's jumpscare!
@@ -501,6 +509,7 @@ void Game::processEvents() {
                             audio_.playFlashlightToggle(false, 75.f);
                         }
                         audio_.play(wasOpen ? "cam_close" : "cam_open", AudioBus::SFX, 82.f, 1.0f);
+                        audio_.setCameraAmbienceActive(cameras_.isOpen());
                         setMouseLocked(!cameras_.isOpen());
                     }
                 } else if (kp->code == sf::Keyboard::Key::X) {
@@ -555,10 +564,15 @@ void Game::processEvents() {
                             }
                         }
                         if (bestIdx >= 0) {
-                            auto& d = doors[static_cast<size_t>(bestIdx)];
-                            if (battery_ > 1.f || d.closed) {
-                                d.closed = !d.closed;
-                                audio_.play3D("door_slam", AudioBus::SFX, {d.x, 1.5f, d.z}, 85.f, 1.0f);
+                            size_t dIdx = static_cast<size_t>(bestIdx);
+                            auto& d = doors[dIdx];
+                            if (d.state == DoorState::Open && battery_ > 1.f) {
+                                d.state = DoorState::Closing;
+                                d.closed = true;
+                                audio_.startDoorCloseSound(dIdx, {d.x, 1.5f, d.z});
+                            } else if (d.state == DoorState::Closed) {
+                                d.state = DoorState::Opening;
+                                audio_.startDoorOpenSound(dIdx, {d.x, 1.5f, d.z});
                             }
                         }
                     }
@@ -570,12 +584,15 @@ void Game::processEvents() {
                         idx = 9;
                     }
                     if (idx >= 0 && idx < static_cast<int>(CamId::Count)) {
+                        CamId prevCam = cameras_.getCurrentCam();
                         bool wasCamLight = cameras_.isFlashlightOn();
                         cameras_.selectCamera(static_cast<CamId>(idx));
                         if (wasCamLight && !cameras_.isFlashlightOn()) {
                             audio_.playFlashlightToggle(false, 75.f);
                         }
-                        audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.0f);
+                        if (cameras_.getCurrentCam() != prevCam) {
+                            audio_.playCamSwitch();
+                        }
                     }
                 }
             } else if (screen_ == Screen::Paused) {
@@ -674,7 +691,7 @@ void Game::processEvents() {
                                 audio_.playFlashlightToggle(nowCamLight, 80.f);
                             }
                             if (cameras_.getCurrentCam() != prevCam) {
-                                audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.0f);
+                                audio_.playCamSwitch();
                             }
                         }
                     }
@@ -867,7 +884,13 @@ void Game::update(float dt) {
         for (size_t i = 0; i < doors.size(); ++i) {
             sf::Vector3f ppos = world_.getDoorPanelPos(i);
             if (std::hypot(playerPos_.x - ppos.x, playerPos_.y - ppos.z) <= 1.85f) {
-                interactPrompt_ = std::string("[E] ") + (doors[i].closed ? "OPEN " : "CLOSE ") + doors[i].sideName;
+                if (doors[i].state == DoorState::Closing) {
+                    interactPrompt_ = doors[i].sideName + " CLOSING...";
+                } else if (doors[i].state == DoorState::Opening) {
+                    interactPrompt_ = doors[i].sideName + " OPENING...";
+                } else {
+                    interactPrompt_ = std::string("[E] ") + (doors[i].state == DoorState::Closed ? "OPEN " : "CLOSE ") + doors[i].sideName;
+                }
                 break;
             }
         }
@@ -901,7 +924,7 @@ void Game::update(float dt) {
         }
     }
 
-    world_.update(dt, static_cast<int>(animatronics_.getFoxyStage()));
+    world_.update(dt, static_cast<int>(animatronics_.getFoxyStage()), audio_.isDoorSoundPlaying(0), audio_.isDoorSoundPlaying(1));
     cameras_.update(dt);
 
     // Music Box audio is audible ONLY when security cameras are open AND CAM 6 is selected
@@ -959,6 +982,15 @@ void Game::update(float dt) {
         }
     }
 
+    if (ev.killerModelIndex < 0) {
+        std::string touchName;
+        int touchIdx = -1;
+        if (animatronics_.resolvePlayerCollision(playerPos_, 0.36f, world_, touchName, touchIdx)) {
+            ev.killerName = touchName;
+            ev.killerModelIndex = touchIdx;
+        }
+    }
+
     if (ev.killerModelIndex >= 0) {
         freddyRedOverlayAlpha_ = 0.f;
         killerIdx_ = ev.killerModelIndex;
@@ -967,6 +999,8 @@ void Game::update(float dt) {
         jumpscareTimer_ = kJumpscareDuration;
         screen_ = Screen::Jumpscare;
         cameras_.close();
+        audio_.stopCameraAmbience();
+        audio_.stopDoorSounds();
         audio_.stopLoopingEntitySounds();
         audio_.stopMusicBox();
         audio_.stopAmbient();
@@ -976,6 +1010,8 @@ void Game::update(float dt) {
     }
 
     if (currentHour_ >= 6) {
+        audio_.stopCameraAmbience();
+        audio_.stopDoorSounds();
         audio_.stopLoopingEntitySounds();
         audio_.stopMusicBox();
         audio_.stopAmbient();

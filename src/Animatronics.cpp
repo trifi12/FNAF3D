@@ -245,7 +245,12 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     foxyWalkBlend_ = 0.f;
     foxyChaseBlend_ = 0.f;
     foxyJawOpen_ = 0.f;
-    foxyArmPitch_ = -8.f;
+    foxyArmLPitch_ = -6.f;
+    foxyArmRPitch_ = -6.f;
+    foxyTorsoPitch_ = 8.f;
+    foxyHeadPitch_ = -22.f;
+    foxyHeadYaw_ = -14.f;
+    foxyHeadRoll_ = 0.f;
     foxyFlashTimer_ = 0.f;
     foxyBlockedOnce_ = false;
 
@@ -260,6 +265,7 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     chicaIdleTimer_ = 2.5f;
     chicaRoamTimer_ = (activeDiff_.chica == 0) ? 9999.f : std::max(10.f, 44.f - activeDiff_.chica * 1.55f);
     chicaAlertTimer_ = 0.f;
+    chicaWatchTimer_ = 0.f;
     chicaNoticeTimer_ = 0.f;
     chicaLookYaw_ = 0.f;
     chicaLookPitch_ = 0.f;
@@ -509,7 +515,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
         audio.setFoxyRunningAudio(false, {0.f, 0.f, 0.f});
         audio.updateFreddlesAudio(false, {freddyPos_.x, 2.2f, freddyPos_.y}, dist2D(freddyPos_, playerPos));
 
-        const float detectRange = playerCrouching ? 5.2f : 9.2f;
+        const float detectRange = 9.2f;
         const float kMinPlayerSep = 1.95f;
         const char* names[4] = {"NIGHTMARE FREDDY", "WITHERED BONNIE", "NIGHTMARE CHICA", "NIGHTMARE FOXY"};
         sf::Vector2f* positions[4] = {&freddyPos_, &bonniePos_, &chicaPos_, &foxyPos_};
@@ -524,12 +530,13 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             sf::Vector2f& pos = *positions[i];
             float& yaw = *yaws[i];
             float dPlayer = dist2D(pos, playerPos);
-            bool hasLos = (dPlayer <= detectRange) && world.hasLineOfSight(pos.x, pos.y, playerPos.x, playerPos.y);
+            bool hasLos = !playerCrouching && (dPlayer <= detectRange) &&
+                          world.hasLineOfSight(pos.x, pos.y, playerPos.x, playerPos.y);
 
-            if (!flashlightOn) {
+            if (playerCrouching || !flashlightOn) {
                 huntFlashReactTimer_[i] = 0.f;
             } else if (hasLos || huntFlashReactTimer_[i] > 0.f) {
-                // Animatronic notices flashlight and turns to look at player: 2.0s reaction window
+                // Standing player with flashlight ON: 2.0s reaction window
                 huntFlashReactTimer_[i] += dt;
                 yaw = turnTowardsAngle(yaw, yawTowards(pos, playerPos), 210.f * dt);
                 *walkBlends[i] = approach(*walkBlends[i], 0.f, 7.0f, dt);
@@ -674,22 +681,28 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     if (validateSingleFoxyInstance() && (activeDiff_.foxy > 0 || powerOutage_)) {
         if (foxyStage_ == FoxyStage::Stage1_CurtainsClosed ||
             foxyStage_ == FoxyStage::Stage2_SlightlyOpen ||
-            foxyStage_ == FoxyStage::Stage3_FullyOpen) {
+            foxyStage_ == FoxyStage::Stage3_FullyOpen ||
+            foxyStage_ == FoxyStage::Stage4_FinalReady) {
             foxyStageTimer_ -= dt;
             if (foxyStageTimer_ <= 0.f) {
-                std::uniform_real_distribution<float> jitter(-1.5f, 2.5f);
-                float baseT = std::max(8.f, 36.f - activeDiff_.foxy * 1.25f);
+                std::uniform_real_distribution<float> jitter(-1.5f, 2.0f);
+                float baseT = std::max(7.f, 32.f - activeDiff_.foxy * 1.10f);
                 if (foxyStage_ == FoxyStage::Stage1_CurtainsClosed) {
                     transitionFoxyStage(FoxyStage::Stage2_SlightlyOpen);
-                    foxyPos_ = {3.45f, 12.9f};
+                    foxyPos_ = {3.35f, 12.9f};
                     foxyY_ = 0.35f;
-                    foxyStageTimer_ = baseT * 0.85f + jitter(rng);
+                    foxyStageTimer_ = baseT * 0.80f + jitter(rng);
                 } else if (foxyStage_ == FoxyStage::Stage2_SlightlyOpen) {
                     transitionFoxyStage(FoxyStage::Stage3_FullyOpen);
-                    foxyPos_ = {4.55f, 12.9f};
-                    foxyY_ = 0.0f;
-                    foxyStageTimer_ = baseT * 0.75f + jitter(rng);
+                    foxyPos_ = {4.05f, 12.9f};
+                    foxyY_ = 0.14f;
+                    foxyStageTimer_ = baseT * 0.70f + jitter(rng);
                 } else if (foxyStage_ == FoxyStage::Stage3_FullyOpen) {
+                    transitionFoxyStage(FoxyStage::Stage4_FinalReady);
+                    foxyPos_ = {4.75f, 12.9f};
+                    foxyY_ = 0.0f;
+                    foxyStageTimer_ = std::max(4.5f, baseT * 0.45f);
+                } else if (foxyStage_ == FoxyStage::Stage4_FinalReady) {
                     transitionFoxyStage(FoxyStage::Stage4_AttackLeftDoor);
                     foxyPos_ = {6.8f, 12.9f};
                     foxyY_ = 0.0f;
@@ -798,16 +811,46 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             }
         }
     }
-    float targetFoxyJaw = (foxyStage_ == FoxyStage::Stage1_CurtainsClosed) ? 0.f
-                        : (foxyStage_ == FoxyStage::Stage2_SlightlyOpen) ? 8.f
-                        : 24.f;
-    float targetFoxyArm = (foxyStage_ == FoxyStage::Stage1_CurtainsClosed) ? -8.f
-                        : (foxyStage_ == FoxyStage::Stage2_SlightlyOpen) ? -14.f
-                        : (foxyStage_ == FoxyStage::Stage3_FullyOpen) ? -22.f : -12.f;
-    foxyWalkBlend_ = approach(foxyWalkBlend_, foxyMoving ? 1.f : 0.f, 7.5f, dt);
+    float targetFoxyJaw = 24.f;
+    float targetFoxyArmL = -12.f, targetFoxyArmR = -12.f;
+    float targetFoxyTorsoP = 0.f, targetFoxyHeadP = 0.f, targetFoxyHeadY = 0.f, targetFoxyHeadR = 0.f;
+    float targetFoxyPoseBlend = foxyMoving ? 1.f : 0.f;
+
+    if (foxyStage_ == FoxyStage::Stage1_CurtainsClosed) {
+        targetFoxyJaw = 0.f;
+        targetFoxyArmL = -6.f; targetFoxyArmR = -6.f;
+        targetFoxyTorsoP = 8.f;
+        targetFoxyHeadP = -22.f; targetFoxyHeadY = -14.f; targetFoxyHeadR = -4.f;
+    } else if (foxyStage_ == FoxyStage::Stage2_SlightlyOpen) {
+        targetFoxyJaw = 10.f;
+        targetFoxyArmL = -18.f; targetFoxyArmR = -10.f;
+        targetFoxyTorsoP = -3.f;
+        targetFoxyHeadP = 6.f; targetFoxyHeadY = 12.f; targetFoxyHeadR = 8.f;
+    } else if (foxyStage_ == FoxyStage::Stage3_FullyOpen) {
+        targetFoxyJaw = 20.f;
+        targetFoxyArmL = -34.f; targetFoxyArmR = 22.f;
+        targetFoxyTorsoP = 16.f;
+        targetFoxyHeadP = -6.f; targetFoxyHeadY = 0.f; targetFoxyHeadR = -6.f;
+        targetFoxyPoseBlend = 0.35f;
+        foxyWalkCycle_ = 0.85f;
+    } else if (foxyStage_ == FoxyStage::Stage4_FinalReady) {
+        targetFoxyJaw = 30.f;
+        targetFoxyArmL = -52.f; targetFoxyArmR = -46.f;
+        targetFoxyTorsoP = 24.f + std::sin(elapsedAi_ * 8.f) * 2.2f;
+        targetFoxyHeadP = 10.f; targetFoxyHeadY = std::sin(elapsedAi_ * 5.5f) * 4.f; targetFoxyHeadR = 4.f;
+        targetFoxyPoseBlend = 0.55f;
+        foxyWalkCycle_ = 1.40f;
+    }
+
+    foxyWalkBlend_ = approach(foxyWalkBlend_, targetFoxyPoseBlend, 6.0f, dt);
     foxyChaseBlend_ = approach(foxyChaseBlend_, (foxyStage_ == FoxyStage::Stage4_AttackLeftDoor || foxyStage_ == FoxyStage::Stage4_OfficeSearch) ? 1.f : 0.f, 6.0f, dt);
-    foxyJawOpen_ = approach(foxyJawOpen_, targetFoxyJaw, 6.0f, dt);
-    foxyArmPitch_ = approach(foxyArmPitch_, targetFoxyArm, 6.0f, dt);
+    foxyJawOpen_ = approach(foxyJawOpen_, targetFoxyJaw, 5.5f, dt);
+    foxyArmLPitch_ = approach(foxyArmLPitch_, targetFoxyArmL, 5.5f, dt);
+    foxyArmRPitch_ = approach(foxyArmRPitch_, targetFoxyArmR, 5.5f, dt);
+    foxyTorsoPitch_ = approach(foxyTorsoPitch_, targetFoxyTorsoP, 5.5f, dt);
+    foxyHeadPitch_ = approach(foxyHeadPitch_, targetFoxyHeadP, 5.5f, dt);
+    foxyHeadYaw_ = approach(foxyHeadYaw_, targetFoxyHeadY, 5.5f, dt);
+    foxyHeadRoll_ = approach(foxyHeadRoll_, targetFoxyHeadR, 5.5f, dt);
     audio.setFoxyRunningAudio(foxyIsRunning, {foxyPos_.x, 1.4f, foxyPos_.y});
 
     // ---------------------------------------------------------
@@ -857,10 +900,17 @@ AIUpdateEvents AnimatronicManager::update(float dt,
 
         if (chicaState_ == ChicaState::InKitchen) {
             audio.setReverseMusicBoxActive(false);
+            bool playerNearKitchen = !playerCrouching && flashlightOn &&
+                                     dist2D(chicaPos_, playerPos) < 6.8f &&
+                                     world.hasLineOfSight(chicaPos_.x, chicaPos_.y, playerPos.x, playerPos.y);
             if (musicBoxLevel <= 0.f) {
                 chicaState_ = ChicaState::RecoveryWindow;
                 chicaRecoveryTimer_ = kChicaRecoveryDuration;
                 audio.play3D("clank_kitchen", AudioBus::Animatronic, {chicaPos_.x, 1.8f, chicaPos_.y}, 95.f, 1.0f);
+            } else if (playerNearKitchen) {
+                chicaState_ = ChicaState::WatchingPlayer;
+                chicaWatchTimer_ = 0.f;
+                chicaMovingInKitchen_ = false;
             } else {
                 chicaRoamTimer_ -= dt;
                 if (chicaRoamTimer_ <= 0.f) {
@@ -885,6 +935,23 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                         chicaGoal_ = pickRandomSpot(kitchenSpots_, rng, chicaPos_, 1.4f);
                         chicaMovingInKitchen_ = true;
                     }
+                }
+            }
+        } else if (chicaState_ == ChicaState::WatchingPlayer) {
+            chicaMoving = false;
+            chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, playerPos), 200.f * dt);
+            chicaLookYaw_ = approach(chicaLookYaw_, 0.f, 8.f, dt);
+            chicaLookPitch_ = approach(chicaLookPitch_, -4.f, 8.f, dt);
+            targetChicaArm = -24.f;
+            if (playerCrouching || !flashlightOn) {
+                chicaWatchTimer_ = 0.f;
+                chicaState_ = ChicaState::InKitchen;
+            } else {
+                chicaWatchTimer_ += dt;
+                if (chicaWatchTimer_ >= 4.0f) {
+                    chicaWatchTimer_ = 0.f;
+                    chicaState_ = ChicaState::AggressivePursuit;
+                    audio.play3D("clank_kitchen", AudioBus::Animatronic, {chicaPos_.x, 1.8f, chicaPos_.y}, 100.f, 0.85f);
                 }
             }
         } else if (chicaState_ == ChicaState::Roaming) {
@@ -1027,6 +1094,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
         }
 
         if (chicaState_ != ChicaState::InKitchen &&
+            chicaState_ != ChicaState::WatchingPlayer &&
             chicaState_ != ChicaState::ReturningNotice &&
             chicaState_ != ChicaState::ReturningToKitchen &&
             dist2D(chicaPos_, playerPos) < kAnimKillDist &&
@@ -1111,6 +1179,49 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     return ev;
 }
 
+bool AnimatronicManager::resolvePlayerCollision(sf::Vector2f& playerPos,
+                                                float playerRadius,
+                                                const WorldMap& world,
+                                                std::string& outKillerName,
+                                                int& outKillerIdx) const {
+    const float kAnimPhysicalRadius = 0.52f;
+    const float minSep = kAnimPhysicalRadius + playerRadius;
+
+    struct Entry {
+        bool active;
+        sf::Vector2f pos;
+        const char* name;
+        int idx;
+    };
+    const Entry entries[4] = {
+        {freddyState_ == FreddyState::Hunting, freddyPos_, "NIGHTMARE FREDDY", 0},
+        {true, bonniePos_, "WITHERED BONNIE", 1},
+        {true, chicaPos_, "NIGHTMARE CHICA", 2},
+        {validateSingleFoxyInstance(), foxyPos_, "NIGHTMARE FOXY", 3}
+    };
+
+    bool touched = false;
+    for (const auto& e : entries) {
+        if (!e.active) continue;
+        float dx = playerPos.x - e.pos.x;
+        float dz = playerPos.y - e.pos.y;
+        float d = std::sqrt(dx * dx + dz * dz);
+        if (d < minSep) {
+            if (d > 1e-4f) {
+                playerPos.x = e.pos.x + (dx / d) * minSep;
+                playerPos.y = e.pos.y + (dz / d) * minSep;
+            } else {
+                playerPos.x += minSep;
+            }
+            world.resolveCollision(playerPos.x, playerPos.y, playerRadius);
+            outKillerName = e.name;
+            outKillerIdx = e.idx;
+            touched = true;
+        }
+    }
+    return touched;
+}
+
 void AnimatronicManager::renderAll3D() const {
     float freddyXZ, freddyY, bonnieXZ, bonnieY, chicaXZ, chicaY, foxyXZ, foxyY;
     computeModelScales(freddyModel_, kFreddyTargetH, kFreddyTargetW, freddyXZ, freddyY);
@@ -1185,23 +1296,22 @@ void AnimatronicManager::renderAll3D() const {
         p.walkBlend = foxyWalkBlend_;
         p.chaseBlend = foxyChaseBlend_;
         p.jawOpenDeg = foxyJawOpen_;
-        p.armLPitchDeg = foxyArmPitch_;
-        p.armRPitchDeg = foxyArmPitch_;
+        p.armLPitchDeg = foxyArmLPitch_;
+        p.armRPitchDeg = foxyArmRPitch_;
+        p.torsoPitchDeg = foxyTorsoPitch_;
+        p.headPitchDeg = foxyHeadPitch_;
+        p.headYawDeg = foxyHeadYaw_;
+        p.headRollDeg = foxyHeadRoll_;
         p.armLSplayDeg = 4.f;
         p.armRSplayDeg = 4.f;
+        AnimatronicPalette foxyPal = palFoxy_;
         if (foxyStage_ == FoxyStage::Stage1_CurtainsClosed) {
-            p.headPitchDeg = -10.f;
-        } else if (foxyStage_ == FoxyStage::Stage2_SlightlyOpen) {
-            p.headPitchDeg = 2.f;
-            p.headYawDeg = 8.f;
-        } else if (foxyStage_ == FoxyStage::Stage3_FullyOpen) {
-            p.headPitchDeg = 4.f;
-            p.torsoPitchDeg = 4.f;
+            foxyPal.eye = sf::Color(35, 10, 10); // Dormant eyes in Stage 1
         }
         glPushMatrix();
         glTranslatef(foxyPos_.x, foxyY_, foxyPos_.y);
         glRotatef(foxyYaw_, 0.f, 1.f, 0.f);
-        foxyModel_.render(palFoxy_, &furFoxy_, p, foxyXZ, foxyY);
+        foxyModel_.render(foxyPal, &furFoxy_, p, foxyXZ, foxyY);
         glPopMatrix();
     }
 

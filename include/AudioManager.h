@@ -2,6 +2,7 @@
 
 #include <SFML/Audio.hpp>
 #include <SFML/System/Vector3.hpp>
+#include <array>
 #include <list>
 #include <optional>
 #include <string>
@@ -36,6 +37,13 @@ public:
     void play(const std::string& id, AudioBus bus = AudioBus::SFX, float baseVolume = 85.f, float pitch = 1.f);
     void play3D(const std::string& id, AudioBus bus, sf::Vector3f worldPos, float baseVolume = 90.f, float pitch = 1.f);
     void playFlashlightToggle(bool turnedOn, float baseVolume = 85.f);
+    void playCamSwitch();
+    bool startDoorCloseSound(size_t doorIdx, sf::Vector3f pos);
+    bool startDoorOpenSound(size_t doorIdx, sf::Vector3f pos);
+    bool isDoorSoundPlaying(size_t doorIdx) const;
+    void stopDoorSounds();
+    void setCameraAmbienceActive(bool active);
+    void stopCameraAmbience();
     void playJumpscare();
     void startJumpscareFadeOut(float durationSec = 1.35f);
     void stopJumpscare();
@@ -70,15 +78,20 @@ private:
     std::optional<sf::Sound> jumpscareSound_;
     std::optional<sf::Sound> freddlesSound_;
     std::optional<sf::Sound> foxyRunSound_;
+    std::optional<sf::Sound> camSwitchSound_;
+    std::array<std::optional<sf::Sound>, 2> doorSounds_;
 
     sf::Music menuMusic_;
     sf::Music ambient_;
     sf::Music musicBox_;
     sf::Music musicBoxReverse_;
+    sf::Music camAmbience_;
     bool menuMusicLoaded_ = false;
     bool ambientLoaded_ = false;
     bool musicBoxLoaded_ = false;
     bool musicBoxReverseLoaded_ = false;
+    bool camAmbienceLoaded_ = false;
+    bool camAmbienceActive_ = false;
     bool musicBoxAudible_ = false;
     bool musicBoxReverseActive_ = false;
     bool powerOutageMode_ = false;

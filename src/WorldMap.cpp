@@ -334,8 +334,8 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallPoster(15.0f, 37.6f, 0, -1, 1.75f, 1.2f, 0.9f, 5);
 
     // Left & Right Interactive Blast Doors
-    doors_.push_back({11.95f, 28.30f, 2.40f, false, 0.f, "LEFT DOOR"});
-    doors_.push_back({18.05f, 28.30f, 2.40f, false, 0.f, "RIGHT DOOR"});
+    doors_.push_back({11.95f, 28.30f, 2.40f, false, DoorState::Open, 0.f, "LEFT DOOR"});
+    doors_.push_back({18.05f, 28.30f, 2.40f, false, DoorState::Open, 0.f, "RIGHT DOOR"});
 
     clearBatteries();
     buildNavGraph();
@@ -590,13 +590,34 @@ sf::Vector3f WorldMap::getDoorPanelPos(size_t idx) const {
     return {px, 1.33f, pz};
 }
 
-void WorldMap::update(float dt, int foxyStage) {
-    for (auto& d : doors_) {
-        float target = d.closed ? 1.f : 0.f;
-        if (d.anim < target) d.anim = std::min(target, d.anim + 4.8f * dt);
-        else if (d.anim > target) d.anim = std::max(target, d.anim - 4.8f * dt);
+void WorldMap::update(float dt, int foxyStage, bool leftDoorAudioPlaying, bool rightDoorAudioPlaying) {
+    for (size_t i = 0; i < doors_.size(); ++i) {
+        auto& d = doors_[i];
+        bool soundPlaying = (i == 0) ? leftDoorAudioPlaying : rightDoorAudioPlaying;
+        if (d.state == DoorState::Closing) {
+            d.anim = std::min(1.f, d.anim + 4.8f * dt);
+            d.closed = true;
+            if (d.anim >= 1.f && !soundPlaying) {
+                d.state = DoorState::Closed;
+            }
+        } else if (d.state == DoorState::Opening) {
+            d.anim = std::max(0.f, d.anim - 4.8f * dt);
+            if (d.anim <= 0.f && !soundPlaying) {
+                d.closed = false;
+                d.state = DoorState::Open;
+            }
+        } else if (d.state == DoorState::Closed) {
+            d.anim = 1.f;
+            d.closed = true;
+        } else {
+            d.anim = 0.f;
+            d.closed = false;
+        }
     }
-    float targetCurtain = (foxyStage <= 1) ? 0.0f : (foxyStage == 2 ? 0.28f : 0.88f);
+    float targetCurtain = (foxyStage <= 1) ? 0.0f
+                        : (foxyStage == 2) ? 0.26f
+                        : (foxyStage == 3) ? 0.58f
+                                           : 0.90f;
     curtainOpenAnim_ += (targetCurtain - curtainOpenAnim_) * std::min(1.f, dt * 3.5f);
 }
 

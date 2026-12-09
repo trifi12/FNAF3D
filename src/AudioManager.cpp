@@ -12,9 +12,9 @@ constexpr float kPi = 3.14159265359f;
 }
 
 bool AudioManager::loadAll(const std::string& audioDir) {
-    const std::array<std::string, 18> names = {
+    const std::array<std::string, 19> names = {
         "cam_switch", "cam_open", "cam_close", "shock",
-        "door_slam", "light_buzz", "footsteps",
+        "door_slam", "door_close", "light_buzz", "footsteps",
         "clank_kitchen", "power_down", "jumpscare", "win_chime",
         "freddy_laugh", "foxy_stun",
         "freddles", "power_outage", "foxy_running",
@@ -57,11 +57,26 @@ bool AudioManager::loadAll(const std::string& audioDir) {
         musicBoxLoaded_ = true;
     }
 
+    // Optional door_open.wav (only loaded if user provides Door Opening audio)
+    {
+        sf::SoundBuffer openBuf;
+        if (openBuf.loadFromFile(audioDir + "/door_open.wav")) {
+            buffers_["door_open"] = std::move(openBuf);
+        }
+    }
+
     if (musicBoxReverse_.openFromFile(audioDir + "/music_box_reverse.wav")) {
         musicBoxReverse_.setLooping(true);
         musicBoxReverse_.setRelativeToListener(true);
         musicBoxReverse_.setPosition({0.f, 0.f, 0.f});
         musicBoxReverseLoaded_ = true;
+    }
+
+    if (camAmbience_.openFromFile(audioDir + "/cam_ambience.wav")) {
+        camAmbience_.setLooping(true);
+        camAmbience_.setRelativeToListener(true);
+        camAmbience_.setPosition({0.f, 0.f, 0.f});
+        camAmbienceLoaded_ = true;
     }
 
     loadSettings();
@@ -122,6 +137,10 @@ void AudioManager::applyVolumes() {
     if (musicBoxReverseLoaded_) {
         bool revAudible = musicBoxReverseActive_ && !powerOutageMode_;
         musicBoxReverse_.setVolume(revAudible ? effectiveVolume(AudioBus::MusicBox, 118.f) : 0.f);
+    }
+    if (camAmbienceLoaded_) {
+        bool camAud = camAmbienceActive_ && !powerOutageMode_;
+        camAmbience_.setVolume(camAud ? effectiveVolume(AudioBus::Ambience, 42.f) : 0.f);
     }
 }
 
@@ -253,6 +272,97 @@ void AudioManager::stopLoopingEntitySounds() {
 
 void AudioManager::playFlashlightToggle(bool turnedOn, float baseVolume) {
     play(turnedOn ? "flashlight_on" : "flashlight_off", AudioBus::SFX, baseVolume, 1.0f);
+}
+
+void AudioManager::playCamSwitch() {
+    if (muted_) return;
+    float vol = effectiveVolume(AudioBus::SFX, 88.f);
+    if (vol <= 0.01f) return;
+    auto it = buffers_.find("cam_switch");
+    if (it == buffers_.end()) return;
+    if (camSwitchSound_ && camSwitchSound_->getStatus() == sf::Sound::Status::Playing) {
+        camSwitchSound_->stop();
+    }
+    camSwitchSound_.emplace(it->second);
+    camSwitchSound_->setRelativeToListener(true);
+    camSwitchSound_->setPosition({0.f, 0.f, 0.f});
+    camSwitchSound_->setVolume(vol);
+    camSwitchSound_->play();
+}
+
+bool AudioManager::startDoorCloseSound(size_t doorIdx, sf::Vector3f pos) {
+    if (doorIdx >= doorSounds_.size() || muted_) return false;
+    auto it = buffers_.find("door_close");
+    if (it == buffers_.end()) return false;
+    float vol = effectiveVolume(AudioBus::SFX, 92.f);
+    if (vol <= 0.01f) return false;
+    if (doorSounds_[doorIdx] && doorSounds_[doorIdx]->getStatus() == sf::Sound::Status::Playing) {
+        doorSounds_[doorIdx]->stop();
+    }
+    doorSounds_[doorIdx].emplace(it->second);
+    doorSounds_[doorIdx]->setRelativeToListener(false);
+    doorSounds_[doorIdx]->setPosition(pos);
+    doorSounds_[doorIdx]->setMinDistance(2.8f);
+    doorSounds_[doorIdx]->setAttenuation(1.05f);
+    doorSounds_[doorIdx]->setVolume(vol);
+    doorSounds_[doorIdx]->play();
+    return true;
+}
+
+bool AudioManager::startDoorOpenSound(size_t doorIdx, sf::Vector3f pos) {
+    if (doorIdx >= doorSounds_.size() || muted_) return false;
+    auto it = buffers_.find("door_open");
+    if (it == buffers_.end()) return false;
+    float vol = effectiveVolume(AudioBus::SFX, 92.f);
+    if (vol <= 0.01f) return false;
+    if (doorSounds_[doorIdx] && doorSounds_[doorIdx]->getStatus() == sf::Sound::Status::Playing) {
+        doorSounds_[doorIdx]->stop();
+    }
+    doorSounds_[doorIdx].emplace(it->second);
+    doorSounds_[doorIdx]->setRelativeToListener(false);
+    doorSounds_[doorIdx]->setPosition(pos);
+    doorSounds_[doorIdx]->setMinDistance(2.8f);
+    doorSounds_[doorIdx]->setAttenuation(1.05f);
+    doorSounds_[doorIdx]->setVolume(vol);
+    doorSounds_[doorIdx]->play();
+    return true;
+}
+
+bool AudioManager::isDoorSoundPlaying(size_t doorIdx) const {
+    if (doorIdx >= doorSounds_.size()) return false;
+    return doorSounds_[doorIdx] && doorSounds_[doorIdx]->getStatus() == sf::Sound::Status::Playing;
+}
+
+void AudioManager::stopDoorSounds() {
+    for (auto& ds : doorSounds_) {
+        if (ds) {
+            ds->stop();
+            ds.reset();
+        }
+    }
+}
+
+void AudioManager::setCameraAmbienceActive(bool active) {
+    if (!camAmbienceLoaded_) return;
+    bool shouldPlay = active && !powerOutageMode_ && !muted_;
+    camAmbienceActive_ = shouldPlay;
+    applyVolumes();
+    if (shouldPlay) {
+        if (camAmbience_.getStatus() != sf::Sound::Status::Playing) {
+            camAmbience_.play(); // Resumes from exact paused playback position!
+        }
+    } else {
+        if (camAmbience_.getStatus() == sf::Sound::Status::Playing) {
+            camAmbience_.pause(); // Preserves exact playback position!
+        }
+    }
+}
+
+void AudioManager::stopCameraAmbience() {
+    camAmbienceActive_ = false;
+    if (camAmbienceLoaded_ && camAmbience_.getStatus() != sf::Sound::Status::Stopped) {
+        camAmbience_.stop();
+    }
 }
 
 void AudioManager::playJumpscare() {
@@ -425,6 +535,9 @@ void AudioManager::setMuted(bool muted) {
         stopMenuMusic();
         stopAmbient();
         stopMusicBox();
+        stopCameraAmbience();
+        stopDoorSounds();
+        if (camSwitchSound_) camSwitchSound_->stop();
         stopJumpscare();
         stopLoopingEntitySounds();
         for (auto& s : activeSounds_) s.stop();
