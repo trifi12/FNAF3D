@@ -28,24 +28,43 @@ using PFN_BindBuffer    = void(FNN_GL_API*)(unsigned int, GLuint);
 using PFN_BufferData    = void(FNN_GL_API*)(unsigned int, std::ptrdiff_t, const void*, unsigned int);
 using PFN_DeleteBuffers = void(FNN_GL_API*)(GLsizei, const GLuint*);
 
+unsigned int g_glContextEpoch = 1;
+
+bool isValidGLProc(sf::GlFunctionPointer fn) {
+    auto v = reinterpret_cast<std::uintptr_t>(fn);
+    return v > 3u && v != static_cast<std::uintptr_t>(-1);
+}
+
 struct GLBufferProcs {
     PFN_GenBuffers    genBuffers = nullptr;
     PFN_BindBuffer    bindBuffer = nullptr;
     PFN_BufferData    bufferData = nullptr;
     PFN_DeleteBuffers deleteBuffers = nullptr;
-    bool initialized = false;
-    bool supported = false;
+    unsigned int      epoch = 0;
+    bool              supported = false;
 };
 
 const GLBufferProcs& getGLBufferProcs() {
     static GLBufferProcs procs;
-    if (!procs.initialized) {
-        procs.genBuffers    = reinterpret_cast<PFN_GenBuffers>(sf::Context::getFunction("glGenBuffers"));
-        procs.bindBuffer    = reinterpret_cast<PFN_BindBuffer>(sf::Context::getFunction("glBindBuffer"));
-        procs.bufferData    = reinterpret_cast<PFN_BufferData>(sf::Context::getFunction("glBufferData"));
-        procs.deleteBuffers = reinterpret_cast<PFN_DeleteBuffers>(sf::Context::getFunction("glDeleteBuffers"));
-        procs.supported = (procs.genBuffers && procs.bindBuffer && procs.bufferData && procs.deleteBuffers);
-        procs.initialized = true;
+    if (procs.epoch != g_glContextEpoch) {
+        procs.epoch = g_glContextEpoch;
+        auto fGen = sf::Context::getFunction("glGenBuffers");
+        auto fBind = sf::Context::getFunction("glBindBuffer");
+        auto fData = sf::Context::getFunction("glBufferData");
+        auto fDel = sf::Context::getFunction("glDeleteBuffers");
+        if (isValidGLProc(fGen) && isValidGLProc(fBind) && isValidGLProc(fData) && isValidGLProc(fDel)) {
+            procs.genBuffers    = reinterpret_cast<PFN_GenBuffers>(fGen);
+            procs.bindBuffer    = reinterpret_cast<PFN_BindBuffer>(fBind);
+            procs.bufferData    = reinterpret_cast<PFN_BufferData>(fData);
+            procs.deleteBuffers = reinterpret_cast<PFN_DeleteBuffers>(fDel);
+            procs.supported = true;
+        } else {
+            procs.genBuffers = nullptr;
+            procs.bindBuffer = nullptr;
+            procs.bufferData = nullptr;
+            procs.deleteBuffers = nullptr;
+            procs.supported = false;
+        }
     }
     return procs;
 }
@@ -66,23 +85,33 @@ ObjModel::~ObjModel() {
     releaseVBOs();
 }
 
+void ObjModel::bumpContextEpoch() {
+    ++g_glContextEpoch;
+}
+
 void ObjModel::releaseVBOs() {
     const auto& glp = getGLBufferProcs();
     if (glp.supported && sf::Context::getActiveContext() != nullptr) {
         for (auto& b : batches_) {
-            if (b.vboId != 0) {
+            if (b.vboId != 0 && b.vboEpoch == g_glContextEpoch) {
                 GLuint id = static_cast<GLuint>(b.vboId);
                 glp.deleteBuffers(1, &id);
-                b.vboId = 0;
             }
-            b.vboInitialized = false;
+            b.vboId = 0;
+            b.vboEpoch = 0;
+        }
+    } else {
+        for (auto& b : batches_) {
+            b.vboId = 0;
+            b.vboEpoch = 0;
         }
     }
 }
 
 void ObjModel::ensureBatchVBO(const ObjMaterialBatch& batch) const {
-    if (batch.vboInitialized || batch.vertices.empty()) return;
-    batch.vboInitialized = true;
+    if (batch.vboEpoch == g_glContextEpoch || batch.vertices.empty()) return;
+    batch.vboEpoch = g_glContextEpoch;
+    batch.vboId = 0;
     const auto& glp = getGLBufferProcs();
     if (!glp.supported) return;
 
@@ -95,7 +124,12 @@ void ObjModel::ensureBatchVBO(const ObjMaterialBatch& batch) const {
                        batch.vertices.data(),
                        kGLStaticDraw);
         glp.bindBuffer(kGLArrayBuffer, 0);
-        batch.vboId = static_cast<unsigned int>(id);
+        if (glGetError() == GL_NO_ERROR) {
+            batch.vboId = static_cast<unsigned int>(id);
+        } else {
+            glp.deleteBuffers(1, &id);
+            batch.vboId = 0;
+        }
     }
 }
 
@@ -169,7 +203,7 @@ bool ObjModel::loadFromFile(const std::string& path) {
         auto it = batchMap.find(key);
         if (it == batchMap.end()) {
             size_t idx = batches_.size();
-            batches_.push_back({part, mat, {}, 0, false});
+            batches_.push_back({part, mat, {}, 0, 0});
             batchMap[key] = idx;
             return batches_[idx];
         }

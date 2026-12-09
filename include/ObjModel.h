@@ -18,7 +18,7 @@ struct ObjMaterialBatch {
     std::string material;
     std::vector<ObjVertex> vertices;
     mutable unsigned int vboId = 0;
-    mutable bool vboInitialized = false;
+    mutable unsigned int vboEpoch = 0;
 };
 
 struct ObjMtlInfo {
@@ -64,6 +64,7 @@ private:
 
     void loadMtlFile(const std::string& mtlPath, const std::string& objDir);
     void ensureBatchVBO(const ObjMaterialBatch& batch) const;
+    static void bumpContextEpoch();
     void releaseVBOs();
 };
 

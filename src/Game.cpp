@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
@@ -26,11 +27,26 @@ void setPerspective(float fovDeg, float aspect, float zNear, float zFar) {
     float fW = fH * aspect;
     glFrustum(-fW, fW, -fH, fH, zNear, zFar);
 }
+
+void logStage(const char* stage) {
+    std::ofstream out("crash_log.txt", std::ios::app);
+    if (out.is_open()) {
+        out << "[STAGE] " << stage << "
+";
+    }
+}
+
+bool isValidGLProc(sf::GlFunctionPointer fn) {
+    auto v = reinterpret_cast<std::uintptr_t>(fn);
+    return v > 3u && v != static_cast<std::uintptr_t>(-1);
+}
 } // namespace
 
 Game::Game()
     : rng_(std::random_device{}()) {
+    logStage("Game::loadSave");
     loadSave();
+    logStage("Game::applyDisplayMode");
     applyDisplayMode(DisplayMode::Windowed);
 
     fontLoaded_ = font_.openFromFile("assets/fonts/DejaVuSans-Bold.ttf");
@@ -50,11 +66,13 @@ Game::Game()
         staticTex_.setRepeated(true);
     }
 
+    logStage("Game::loadAudio");
     audio_.loadAll("assets/audio");
     world_.loadTextures("assets/textures");
     world_.loadPropModels("assets/models");
     world_.buildFNAF1Pizzeria();
     cameras_.init("assets/textures");
+    logStage("Game::loadModels");
     animatronics_.loadModelsAndTextures("assets/models", "assets/textures");
     flashlightModelLoaded_ = flashlightModel_.loadFromFile("assets/models/flashlight.obj");
 
@@ -75,6 +93,7 @@ Game::Game()
         customPlusRects_[i] = sf::FloatRect({820.f, y}, {44.f, 38.f});
     }
 
+    logStage("Game::ready");
     audio_.startMenuMusic();
 }
 
@@ -119,6 +138,7 @@ void Game::applyDisplayMode(DisplayMode mode) {
         window_.create(desktop, "FIVE NIGHTS AT NIGHTMARES", sf::Style::Default, sf::State::Fullscreen, ctx);
     }
 
+    ObjModel::bumpContextEpoch();
     window_.setVerticalSyncEnabled(true);
     window_.setKeyRepeatEnabled(false);
     setupViewport();
@@ -158,13 +178,14 @@ void Game::unbindSfmlGLState() {
     using PFN_BindBuf = void(FNN_GL_API*)(unsigned int, GLuint);
     using PFN_UseProg = void(FNN_GL_API*)(GLuint);
 
-    static auto pBindVAO = reinterpret_cast<PFN_BindVAO>(sf::Context::getFunction("glBindVertexArray"));
-    static auto pBindBuf = reinterpret_cast<PFN_BindBuf>(sf::Context::getFunction("glBindBuffer"));
-    static auto pUseProg = reinterpret_cast<PFN_UseProg>(sf::Context::getFunction("glUseProgram"));
+    auto fVAO  = sf::Context::getFunction("glBindVertexArray");
+    auto fBuf  = sf::Context::getFunction("glBindBuffer");
+    auto fProg = sf::Context::getFunction("glUseProgram");
 
-    if (pUseProg) pUseProg(0);
-    if (pBindVAO) pBindVAO(0);
-    if (pBindBuf) {
+    if (isValidGLProc(fProg)) reinterpret_cast<PFN_UseProg>(fProg)(0);
+    if (isValidGLProc(fVAO))  reinterpret_cast<PFN_BindVAO>(fVAO)(0);
+    if (isValidGLProc(fBuf)) {
+        auto pBindBuf = reinterpret_cast<PFN_BindBuf>(fBuf);
         pBindBuf(0x8892u, 0); // GL_ARRAY_BUFFER
         pBindBuf(0x8893u, 0); // GL_ELEMENT_ARRAY_BUFFER
     }
@@ -206,6 +227,7 @@ void Game::beginNightWithIntro(int night, bool custom) {
 }
 
 void Game::startNight(int night, bool custom) {
+    logStage("Game::startNight");
     isCustomNight_ = custom;
     currentNight_ = std::clamp(night, 1, 6);
     world_.buildFNAF1Pizzeria();
@@ -898,9 +920,10 @@ void Game::update(float dt) {
 }
 
 void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode) {
+    static bool s_logged3D = false;
+    if (!s_logged3D) { logStage("Game::render3DWorld(first)"); s_logged3D = true; }
+    window_.pushGLStates();
     unbindSfmlGLState();
-    glPushAttrib(GL_ALL_ATTRIB_BITS);
-    glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS);
 
     auto sz = window_.getSize();
     glViewport(0, 0, static_cast<GLsizei>(sz.x), static_cast<GLsizei>(sz.y));
@@ -999,15 +1022,14 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glDisable(GL_LIGHT0);
     glDisable(GL_LIGHT1);
     glDisable(GL_DEPTH_TEST);
+    glDisable(GL_COLOR_MATERIAL);
     glBindTexture(GL_TEXTURE_2D, 0);
-    glPopClientAttrib();
-    glPopAttrib();
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
     unbindSfmlGLState();
-    window_.resetGLStates();
+    window_.popGLStates();
     window_.setView(uiView_);
 }
 
@@ -1081,9 +1103,8 @@ void Game::render() {
             window_.draw(pSub);
         }
     } else if (screen_ == Screen::Jumpscare) {
+        window_.pushGLStates();
         unbindSfmlGLState();
-        glPushAttrib(GL_ALL_ATTRIB_BITS);
-        glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS);
 
         auto sz = window_.getSize();
         glViewport(0, 0, static_cast<GLsizei>(sz.x), static_cast<GLsizei>(sz.y));
@@ -1112,14 +1133,12 @@ void Game::render() {
         glDisable(GL_LIGHT0);
         glDisable(GL_DEPTH_TEST);
         glBindTexture(GL_TEXTURE_2D, 0);
-        glPopClientAttrib();
-        glPopAttrib();
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
         unbindSfmlGLState();
-        window_.resetGLStates();
+        window_.popGLStates();
         window_.setView(uiView_);
     } else if (screen_ == Screen::SixAMSequence) {
         renderSixAMSequence();

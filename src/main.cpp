@@ -7,6 +7,24 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
+
+namespace {
+#ifdef _WIN32
+LONG WINAPI fnnUnhandledExceptionFilter(EXCEPTION_POINTERS* info) {
+    std::ofstream err("crash_log.txt", std::ios::app);
+    DWORD code = (info && info->ExceptionRecord) ? info->ExceptionRecord->ExceptionCode : 0;
+    void* addr = (info && info->ExceptionRecord) ? info->ExceptionRecord->ExceptionAddress : nullptr;
+    err << "SEH Fatal Exception: code=0x" << std::hex << code << " addr=" << addr << std::dec << "\n";
+    err.flush();
+
+    std::ostringstream msg;
+    msg << "A fatal error occurred (0x" << std::hex << code << ").\nDetails saved to crash_log.txt";
+    MessageBoxA(nullptr, msg.str().c_str(), "FIVE NIGHTS AT NIGHTMARES - Crash", MB_ICONERROR | MB_OK);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
+} // namespace
 
 int main() {
 #ifdef _WIN32
@@ -16,7 +34,13 @@ int main() {
         std::error_code ec;
         std::filesystem::current_path(p.parent_path(), ec);
     }
+    SetUnhandledExceptionFilter(fnnUnhandledExceptionFilter);
 #endif
+
+    {
+        std::ofstream clr("crash_log.txt", std::ios::trunc);
+        clr << "[BOOT] Starting FIVE NIGHTS AT NIGHTMARES\n";
+    }
 
     try {
         fnn::Game game;
