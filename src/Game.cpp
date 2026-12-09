@@ -176,10 +176,12 @@ void Game::unbindSfmlGLState() {
     using PFN_BindVAO = void(FNN_GL_API*)(GLuint);
     using PFN_BindBuf = void(FNN_GL_API*)(unsigned int, GLuint);
     using PFN_UseProg = void(FNN_GL_API*)(GLuint);
+    using PFN_DisableVAA = void(FNN_GL_API*)(GLuint);
 
     auto fVAO  = sf::Context::getFunction("glBindVertexArray");
     auto fBuf  = sf::Context::getFunction("glBindBuffer");
     auto fProg = sf::Context::getFunction("glUseProgram");
+    auto fDisVAA = sf::Context::getFunction("glDisableVertexAttribArray");
 
     if (isValidGLProc(fProg)) reinterpret_cast<PFN_UseProg>(fProg)(0);
     if (isValidGLProc(fVAO))  reinterpret_cast<PFN_BindVAO>(fVAO)(0);
@@ -188,6 +190,16 @@ void Game::unbindSfmlGLState() {
         pBindBuf(0x8892u, 0); // GL_ARRAY_BUFFER
         pBindBuf(0x8893u, 0); // GL_ELEMENT_ARRAY_BUFFER
     }
+    if (isValidGLProc(fDisVAA)) {
+        auto pDis = reinterpret_cast<PFN_DisableVAA>(fDisVAA);
+        for (GLuint i = 0; i < 8; ++i) pDis(i);
+    }
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDisableClientState(GL_NORMAL_ARRAY);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_INDEX_ARRAY);
+    glDisableClientState(GL_EDGE_FLAG_ARRAY);
 }
 
 std::string Game::getDisplayModeLabel() const {
@@ -989,6 +1001,8 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
         glDisable(GL_LIGHT1);
     }
 
+    static bool s_loggedSteps = false;
+    if (!s_loggedSteps) logStage("render3DWorld::flashlight");
     if (!cameraLightMode && flashlightModelLoaded_) {
         float bobY = std::sin(headBob_) * 0.008f * walkBlend_;
         glPushMatrix();
@@ -1003,8 +1017,11 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glRotatef(camYaw, 0.f, 1.f, 0.f);
     glTranslatef(-camPos.x, -camPos.y, -camPos.z);
 
+    if (!s_loggedSteps) logStage("render3DWorld::world");
     world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_);
+    if (!s_loggedSteps) logStage("render3DWorld::animatronics");
     animatronics_.renderAll3D();
+    if (!s_loggedSteps) { logStage("render3DWorld::done"); s_loggedSteps = true; }
 
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_LIGHTING);

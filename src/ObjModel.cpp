@@ -323,6 +323,9 @@ void ObjModel::render(const AnimatronicPalette& palette,
         glRotatef(6.5f, 1.f, 0.f, 0.f);
     }
 
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_INDEX_ARRAY);
+    glDisableClientState(GL_EDGE_FLAG_ARRAY);
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -424,6 +427,9 @@ void ObjModel::renderProp(float uniformScale) const {
     glPushMatrix();
     glScalef(uniformScale, uniformScale, uniformScale);
 
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_INDEX_ARRAY);
+    glDisableClientState(GL_EDGE_FLAG_ARRAY);
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
