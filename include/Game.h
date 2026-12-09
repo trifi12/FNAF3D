@@ -112,6 +112,7 @@ private:
     float victoryTimer_ = 0.f;
     static constexpr float kVictoryDuration = 11.0f;
     int killerIdx_ = 0;
+    int deathTipCount_ = 0;
     std::string killerName_;
     int menuIdx_ = 0;
     int settingsRow_ = 0;
@@ -152,6 +153,7 @@ private:
     void renderSixAMSequence();
     void renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items);
     std::string getDisplayModeLabel() const;
+    std::string getDeathTip() const;
     void updateSliderFromMouse(sf::Vector2f uiPos);
 };
 

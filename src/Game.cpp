@@ -285,11 +285,13 @@ void Game::triggerShock() {
         // Shocking at Stage 1, 2, or 3 fails and immediately triggers Withered Bonnie's jumpscare!
         killerIdx_ = 1;
         killerName_ = "WITHERED BONNIE";
+        ++deathTipCount_;
         jumpscareTimer_ = kJumpscareDuration;
         screen_ = Screen::Jumpscare;
         cameras_.close();
         audio_.stopLoopingEntitySounds();
         audio_.stopMusicBox();
+        audio_.stopAmbient();
         audio_.playJumpscare();
         setMouseLocked(false);
     }
@@ -471,6 +473,12 @@ void Game::processEvents() {
                     if (!powerOutage_ && cameras_.isOpen() && cameras_.getCurrentCam() == CamId::CAM_5) {
                         triggerShock();
                     }
+                } else if (kp->code == sf::Keyboard::Key::V) {
+                    if (!powerOutage_ && cameras_.isOpen() && cameras_.getCurrentCam() == CamId::CAM_6) {
+                        if (animatronics_.triggerReverseMusicBox(audio_)) {
+                            audio_.play("cam_switch", AudioBus::SFX, 65.f, 0.78f);
+                        }
+                    }
                 } else if (kp->code == sf::Keyboard::Key::Q || kp->code == sf::Keyboard::Key::T) {
                     if (!powerOutage_) {
                         auto& doors = world_.getDoors();
@@ -625,11 +633,16 @@ void Game::processEvents() {
                     }
                 } else if (screen_ == Screen::Playing && cameras_.isOpen()) {
                     bool shockReq = false;
+                    bool reverseReq = false;
                     bool wasCamLight = cameras_.isFlashlightOn();
                     CamId prevCam = cameras_.getCurrentCam();
-                    if (cameras_.handleClick(uiPos, shockReq)) {
+                    if (cameras_.handleClick(uiPos, shockReq, reverseReq)) {
                         if (shockReq) {
                             triggerShock();
+                        } else if (reverseReq) {
+                            if (animatronics_.triggerReverseMusicBox(audio_)) {
+                                audio_.play("cam_switch", AudioBus::SFX, 65.f, 0.78f);
+                            }
                         } else {
                             bool nowCamLight = cameras_.isFlashlightOn();
                             if (wasCamLight != nowCamLight) {
@@ -637,6 +650,25 @@ void Game::processEvents() {
                             }
                             if (cameras_.getCurrentCam() != prevCam) {
                                 audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.0f);
+                            }
+                        }
+                    }
+                } else if (screen_ == Screen::Playing && !cameras_.isOpen() && mouseLocked_ && !powerOutage_) {
+                    // Direct click on wall-mounted Office door control panels
+                    float yr = playerYaw_ * (kPi / 180.f);
+                    float pr = playerPitch_ * (kPi / 180.f);
+                    sf::Vector3f look{std::sin(yr) * std::cos(pr), std::sin(pr), -std::cos(yr) * std::cos(pr)};
+                    auto& doors = world_.getDoors();
+                    for (size_t i = 0; i < doors.size(); ++i) {
+                        sf::Vector3f ppos = world_.getDoorPanelPos(i);
+                        sf::Vector3f dvec{ppos.x - playerPos_.x, ppos.y - eyeHeight_, ppos.z - playerPos_.y};
+                        float dlen = std::sqrt(dvec.x * dvec.x + dvec.y * dvec.y + dvec.z * dvec.z);
+                        if (dlen < 3.4f && dlen > 0.1f) {
+                            float dot = (look.x * dvec.x + look.y * dvec.y + look.z * dvec.z) / dlen;
+                            if (dot > 0.80f && (battery_ > 1.f || doors[i].closed)) {
+                                doors[i].closed = !doors[i].closed;
+                                audio_.play3D("door_slam", AudioBus::SFX, {doors[i].x, 1.5f, doors[i].z}, 85.f, 1.0f);
+                                break;
                             }
                         }
                     }
@@ -815,6 +847,15 @@ void Game::update(float dt) {
                 interactPrompt_ = "[E] INSERT BATTERY INTO FUSE BOX (" + std::to_string(installedBatteries_) + "/3)";
             }
         }
+    } else if (!cameras_.isOpen()) {
+        const auto& doors = world_.getDoors();
+        for (size_t i = 0; i < doors.size(); ++i) {
+            sf::Vector3f ppos = world_.getDoorPanelPos(i);
+            if (std::hypot(playerPos_.x - ppos.x, playerPos_.y - ppos.z) < 2.6f) {
+                interactPrompt_ = std::string("[E / CLICK] ") + (doors[i].closed ? "OPEN " : "CLOSE ") + doors[i].sideName;
+                break;
+            }
+        }
     }
 
     if (!powerOutage_) {
@@ -900,11 +941,13 @@ void Game::update(float dt) {
     if (ev.killerModelIndex >= 0) {
         killerIdx_ = ev.killerModelIndex;
         killerName_ = ev.killerName;
+        ++deathTipCount_;
         jumpscareTimer_ = kJumpscareDuration;
         screen_ = Screen::Jumpscare;
         cameras_.close();
         audio_.stopLoopingEntitySounds();
         audio_.stopMusicBox();
+        audio_.stopAmbient();
         audio_.playJumpscare();
         setMouseLocked(false);
         return;
@@ -1069,7 +1112,7 @@ void Game::render() {
             const auto& node = cameras_.getCurrentNode();
             render3DWorld(node.pos, node.yawDeg, node.pitchDeg, 68.f, cameras_.isFlashlightOn(), true);
             if (fontLoaded_) {
-                cameras_.renderOverlay(window_, font_, musicBox_, windingMusicBox_);
+                cameras_.renderOverlay(window_, font_, musicBox_, windingMusicBox_, audio_.isReverseMusicBoxActive(), animatronics_.isChicaInKitchen(), animatronics_.getBonnieStage());
             }
         } else {
             float bobY = std::sin(headBob_) * 0.032f * walkBlend_;
@@ -1161,7 +1204,7 @@ void Game::render() {
     } else if (screen_ == Screen::GameOver) {
         renderEndScreen("GAME OVER",
                         "KILLED BY " + killerName_ + (isCustomNight_ ? " (CUSTOM NIGHT)" : (" ON NIGHT " + std::to_string(currentNight_))),
-                        {"[ENTER / R]  RETRY", "[ESC]        MAIN MENU"});
+                        {getDeathTip(), "", "[ENTER / R]  RETRY", "[ESC]        MAIN MENU"});
     } else if (screen_ == Screen::NightCompleted) {
         renderEndScreen("6:00 AM", "NIGHT " + std::to_string(currentNight_) + " SURVIVED",
                         {"[ENTER / SPACE]  PROCEED TO NIGHT " + std::to_string(currentNight_ + 1), "[ESC]            MAIN MENU"});
@@ -1333,7 +1376,7 @@ void Game::renderPreNightIntro() {
     const std::array<std::string, 6> rightCol = {
         "SPACE - Monitor / Cameras",
         "X - Shock Bonnie (CAM 5)",
-        "R / Hold Click - Wind Music Box (CAM 6)",
+        "R / V - Wind / Reverse Music Box (CAM 6)",
         "1 - 9 - Quick Switch Cameras",
         "L / TAB - Lock / Unlock Aim",
         "ESC - Pause / Return to Menu"
@@ -1403,7 +1446,7 @@ void Game::renderPreNightIntro() {
 
     drawKey(kx, ky + 126.f, 82.f, 36.f, "SHIFT", true);
     const std::array<std::pair<std::string, bool>, 7> r3 = {{
-        {"Z", false}, {"X", true}, {"C", true}, {"V", false}, {"B", false}, {"N", false}, {"M", false}
+        {"Z", false}, {"X", true}, {"C", true}, {"V", true}, {"B", false}, {"N", false}, {"M", false}
     }};
     for (size_t i = 0; i < r3.size(); ++i) {
         drawKey(kx + 88.f + static_cast<float>(i) * 42.f, ky + 126.f, 36.f, 36.f, r3[i].first, r3[i].second);
@@ -1555,7 +1598,7 @@ void Game::renderTutorial() {
         heading = "NIGHTMARE CHICA  &  NIGHTMARE FOXY";
         body =
             "- NIGHTMARE CHICA:\n"
-            "  Wind the Music Box on CAM 6 (Hold Click on Wind button or hold [R]).\n"
+            "  Wind the Music Box on CAM 6 ([R]) or use [V] REVERSE MUSIC BOX to recall her.\n"
             "  Chica roams the pizzeria. If you shine your flashlight on her, you have 2.0s to\n"
             "  turn it off before she charges! Closing the Right Door against her triggers a\n"
             "  Cupcake escape inside the Office - do not rely on the Right Door to block Chica.\n\n"
@@ -1742,6 +1785,34 @@ void Game::renderHUD() {
             window_.draw(ml);
         }
     }
+}
+
+std::string Game::getDeathTip() const {
+    static const std::array<std::array<const char*, 3>, 4> kTips = {{
+        {{
+            "TIP: Listen for Freddles audio — Freddy often lurks behind you.",
+            "TIP: Shine your flashlight directly onto Freddy's face for 3.0s to repel him.",
+            "TIP: Repelling Nightmare Freddy advances the clock by +1 Hour."
+        }},
+        {{
+            "TIP: Monitor Bonnie's Stage Indicator on the security camera feed (Stage 1 to 4).",
+            "TIP: Shock Bonnie on CAM 5 [X] only when he reaches Stage 4 and your light flickers.",
+            "TIP: Shocking Bonnie too early on Stages 1-3 triggers an instant jumpscare."
+        }},
+        {{
+            "TIP: Turn OFF your flashlight within 2.0s if you shine it on Chica while she roams.",
+            "TIP: Use REVERSE MUSIC BOX [V] on CAM 6 to recall Chica back to the Kitchen.",
+            "TIP: Do not rely on the Right Door against Chica — her Cupcake can slip inside."
+        }},
+        {{
+            "TIP: Watch Pirate Cove (CAM 1C) — when curtains open fully, Foxy is about to sprint.",
+            "TIP: Shut the Left Door [Q] before Nightmare Foxy reaches the Office.",
+            "TIP: If Foxy enters the Office, shine your flashlight on him for 3.0s (costs 25% power)."
+        }}
+    }};
+    int who = std::clamp(killerIdx_, 0, 3);
+    int idx = std::max(0, deathTipCount_ - 1) % 3;
+    return kTips[static_cast<size_t>(who)][static_cast<size_t>(idx)];
 }
 
 void Game::renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items) {

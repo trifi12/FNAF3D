@@ -43,6 +43,7 @@ enum class ChicaState {
     Alerted,
     AggressivePursuit,
     RecoveryWindow,
+    ReturningNotice,
     ReturningToKitchen,
     Hunting
 };
@@ -68,9 +69,13 @@ public:
     static constexpr float kChicaRecoveryDuration = 5.0f;
     static constexpr float kBonnieFlickerDuration = 3.0f;
 
+    AnimatronicManager();
+    ~AnimatronicManager();
+
     bool loadModelsAndTextures(const std::string& modelDir, const std::string& texDir);
     void reset(int night, const CustomDifficulty* customDiff = nullptr);
     bool tryShockBonnie(int night);
+    bool triggerReverseMusicBox(AudioManager& audio);
     void setPowerOutage(bool out, int night);
 
     AIUpdateEvents update(float dt,
@@ -94,6 +99,10 @@ public:
     FoxyStage getFoxyStage() const { return foxyStage_; }
     ChicaState getChicaState() const { return chicaState_; }
     FreddyState getFreddyState() const { return freddyState_; }
+    bool isChicaReturning() const {
+        return chicaState_ == ChicaState::ReturningNotice || chicaState_ == ChicaState::ReturningToKitchen;
+    }
+    bool isChicaInKitchen() const { return chicaState_ == ChicaState::InKitchen; }
     float getFreddyCycleTimer() const { return freddyCycleTimer_; }
     bool isFlashlightFlickering() const { return bonnieStage_ == BonnieStage::Stage4_FlickerWarning; }
     bool isOfficeLightFlickering() const { return cupcakeActive_; }
@@ -116,40 +125,52 @@ private:
     bool powerOutage_ = false;
     float elapsedAi_ = 0.f;
 
+    // Single-instance Foxy lifecycle guard
+    bool foxyInstanceValid_ = false;
+    void transitionFoxyStage(FoxyStage next);
+    bool validateSingleFoxyInstance() const;
+
     // 1. Freddy (85s Cycle + Lurking + 3s Face Flash + Freddles Audio)
     FreddyState freddyState_ = FreddyState::Dormant;
     sf::Vector2f freddyPos_{16.0f, 2.0f};
     sf::Vector2f freddyGoal_{16.0f, 9.2f};
     float freddyYaw_ = 0.f;
     float freddyWalkCycle_ = 0.f;
-    float freddyPrevSin_ = 0.f;
+    float freddyWalkBlend_ = 0.f;
+    float freddyChaseBlend_ = 0.f;
     float freddyCycleTimer_ = 85.0f;
     float freddyFaceFlashTimer_ = 0.f;
     bool freddyTwitching_ = false;
     std::vector<sf::Vector2f> roamSpots_;
 
-    // 2. Foxy (4-Stage + Running Sound + Office Search + 3s Flash Defense)
+    // 2. Foxy (Single Persistent Instance: 4-Stage + Running + Office Search + Return)
     FoxyStage foxyStage_ = FoxyStage::Stage1_CurtainsClosed;
     float foxyStageTimer_ = 28.f;
     sf::Vector2f foxyPos_{3.1f, 12.9f};
     sf::Vector2f foxyGoal_{11.0f, 28.3f};
     float foxyYaw_ = 90.f;
     float foxyWalkCycle_ = 0.f;
-    float foxyPrevSin_ = 0.f;
+    float foxyWalkBlend_ = 0.f;
+    float foxyChaseBlend_ = 0.f;
+    float foxyJawOpen_ = 0.f;
+    float foxyArmPitch_ = -8.f;
     float foxyY_ = 0.35f;
     float foxyStepT_ = 0.f;
     float foxyFlashTimer_ = 0.f;
     bool foxyBlockedOnce_ = false;
 
-    // 3. Chica (Free-Roam + Alert 2s + Pursuit + Right Door Cupcake)
+    // 3. Chica (Free-Roam + Alert 2s + Pursuit + Reverse Music Box Return + Right Door Cupcake)
     sf::Vector2f chicaPos_{24.8f, 19.8f};
     sf::Vector2f chicaGoal_{25.0f, 19.5f};
     float chicaYaw_ = 0.f;
     float chicaWalkCycle_ = 0.f;
-    float chicaPrevSin_ = 0.f;
+    float chicaWalkBlend_ = 0.f;
+    float chicaChaseBlend_ = 0.f;
+    float chicaArmRaise_ = -8.f;
     float chicaIdleTimer_ = 2.0f;
     float chicaRoamTimer_ = 14.0f;
     float chicaAlertTimer_ = 0.f;
+    float chicaNoticeTimer_ = 0.f;
     float chicaLookYaw_ = 0.f;
     float chicaLookPitch_ = 0.f;
     bool chicaMovingInKitchen_ = false;
@@ -168,7 +189,10 @@ private:
     sf::Vector2f bonnieGoal_{15.0f, 28.2f};
     float bonnieYaw_ = 85.f;
     float bonnieWalkCycle_ = 0.f;
-    float bonniePrevSin_ = 0.f;
+    float bonnieWalkBlend_ = 0.f;
+    float bonnieChaseBlend_ = 0.f;
+    float bonnieHeadPitch_ = -24.f;
+    float bonnieArmRPitch_ = -6.f;
     float bonnieStageTimer_ = 32.f;
     float bonnieFlickerTimer_ = 0.f;
     BonnieStage bonnieStage_ = BonnieStage::Stage1_HeadDown;

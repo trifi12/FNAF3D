@@ -111,24 +111,24 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallSegment(11.2f, 0.4f, 11.5f, 3.5f, 1);
     addWallSegment(20.5f, 0.4f, 20.8f, 3.5f, 1);
     addBox(11.5f, 0.f, 0.4f, 9.0f, 0.48f, 3.1f, 2, true);
-    addBox(11.5f, 0.48f, 0.4f, 0.75f, 3.60f, 2.8f, 1, true);
-    addBox(19.75f, 0.48f, 0.4f, 0.75f, 3.60f, 2.8f, 1, true);
+    addBox(11.5f, 0.48f, 0.4f, 0.75f, 4.00f, 2.8f, 1, true);
+    addBox(19.75f, 0.48f, 0.4f, 0.75f, 4.00f, 2.8f, 1, true);
     addBox(15.95f, 0.48f, 3.0f, 0.10f, 1.45f, 0.10f, 3, false);
 
     // 2. DINING AREA (x: 6.0..26.0, z: 3.5..16.5)
     addWallSegment(5.7f, 3.2f, 11.5f, 3.5f, 0);
     addWallSegment(20.5f, 3.2f, 26.3f, 3.5f, 0);
-    addWallSegment(5.7f, 3.5f, 6.0f, 5.5f, 0);
-    addWallSegment(5.7f, 7.7f, 6.0f, 11.8f, 0);
-    addWallSegment(5.7f, 14.0f, 6.0f, 16.5f, 0);
+    addWallSegment(5.7f, 3.5f, 6.0f, 5.3f, 0);
+    addWallSegment(5.7f, 7.9f, 6.0f, 11.6f, 0);
+    addWallSegment(5.7f, 14.2f, 6.0f, 16.5f, 0);
     addWallSegment(26.0f, 3.5f, 26.3f, 4.2f, 0);
     addWallSegment(26.0f, 6.5f, 26.3f, 11.5f, 0);
     addWallSegment(26.0f, 13.8f, 26.3f, 16.5f, 0);
     addWallSegment(5.7f, 16.5f, 6.2f, 16.8f, 0);
     addWallSegment(8.3f, 16.5f, 8.8f, 16.8f, 0);
     addWallSegment(11.8f, 16.5f, 18.2f, 16.8f, 0);
-    addWallSegment(21.2f, 16.5f, 23.4f, 16.8f, 0);
-    addWallSegment(25.6f, 16.5f, 26.3f, 16.8f, 0);
+    addWallSegment(21.2f, 16.5f, 23.2f, 16.8f, 0);
+    addWallSegment(25.8f, 16.5f, 26.3f, 16.8f, 0);
 
     addDetailedTable(10.5f, 7.0f);
     addDetailedTable(16.0f, 7.0f);
@@ -213,8 +213,8 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallSegment(8.5f, 16.8f, 8.8f, 25.0f, 0);
     addWallSegment(8.5f, 27.3f, 8.8f, 36.8f, 0);
     addWallSegment(11.8f, 16.8f, 12.1f, 27.1f, 0);
-    addWallSegment(11.8f, 29.5f, 12.1f, 33.4f, 0);
-    addWallSegment(11.8f, 35.6f, 12.1f, 36.8f, 0); // Doorway to Power Room at z=33.4..35.6
+    addWallSegment(11.8f, 29.5f, 12.1f, 33.2f, 0);
+    addWallSegment(11.8f, 35.8f, 12.1f, 36.8f, 0); // Doorway to Power Room at z=33.2..35.8
     addWallSegment(8.5f, 36.8f, 12.1f, 37.1f, 0);  // West Hall South End
     // Supply Closet (x: 4.5..8.5, z: 24.5..30.5)
     addWallSegment(4.2f, 24.2f, 8.5f, 24.5f, 0);
@@ -225,8 +225,8 @@ void WorldMap::buildFNAF1Pizzeria() {
 
     // 11. EAST HALL (x: 18.2..21.2, z: 16.8..36.8) & PARTY/MAINT ROOM
     addWallSegment(17.9f, 16.8f, 18.2f, 27.1f, 0);
-    addWallSegment(17.9f, 29.5f, 18.2f, 33.4f, 0);
-    addWallSegment(17.9f, 35.6f, 18.2f, 36.8f, 0); // Doorway to Power Room at z=33.4..35.6
+    addWallSegment(17.9f, 29.5f, 18.2f, 33.2f, 0);
+    addWallSegment(17.9f, 35.8f, 18.2f, 36.8f, 0); // Doorway to Power Room at z=33.2..35.8
     addWallSegment(21.2f, 16.8f, 21.5f, 26.0f, 0);
     addWallSegment(21.2f, 28.4f, 21.5f, 36.8f, 0);
     addWallSegment(17.9f, 36.8f, 21.5f, 37.1f, 0); // East Hall South End
@@ -459,6 +459,15 @@ bool WorldMap::hasLineOfSight(float x1, float z1, float x2, float z2) const {
     return true;
 }
 
+sf::Vector3f WorldMap::getDoorPanelPos(size_t idx) const {
+    if (idx >= doors_.size()) return {15.0f, 1.35f, 28.3f};
+    const auto& d = doors_[idx];
+    bool isLeft = (d.x < 15.f);
+    float px = isLeft ? 12.19f : 17.81f;
+    float pz = d.z + d.width * 0.5f + 0.45f; // 29.95f, flush beside door frame
+    return {px, 1.33f, pz};
+}
+
 void WorldMap::update(float dt, int foxyStage) {
     for (auto& d : doors_) {
         float target = d.closed ? 1.f : 0.f;
@@ -593,36 +602,91 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
         drawTexturedBox(b.x, b.y, b.z, b.sx, b.sy, b.sz, t);
     }
 
-    // Dynamic Pirate Cove Curtains (z=11.8..14.0 at x=5.82)
+    // Dynamic Pirate Cove Curtains (z=11.6..14.2 at x=5.82)
     {
-        float halfSpan = 1.15f;
-        float panelW = std::max(0.18f, halfSpan * (1.f - curtainOpenAnim_));
-        drawTexturedBox(5.78f, 0.f, 11.75f, 0.14f, kDoorH, panelW, texCurtain_);
-        drawTexturedBox(5.78f, 0.f, 14.05f - panelW, 0.14f, kDoorH, panelW, texCurtain_);
+        float halfSpan = 1.35f;
+        float panelW = std::max(0.20f, halfSpan * (1.f - curtainOpenAnim_));
+        drawTexturedBox(5.78f, 0.f, 11.55f, 0.14f, kDoorH, panelW, texCurtain_);
+        drawTexturedBox(5.78f, 0.f, 14.25f - panelW, 0.14f, kDoorH, panelW, texCurtain_);
     }
 
-    // Blast Doors + Illuminated Wall Buttons
+    // Blast Doors + Steel Architectural Door Frames + Wall-Mounted Control Panels
     for (const auto& d : doors_) {
+        const float zMin = d.z - d.width * 0.5f;
+        const float zMax = d.z + d.width * 0.5f;
+        const bool isLeft = (d.x < 15.f);
+
+        // Structural steel door frame (north jamb, south jamb, lintel header, inner trim)
+        drawTexturedBox(d.x - 0.19f, 0.f, zMin - 0.14f, 0.38f, kDoorH, 0.15f, texDoor_);
+        drawTexturedBox(d.x - 0.19f, 0.f, zMax - 0.01f, 0.38f, kDoorH, 0.15f, texDoor_);
+        drawTexturedBox(d.x - 0.21f, kDoorH, zMin - 0.16f, 0.42f, 0.24f, d.width + 0.32f, texDoor_);
+        drawTexturedBox(d.x - 0.22f, 0.f, zMin - 0.02f, 0.44f, 0.03f, d.width + 0.04f, texDoor_);
+
         if (d.anim > 0.01f) {
             float h = kDoorH * d.anim;
-            drawTexturedBox(d.x - 0.14f, kDoorH - h, d.z - d.width * 0.5f, 0.28f, h, d.width, texDoor_);
+            drawTexturedBox(d.x - 0.14f, kDoorH - h, zMin, 0.28f, h, d.width, texDoor_);
         }
+
+        // Wall-mounted steel control panel anchored flush onto interior Office wall
+        const float wallInnerX = isLeft ? 12.10f : 17.90f;
+        const float boxX = isLeft ? wallInnerX : (wallInnerX - 0.08f);
+        const float panelZ = zMax + 0.26f;
+        // Main housing box & top/bottom structural brackets
+        drawTexturedBox(boxX, 1.04f, panelZ, 0.08f, 0.64f, 0.38f, texDoor_);
+        drawTexturedBox(isLeft ? wallInnerX : (wallInnerX - 0.095f), 1.66f, panelZ - 0.02f, 0.095f, 0.04f, 0.42f, texDoor_);
+        drawTexturedBox(isLeft ? wallInnerX : (wallInnerX - 0.095f), 1.01f, panelZ - 0.02f, 0.095f, 0.04f, 0.42f, texDoor_);
+
+        // Illuminated physical push-button & status LED on panel face
         glDisable(GL_TEXTURE_2D);
+        float zeroEmit[4] = {0.f, 0.f, 0.f, 1.f};
         float emitD[4] = {
-            powerOutage ? 0.05f : (d.closed ? 0.95f : 0.10f),
-            powerOutage ? 0.05f : (d.closed ? 0.10f : 0.95f),
-            powerOutage ? 0.05f : 0.12f,
+            powerOutage ? 0.04f : (d.closed ? 0.95f : 0.10f),
+            powerOutage ? 0.04f : (d.closed ? 0.10f : 0.92f),
+            powerOutage ? 0.04f : 0.14f,
             1.f
         };
-        glMaterialfv(GL_FRONT, GL_EMISSION, emitD);
-        glColor3f(emitD[0], emitD[1], emitD[2]);
-        float lx = (d.x < 15.f) ? (d.x + 0.34f) : (d.x - 0.44f);
+        float faceX = isLeft ? (wallInnerX + 0.085f) : (wallInnerX - 0.085f);
+        float btnDepth = isLeft ? 0.028f : -0.028f;
+        float nrmX = isLeft ? 1.f : -1.f;
+
+        // Recessed button bezel (dark metallic border)
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zeroEmit);
+        glColor3f(0.14f, 0.14f, 0.16f);
         glBegin(GL_QUADS);
-        glVertex3f(lx, 1.25f, d.z + d.width * 0.5f + 0.06f);
-        glVertex3f(lx + 0.10f, 1.25f, d.z + d.width * 0.5f + 0.06f);
-        glVertex3f(lx + 0.10f, 1.50f, d.z + d.width * 0.5f + 0.06f);
-        glVertex3f(lx, 1.50f, d.z + d.width * 0.5f + 0.06f);
+        glNormal3f(nrmX, 0.f, 0.f);
+        glVertex3f(faceX, 1.15f, panelZ + 0.06f);
+        glVertex3f(faceX, 1.15f, panelZ + 0.32f);
+        glVertex3f(faceX, 1.47f, panelZ + 0.32f);
+        glVertex3f(faceX, 1.47f, panelZ + 0.06f);
         glEnd();
+
+        // Physical glowing button cap protruding slightly from bezel
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, emitD);
+        glColor3f(emitD[0], emitD[1], emitD[2]);
+        float btnX = faceX + btnDepth;
+        float bz0 = panelZ + 0.09f, bz1 = panelZ + 0.29f;
+        float by0 = 1.18f, by1 = 1.44f;
+        glBegin(GL_QUADS);
+        // Front face
+        glNormal3f(nrmX, 0.f, 0.f);
+        glVertex3f(btnX, by0, bz0); glVertex3f(btnX, by0, bz1);
+        glVertex3f(btnX, by1, bz1); glVertex3f(btnX, by1, bz0);
+        // Side caps
+        glVertex3f(faceX, by0, bz0); glVertex3f(btnX, by0, bz0);
+        glVertex3f(btnX, by1, bz0); glVertex3f(faceX, by1, bz0);
+        glVertex3f(faceX, by0, bz1); glVertex3f(btnX, by0, bz1);
+        glVertex3f(btnX, by1, bz1); glVertex3f(faceX, by1, bz1);
+        glVertex3f(faceX, by1, bz0); glVertex3f(btnX, by1, bz0);
+        glVertex3f(btnX, by1, bz1); glVertex3f(faceX, by1, bz1);
+        glVertex3f(faceX, by0, bz0); glVertex3f(btnX, by0, bz0);
+        glVertex3f(btnX, by0, bz1); glVertex3f(faceX, by0, bz1);
+        // Top status LED bar
+        glVertex3f(faceX + (isLeft ? 0.006f : -0.006f), 1.54f, panelZ + 0.08f);
+        glVertex3f(faceX + (isLeft ? 0.006f : -0.006f), 1.54f, panelZ + 0.30f);
+        glVertex3f(faceX + (isLeft ? 0.006f : -0.006f), 1.60f, panelZ + 0.30f);
+        glVertex3f(faceX + (isLeft ? 0.006f : -0.006f), 1.60f, panelZ + 0.08f);
+        glEnd();
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zeroEmit);
         glEnable(GL_TEXTURE_2D);
     }
 

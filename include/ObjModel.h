@@ -34,24 +34,37 @@ struct AnimatronicPalette {
     sf::Color eye{255, 22, 22};
 };
 
+struct AnimPose {
+    float walkCycle = 0.f;
+    float walkBlend = 0.f;    // 0 = idle breathing, 1 = full stride
+    float chaseBlend = 0.f;   // 0 = normal upright, 1 = aggressive forward lean + raised arms
+    float torsoYawDeg = 0.f;
+    float torsoPitchDeg = 0.f;
+    float torsoRollDeg = 0.f;
+    float headPitchDeg = 0.f;
+    float headYawDeg = 0.f;
+    float headRollDeg = 0.f;
+    float jawOpenDeg = 0.f;
+    float armLPitchDeg = 0.f; // explicit pose offset (added to stride)
+    float armRPitchDeg = 0.f;
+    float armLSplayDeg = 0.f; // extra outward splay
+    float armRSplayDeg = 0.f;
+};
+
 class ObjModel {
 public:
     ~ObjModel();
 
     bool loadFromFile(const std::string& path);
     void render(const AnimatronicPalette& palette,
-                const sf::Texture* furTex = nullptr,
-                float walkCycle = 0.f,
-                bool isChasing = false,
-                float headPitchDeg = 0.f,
-                float jawOpenDeg = 0.f,
-                float headYawDeg = 0.f,
-                float headRollDeg = 0.f,
-                float armRightPitchDeg = 0.f,
-                float uniformScale = 1.0f) const;
+                const sf::Texture* furTex,
+                const AnimPose& pose,
+                float scaleXZ = 1.0f,
+                float scaleY = 1.0f) const;
     void renderProp(float uniformScale = 1.0f) const;
     size_t getTriangleCount() const { return triCount_; }
     float getHeight() const { return height_; }
+    float getStandingWidth() const { return standingWidth_; }
     static void bumpContextEpoch();
 
 private:
@@ -59,8 +72,15 @@ private:
     std::unordered_map<std::string, ObjMtlInfo> materials_;
     size_t triCount_ = 0;
     float height_ = 2.15f;
+    float standingWidth_ = 0.95f;
     float legPivotY_ = 0.95f;
     float armPivotY_ = 1.60f;
+    float armLPivotX_ = 0.25f;
+    float armLPivotY_ = 1.48f;
+    float armRPivotX_ = -0.25f;
+    float armRPivotY_ = 1.48f;
+    bool armLTpose_ = false;
+    bool armRTpose_ = false;
     float headPivotY_ = 1.75f;
 
     void loadMtlFile(const std::string& mtlPath, const std::string& objDir);

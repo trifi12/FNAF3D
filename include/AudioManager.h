@@ -22,7 +22,7 @@ struct AudioSettings {
     float ambience = 35.f;     // Default 35% (FNAF 4 Ambience)
     float music = 35.f;        // Default 35% (Menu Music / Gameplay Music)
     float sfx = 35.f;          // Default 35% (Environmental SFX)
-    float animatronic = 65.f;  // Default 65% (3D Footsteps & cues)
+    float animatronic = 65.f;  // Default 65% (Animatronic cues)
     float musicBox = 14.f;     // Default 14% (Clear yet subtle, below ambience)
 };
 
@@ -52,6 +52,8 @@ public:
     void startMusicBox(sf::Vector3f pos, int night);
     void stopMusicBox();
     void setMusicBoxActive(bool audible);
+    void setReverseMusicBoxActive(bool active);
+    bool isReverseMusicBoxActive() const { return musicBoxReverseActive_; }
 
     void setMuted(bool muted);
     bool isMuted() const { return muted_; }
@@ -70,10 +72,13 @@ private:
     sf::Music menuMusic_;
     sf::Music ambient_;
     sf::Music musicBox_;
+    sf::Music musicBoxReverse_;
     bool menuMusicLoaded_ = false;
     bool ambientLoaded_ = false;
     bool musicBoxLoaded_ = false;
+    bool musicBoxReverseLoaded_ = false;
     bool musicBoxAudible_ = false;
+    bool musicBoxReverseActive_ = false;
     bool powerOutageMode_ = false;
     bool muted_ = false;
 

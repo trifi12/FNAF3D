@@ -12,10 +12,9 @@ constexpr float kPi = 3.14159265359f;
 }
 
 bool AudioManager::loadAll(const std::string& audioDir) {
-    const std::array<std::string, 22> names = {
+    const std::array<std::string, 18> names = {
         "cam_switch", "cam_open", "cam_close", "shock",
         "door_slam", "light_buzz", "footsteps",
-        "step_freddy", "step_bonnie", "step_chica", "step_foxy",
         "clank_kitchen", "power_down", "jumpscare", "win_chime",
         "freddy_laugh", "foxy_stun",
         "freddles", "power_outage", "foxy_running",
@@ -56,6 +55,13 @@ bool AudioManager::loadAll(const std::string& audioDir) {
         musicBox_.setRelativeToListener(true);
         musicBox_.setPosition({0.f, 0.f, 0.f});
         musicBoxLoaded_ = true;
+    }
+
+    if (musicBoxReverse_.openFromFile(audioDir + "/music_box_reverse.wav")) {
+        musicBoxReverse_.setLooping(true);
+        musicBoxReverse_.setRelativeToListener(true);
+        musicBoxReverse_.setPosition({0.f, 0.f, 0.f});
+        musicBoxReverseLoaded_ = true;
     }
 
     loadSettings();
@@ -110,8 +116,12 @@ void AudioManager::applyVolumes() {
         ambient_.setVolume(effectiveVolume(AudioBus::Ambience, ambBase));
     }
     if (musicBoxLoaded_) {
-        bool audible = musicBoxAudible_ && !powerOutageMode_;
+        bool audible = musicBoxAudible_ && !musicBoxReverseActive_ && !powerOutageMode_;
         musicBox_.setVolume(audible ? effectiveVolume(AudioBus::MusicBox, 100.f) : 0.f);
+    }
+    if (musicBoxReverseLoaded_) {
+        bool revAudible = musicBoxReverseActive_ && !powerOutageMode_;
+        musicBoxReverse_.setVolume(revAudible ? effectiveVolume(AudioBus::MusicBox, 118.f) : 0.f);
     }
 }
 
@@ -228,6 +238,10 @@ void AudioManager::setPowerOutageAudioMode(bool out) {
         if (musicBoxLoaded_ && musicBox_.getStatus() == sf::Sound::Status::Playing) {
             musicBox_.pause();
         }
+        musicBoxReverseActive_ = false;
+        if (musicBoxReverseLoaded_ && musicBoxReverse_.getStatus() == sf::Sound::Status::Playing) {
+            musicBoxReverse_.stop();
+        }
     }
     applyVolumes();
 }
@@ -314,14 +328,18 @@ void AudioManager::startMusicBox(sf::Vector3f pos, int night) {
 
 void AudioManager::stopMusicBox() {
     musicBoxAudible_ = false;
+    musicBoxReverseActive_ = false;
     if (musicBoxLoaded_ && musicBox_.getStatus() != sf::Sound::Status::Stopped) {
         musicBox_.stop();
+    }
+    if (musicBoxReverseLoaded_ && musicBoxReverse_.getStatus() != sf::Sound::Status::Stopped) {
+        musicBoxReverse_.stop();
     }
 }
 
 void AudioManager::setMusicBoxActive(bool audible) {
     if (!musicBoxLoaded_) return;
-    bool shouldPlay = audible && !powerOutageMode_ && !muted_;
+    bool shouldPlay = audible && !musicBoxReverseActive_ && !powerOutageMode_ && !muted_;
     if (musicBoxAudible_ == shouldPlay) {
         if (shouldPlay && musicBox_.getStatus() != sf::Sound::Status::Playing) {
             musicBox_.play();
@@ -337,6 +355,32 @@ void AudioManager::setMusicBoxActive(bool audible) {
     } else {
         if (musicBox_.getStatus() == sf::Sound::Status::Playing) {
             musicBox_.pause();
+        }
+    }
+}
+
+void AudioManager::setReverseMusicBoxActive(bool active) {
+    bool shouldPlay = active && !powerOutageMode_ && !muted_;
+    if (musicBoxReverseActive_ == shouldPlay) {
+        if (shouldPlay && musicBoxReverseLoaded_ && musicBoxReverse_.getStatus() != sf::Sound::Status::Playing) {
+            musicBoxReverse_.play();
+        }
+        return;
+    }
+    musicBoxReverseActive_ = shouldPlay;
+    if (shouldPlay && musicBoxLoaded_ && musicBox_.getStatus() == sf::Sound::Status::Playing) {
+        musicBox_.pause();
+    }
+    applyVolumes();
+    if (musicBoxReverseLoaded_) {
+        if (shouldPlay) {
+            if (musicBoxReverse_.getStatus() != sf::Sound::Status::Playing) {
+                musicBoxReverse_.play();
+            }
+        } else {
+            if (musicBoxReverse_.getStatus() != sf::Sound::Status::Stopped) {
+                musicBoxReverse_.stop();
+            }
         }
     }
 }

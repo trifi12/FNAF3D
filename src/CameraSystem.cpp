@@ -106,12 +106,21 @@ bool CameraSystem::isWindButtonHit(const sf::Vector2f& uiPos) const {
     return isOpen() && currentCam_ == CamId::CAM_6 && windBtnRect_.contains(uiPos);
 }
 
-bool CameraSystem::handleClick(const sf::Vector2f& uiPos, bool& shockTriggered) {
+bool CameraSystem::isReverseButtonHit(const sf::Vector2f& uiPos) const {
+    return isOpen() && currentCam_ == CamId::CAM_6 && reverseBtnRect_.contains(uiPos);
+}
+
+bool CameraSystem::handleClick(const sf::Vector2f& uiPos, bool& shockTriggered, bool& reverseBoxTriggered) {
     shockTriggered = false;
+    reverseBoxTriggered = false;
     if (!isOpen()) return false;
 
     if (currentCam_ == CamId::CAM_5 && shockBtnRect_.contains(uiPos)) {
         shockTriggered = true;
+        return true;
+    }
+    if (currentCam_ == CamId::CAM_6 && reverseBtnRect_.contains(uiPos)) {
+        reverseBoxTriggered = true;
         return true;
     }
     if (getCurrentNode().hasFlashlight && flashBtnRect_.contains(uiPos)) {
@@ -142,7 +151,13 @@ void CameraSystem::update(float dt) {
     if (staticScroll_ > 720.f) staticScroll_ -= 720.f;
 }
 
-void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font, float musicBoxLevel, bool windingActive) const {
+void CameraSystem::renderOverlay(sf::RenderTarget& target,
+                                 const sf::Font& font,
+                                 float musicBoxLevel,
+                                 bool windingActive,
+                                 bool reverseBoxActive,
+                                 bool chicaInKitchen,
+                                 BonnieStage bonnieStage) const {
     if (!isOpen()) return;
 
     const auto& cur = getCurrentNode();
@@ -191,6 +206,46 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font,
     title.setFillColor(sf::Color(230, 245, 235));
     title.setPosition({72.f, 38.f});
     target.draw(title);
+
+    // Bonnie Stage Indicator (Synced to Backstage Stage 1..4)
+    {
+        int stNum = 1;
+        sf::Color borderCol(145, 160, 175);
+        sf::Color textCol(215, 225, 235);
+        sf::Color bgCol(14, 18, 24, 215);
+        if (bonnieStage == BonnieStage::Stage2_RedEyes) {
+            stNum = 2;
+            borderCol = sf::Color(215, 175, 70);
+            textCol = sf::Color(245, 215, 120);
+            bgCol = sf::Color(26, 22, 14, 220);
+        } else if (bonnieStage == BonnieStage::Stage3_ApproachingDoor) {
+            stNum = 3;
+            borderCol = sf::Color(235, 115, 45);
+            textCol = sf::Color(255, 165, 95);
+            bgCol = sf::Color(34, 18, 12, 225);
+        } else if (bonnieStage == BonnieStage::Stage4_ExtremeCloseUp ||
+                   bonnieStage == BonnieStage::Stage4_FlickerWarning ||
+                   bonnieStage == BonnieStage::ActiveHunt) {
+            stNum = 4;
+            bool pulse = (static_cast<int>(recBlink_ * 6.f) % 2) == 0;
+            borderCol = pulse ? sf::Color(245, 55, 55) : sf::Color(185, 30, 30);
+            textCol = sf::Color(255, 95, 95);
+            bgCol = sf::Color(44, 10, 12, 235);
+        }
+
+        sf::RectangleShape bInd({268.f, 44.f});
+        bInd.setPosition({972.f, 36.f});
+        bInd.setFillColor(bgCol);
+        bInd.setOutlineThickness(2.f);
+        bInd.setOutlineColor(borderCol);
+        target.draw(bInd);
+
+        sf::Text bLbl(font, "BONNIE :  STAGE " + std::to_string(stNum), 16);
+        bLbl.setFillColor(textCol);
+        sf::FloatRect bb = bLbl.getLocalBounds();
+        bLbl.setPosition({972.f + (268.f - bb.size.x) * 0.5f, 48.f});
+        target.draw(bLbl);
+    }
 
     if (currentCam_ == CamId::CAM_5) {
         sf::RectangleShape sbtn(shockBtnRect_.size);
@@ -278,6 +333,35 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target, const sf::Font& font,
         barFill.setPosition({windBtnRect_.position.x + 2.f, windBtnRect_.position.y + windBtnRect_.size.y + 8.f});
         barFill.setFillColor(musicBoxLevel < 25.f ? sf::Color(235, 55, 55) : sf::Color(115, 220, 130));
         target.draw(barFill);
+
+        // Dedicated REVERSE MUSIC BOX button (Recalls Chica back to Kitchen)
+        sf::RectangleShape rBtn(reverseBtnRect_.size);
+        rBtn.setPosition(reverseBtnRect_.position);
+        if (reverseBoxActive) {
+            rBtn.setFillColor(sf::Color(110, 42, 135, 235));
+            rBtn.setOutlineColor(sf::Color(235, 165, 255));
+        } else if (chicaInKitchen) {
+            rBtn.setFillColor(sf::Color(28, 30, 38, 200));
+            rBtn.setOutlineColor(sf::Color(105, 110, 125));
+        } else {
+            rBtn.setFillColor(sf::Color(68, 28, 86, 225));
+            rBtn.setOutlineColor(sf::Color(210, 135, 235));
+        }
+        rBtn.setOutlineThickness(2.f);
+        target.draw(rBtn);
+
+        std::string rTitleStr = reverseBoxActive ? "RECALLING CHICA..." : "[V] REVERSE MUSIC BOX";
+        std::string rSubStr = reverseBoxActive ? "Reversed audio active - returning to Kitchen"
+                            : (chicaInKitchen ? "Chica is inside the Kitchen" : "Recall Chica back to Kitchen");
+        sf::Text rTitle(font, rTitleStr, 15);
+        rTitle.setFillColor(chicaInKitchen && !reverseBoxActive ? sf::Color(150, 155, 165) : sf::Color::White);
+        rTitle.setPosition({reverseBtnRect_.position.x + 14.f, reverseBtnRect_.position.y + 7.f});
+        target.draw(rTitle);
+
+        sf::Text rSub(font, rSubStr, 11);
+        rSub.setFillColor(reverseBoxActive ? sf::Color(235, 195, 255) : sf::Color(190, 195, 210));
+        rSub.setPosition({reverseBtnRect_.position.x + 14.f, reverseBtnRect_.position.y + 31.f});
+        target.draw(rSub);
     }
 
     // Compact Camera Map

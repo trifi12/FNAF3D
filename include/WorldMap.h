@@ -35,8 +35,8 @@ struct NavNode {
 
 class WorldMap {
 public:
-    static constexpr float kCeilingH = 4.10f;
-    static constexpr float kDoorH = 3.55f;
+    static constexpr float kCeilingH = 4.50f;
+    static constexpr float kDoorH = 3.90f;
 
     bool loadTextures(const std::string& texDir);
     bool loadPropModels(const std::string& modelDir);
@@ -57,6 +57,7 @@ public:
 
     std::vector<BlastDoor>& getDoors() { return doors_; }
     const std::vector<BlastDoor>& getDoors() const { return doors_; }
+    sf::Vector3f getDoorPanelPos(size_t idx) const;
     sf::Vector2f getPlayerSpawn() const { return {15.0f, 28.2f}; }
     sf::Vector2f getOfficeCenter() const { return {15.0f, 28.2f}; }
     sf::Vector2f getDeskPos() const { return {15.0f, 26.2f}; }

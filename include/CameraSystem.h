@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Animatronics.h"
 #include <SFML/Graphics.hpp>
 #include <array>
 #include <string>
@@ -16,7 +17,7 @@ enum class CamId {
     CAM_4A,     // East Hall
     CAM_4B,     // East Hall Corner
     CAM_5,      // Backstage (Withered Bonnie)
-    CAM_6,      // Kitchen & Music Box (FNAF 2 Wind-Up)
+    CAM_6,      // Kitchen & Music Box (FNAF 2 Wind-Up + Reverse Recall)
     CAM_7,      // Expanded Restrooms
     CAM_8,      // Arcade Room
     CAM_9,      // Children's Playroom
@@ -42,8 +43,9 @@ public:
     void toggle();
     void close();
     void selectCamera(CamId cam);
-    bool handleClick(const sf::Vector2f& uiPos, bool& shockTriggered);
+    bool handleClick(const sf::Vector2f& uiPos, bool& shockTriggered, bool& reverseBoxTriggered);
     bool isWindButtonHit(const sf::Vector2f& uiPos) const;
+    bool isReverseButtonHit(const sf::Vector2f& uiPos) const;
     void update(float dt);
 
     void triggerBlackout(float durationSec = 2.0f);
@@ -58,7 +60,13 @@ public:
     CamId getCurrentCam() const { return currentCam_; }
     const CamNode& getCurrentNode() const { return nodes_[static_cast<size_t>(currentCam_)]; }
 
-    void renderOverlay(sf::RenderTarget& target, const sf::Font& font, float musicBoxLevel, bool windingActive) const;
+    void renderOverlay(sf::RenderTarget& target,
+                       const sf::Font& font,
+                       float musicBoxLevel,
+                       bool windingActive,
+                       bool reverseBoxActive,
+                       bool chicaInKitchen,
+                       BonnieStage bonnieStage) const;
 
 private:
     bool open_ = false;
@@ -73,7 +81,8 @@ private:
     sf::Texture staticTex_;
     sf::FloatRect flashBtnRect_{{44.f, 92.f}, {226.f, 36.f}};
     sf::FloatRect shockBtnRect_{{44.f, 136.f}, {226.f, 38.f}};
-    sf::FloatRect windBtnRect_{{44.f, 512.f}, {280.f, 84.f}};
+    sf::FloatRect windBtnRect_{{44.f, 472.f}, {280.f, 84.f}};
+    sf::FloatRect reverseBtnRect_{{44.f, 586.f}, {280.f, 54.f}};
     std::array<CamNode, static_cast<size_t>(CamId::Count)> nodes_;
 
     static CamNode makeCam(const std::string& code, const std::string& name, sf::Vector3f pos, sf::Vector3f target, sf::FloatRect btn, bool hasLight);
