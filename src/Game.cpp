@@ -247,6 +247,10 @@ void Game::applyDisplayMode(DisplayMode mode) {
     }
 
     ObjModel::bumpContextEpoch();
+    {
+        sf::Image appIcon;
+        if (appIcon.loadFromFile("assets/textures/app_icon.png")) window_.setIcon(appIcon);
+    }
     applySyncSettings();
     window_.setKeyRepeatEnabled(false);
     setupViewport();
