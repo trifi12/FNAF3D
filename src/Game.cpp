@@ -61,6 +61,10 @@ Game::Game()
         fontLoaded_ = true;
     }
 
+    {
+        sf::Image appIcon;
+        if (appIcon.loadFromFile("assets/textures/app_icon.png")) window_.setIcon(appIcon);
+    }
     (void)menuBgTex_.loadFromFile("assets/textures/menu_bg.png");
     discordRpc_.init();
     if (staticTex_.loadFromFile("assets/textures/static_noise.png")) {

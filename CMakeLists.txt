@@ -20,6 +20,7 @@ set(SOURCES
 )
 
 if(WIN32)
+    enable_language(RC)
     list(APPEND SOURCES resources/app.rc)
 endif()
 
