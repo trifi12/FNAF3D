@@ -135,7 +135,7 @@ void AudioManager::applyVolumes() {
         menuMusic_.setVolume(effectiveVolume(AudioBus::Music, 100.f));
     }
     if (ambientLoaded_) {
-        float ambBase = powerOutageMode_ ? 165.f : 100.f;
+        float ambBase = powerOutageMode_ ? 115.f : 72.f;
         ambient_.setVolume(effectiveVolume(AudioBus::Ambience, ambBase));
     }
     if (musicBoxLoaded_) {
@@ -315,11 +315,11 @@ void AudioManager::updateAnimatronicWalkAudio(int idx, bool active, bool moving,
         snd.emplace(it->second);
         snd->setLooping(true);
         snd->setRelativeToListener(false);
-        snd->setMinDistance(3.0f);
-        snd->setAttenuation(0.85f);
+        snd->setMinDistance(4.5f);
+        snd->setAttenuation(0.50f);
     }
-    float baseVol = running ? 88.f : 68.f;
-    float pitch   = running ? 1.20f : 0.96f;
+    float baseVol = running ? 112.f : 92.f;
+    float pitch   = running ? 1.24f : 0.94f;
     float vol = effectiveVolume(AudioBus::Animatronic, baseVol);
     snd->setPosition(pos);
     snd->setPitch(pitch);

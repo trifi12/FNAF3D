@@ -85,10 +85,17 @@ private:
     bool flashlightOn_ = true;
     float flashlightCooldown_ = 0.f;
     float flashlightMalfunctionTimer_ = 0.f;
+    static constexpr float kFlashlightDrainPerSec = 0.15f; // ~50% (2 bars) remaining at 4 AM (~340s) if left ON continuously
+    static constexpr float kBatteryAutoUseDelay = 1.50f;
     float flashlightBattery_ = 100.f;
     int flashlightPrevBars_ = 4;
     int flashlightDropBarIdx_ = -1;
     float flashlightDropAnimTimer_ = 0.f;
+    int reserveBatteries_ = 0;
+    bool batteryAutoPending_ = false;
+    float batteryAutoDelayTimer_ = 0.f;
+    float batteryRestoreAnimTimer_ = 0.f;
+    int batteryRestoreBarIdx_ = -1;
     float flashlightSpawnTimer_ = 180.f;
     float freddyRedOverlayAlpha_ = 0.f;
     bool windingMusicBox_ = false;

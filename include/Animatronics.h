@@ -55,6 +55,39 @@ enum class FreddyState {
     Hunting
 };
 
+enum class AttackZone {
+    None = 0,
+    LeftDoor,
+    RightDoor,
+    Office,
+    PowerRoom
+};
+
+struct SharedAnimState {
+    int id = 0; // 0=Freddy, 1=Bonnie, 2=Chica, 3=Foxy
+    bool active = false;
+    sf::Vector2f pos{0.f, 0.f};
+    sf::Vector2f vel{0.f, 0.f};
+    sf::Vector2f goal{0.f, 0.f};
+    sf::Vector2f nextWp{0.f, 0.f};
+    float speed = 0.f;
+    float yawDeg = 0.f;
+    std::string currentRoom;
+    bool isMoving = false;
+    bool isRunning = false;
+    bool isPreparingAttack = false;
+    bool isAttacking = false;
+    AttackZone attackZone = AttackZone::None;
+    float attackStartTime = 0.f;
+    int priorityScore = 0;
+};
+
+struct AttackReservation {
+    int holderIdx = -1;
+    float acquiredAt = 0.f;
+    float expiresAt = 0.f;
+};
+
 struct AIUpdateEvents {
     bool freddyRewardedHour = false;
     bool foxyRepelledCost25 = false;
@@ -166,6 +199,10 @@ private:
     float crowdWaitTimer_[4] = {0.f, 0.f, 0.f, 0.f};
     int crowdDodgeDir_[4] = {1, -1, 1, -1};
     float unstickTeleportTimer_[4] = {0.f, 0.f, 0.f, 0.f};
+    sf::Vector2f stuckWindowPos_[4] = {{0.f, 0.f}, {0.f, 0.f}, {0.f, 0.f}, {0.f, 0.f}};
+    float stuckWindowTimer_[4] = {0.f, 0.f, 0.f, 0.f};
+    SharedAnimState sharedStates_[4];
+    AttackReservation attackReservations_[5]; // indexed by AttackZone (0..4)
 
     // 2. Foxy (Single Persistent Instance: 4-Stage + Running + Office Search + Return)
     FoxyStage foxyStage_ = FoxyStage::Stage1_CurtainsClosed;
@@ -231,6 +268,12 @@ private:
 
     bool isLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, sf::Vector2f targetPos, const WorldMap& world, float maxDist = 13.5f) const;
     bool isFaceLitByFlashlight(sf::Vector2f playerPos, float playerYawDeg, float playerPitchDeg, float playerEyeY, sf::Vector2f targetPos, float targetFaceY, const WorldMap& world, float maxDist = 12.0f) const;
+    void syncSharedStates(const WorldMap& world);
+    void releaseAttackReservations(int selfIdx);
+    bool acquireAttackReservation(int selfIdx, AttackZone zone, float durationSec);
+    int computeAttackPriority(int selfIdx, AttackZone zone) const;
+    sf::Vector2f pickValidFreddySpawnChecked(const WorldMap& world, sf::Vector2f playerPos, sf::Vector2f lastSpawn, std::mt19937& rng) const;
+    bool recoverIfStuck(int selfIdx, sf::Vector2f& pos, sf::Vector2f& goal, bool wantsMove, float dt, const WorldMap& world, std::mt19937& rng);
     void separateAnimatronics(const WorldMap& world);
     sf::Vector2f pickDispersedSpot(int selfIdx, sf::Vector2f curPos, const WorldMap& world, std::mt19937& rng, float minSelfDist) const;
     bool moveWithCrowdAvoidance(int selfIdx,

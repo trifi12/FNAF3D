@@ -441,14 +441,20 @@ void ObjModel::render(const AnimatronicPalette& palette,
         }
 
         if (fogWasEnabled) glEnable(GL_FOG);
-        bool isRedEyeMat = (mtlIt != materials_.end() && !mtlIt->second.hasTexture &&
-                            mtlIt->second.diffuse.r > 200 && mtlIt->second.diffuse.g < 45 &&
-                            mtlIt->second.diffuse.b < 45);
+        bool isRedEyeMat = (batch.material == "mat_eye" || batch.material == "mat_6" ||
+                            (mtlIt != materials_.end() && !mtlIt->second.hasTexture &&
+                             mtlIt->second.diffuse.r > 200 && mtlIt->second.diffuse.g < 45 &&
+                             mtlIt->second.diffuse.b < 45));
         if (isRedEyeMat) {
-            float eyeEmit[4] = {palette.eye.r / 255.f * 1.15f, palette.eye.g / 255.f * 0.25f, palette.eye.b / 255.f * 0.25f, 1.f};
-            if (fogWasEnabled) glDisable(GL_FOG);
-            glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, eyeEmit);
-            glColor3f(palette.eye.r / 255.f, palette.eye.g / 255.f, palette.eye.b / 255.f);
+            if (palette.eye.r > 100) {
+                float eyeEmit[4] = {palette.eye.r / 255.f * 1.25f, palette.eye.g / 255.f * 0.18f, palette.eye.b / 255.f * 0.18f, 1.f};
+                if (fogWasEnabled) glDisable(GL_FOG);
+                glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, eyeEmit);
+                glColor3f(palette.eye.r / 255.f, palette.eye.g / 255.f, palette.eye.b / 255.f);
+            } else {
+                glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noEmit);
+                glColor3f(palette.eye.r / 255.f, palette.eye.g / 255.f, palette.eye.b / 255.f);
+            }
         } else {
             glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noEmit);
         }
@@ -468,51 +474,6 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.vertices.size()));
         }
 
-        glPopMatrix();
-    }
-
-    if (hasEyeOrbs_ && palette.eye.r > 100) {
-        glPushMatrix();
-        glTranslatef(0.f, headPivotY_, 0.f);
-        glRotatef(pose.headYawDeg, 0.f, 1.f, 0.f);
-        glRotatef(pose.headPitchDeg, 1.f, 0.f, 0.f);
-        glRotatef(headTilt, 0.f, 0.f, 1.f);
-        if (pose.jawOpenDeg > 0.1f) {
-            glRotatef(std::sin(pose.jawOpenDeg * 0.25f) * 2.5f, 1.f, 0.f, 0.f);
-        }
-        glTranslatef(0.f, -headPivotY_, 0.f);
-
-        if (fogWasEnabled) glDisable(GL_FOG);
-        glDisable(GL_TEXTURE_2D);
-        float eyeEmit[4] = {palette.eye.r / 255.f * 1.10f, palette.eye.g / 255.f * 0.20f, palette.eye.b / 255.f * 0.20f, 1.f};
-        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, eyeEmit);
-        glColor3f(palette.eye.r / 255.f, palette.eye.g / 255.f, palette.eye.b / 255.f);
-
-        auto drawEyeOrb = [&](sf::Vector3f c) {
-            float r = eyeRadius_;
-            glBegin(GL_TRIANGLES);
-            // Octahedron eye orb
-            sf::Vector3f top{c.x, c.y + r, c.z};
-            sf::Vector3f bot{c.x, c.y - r, c.z};
-            sf::Vector3f p0{c.x - r, c.y, c.z + r * 0.6f};
-            sf::Vector3f p1{c.x + r, c.y, c.z + r * 0.6f};
-            sf::Vector3f p2{c.x + r, c.y, c.z - r * 0.6f};
-            sf::Vector3f p3{c.x - r, c.y, c.z - r * 0.6f};
-            auto tri = [](sf::Vector3f a, sf::Vector3f b, sf::Vector3f d) {
-                glVertex3f(a.x, a.y, a.z);
-                glVertex3f(b.x, b.y, b.z);
-                glVertex3f(d.x, d.y, d.z);
-            };
-            tri(top, p0, p1); tri(top, p1, p2); tri(top, p2, p3); tri(top, p3, p0);
-            tri(bot, p1, p0); tri(bot, p2, p1); tri(bot, p3, p2); tri(bot, p0, p3);
-            glEnd();
-        };
-        drawEyeOrb(leftEye_);
-        drawEyeOrb(rightEye_);
-
-        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noEmit);
-        if (fogWasEnabled) glEnable(GL_FOG);
-        glEnable(GL_TEXTURE_2D);
         glPopMatrix();
     }
 

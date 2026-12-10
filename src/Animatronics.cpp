@@ -86,43 +86,6 @@ sf::Vector2f pickRandomSpot(const std::vector<sf::Vector2f>& spots, std::mt19937
     return s;
 }
 
-sf::Vector2f pickValidFreddySpawn(const WorldMap& world,
-                                  sf::Vector2f playerPos,
-                                  sf::Vector2f lastSpawn,
-                                  std::mt19937& rng) {
-    const sf::Vector2f officeCenter = world.getOfficeCenter();
-    std::vector<sf::Vector2f> candidates;
-
-    for (const auto& node : world.getNavNodes()) {
-        sf::Vector2f p = node.pos;
-        // Never inside Security Office or adjacent doorway/hallway traps
-        if (p.x >= 11.2f && p.x <= 18.8f && p.y >= 24.2f && p.y <= 32.5f) continue;
-        if (dist2D(p, officeCenter) < 12.0f) continue;
-        if (dist2D(p, playerPos) < 11.5f) continue;
-
-        // Verify collision clearance for 1.45m wide Freddy
-        float rx = p.x, rz = p.y;
-        world.resolveCollision(rx, rz, kAnimCollisionRadius);
-        if (std::hypot(rx - p.x, rz - p.y) > 0.03f) continue;
-
-        // Never pop in directly in player's line of sight
-        if (world.hasLineOfSight(playerPos.x, playerPos.y, p.x, p.y)) continue;
-
-        candidates.push_back(p);
-    }
-
-    if (candidates.size() > 1) {
-        std::vector<sf::Vector2f> nonRepeat;
-        for (const auto& c : candidates) {
-            if (dist2D(c, lastSpawn) > 2.5f) nonRepeat.push_back(c);
-        }
-        if (!nonRepeat.empty()) candidates = std::move(nonRepeat);
-    }
-
-    if (candidates.empty()) return {16.0f, 4.8f}; // Show Stage safe fallback
-    std::uniform_int_distribution<size_t> dist(0, candidates.size() - 1);
-    return candidates[dist(rng)];
-}
 } // namespace
 
 AnimatronicManager::AnimatronicManager() {
@@ -173,9 +136,6 @@ bool AnimatronicManager::loadModelsAndTextures(const std::string& modelDir, cons
     ok &= foxyModel_.loadFromFile(modelDir + "/foxy.obj");
     cupcakeModelLoaded_ = cupcakeModel_.loadFromFile(modelDir + "/nightmare_cupcake.obj");
 
-    freddyModel_.setEyeOrbs({-0.048f, 1.945f, 0.155f}, {0.048f, 1.945f, 0.155f}, 0.014f);
-    chicaModel_.setEyeOrbs({-0.055f, 1.845f, 0.122f}, {0.055f, 1.845f, 0.122f}, 0.014f);
-    foxyModel_.setEyeOrbs({-0.042f, 1.905f, 0.098f}, {0.042f, 1.905f, 0.098f}, 0.014f);
 
     (void)furFreddy_.loadFromFile(texDir + "/fur_freddy.png");
     (void)furBonnie_.loadFromFile(texDir + "/fur_bonnie.png");
@@ -205,9 +165,9 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     }
 
     roamSpots_ = {
-        {16.0f, 4.8f},  {8.0f,  9.2f},  {24.0f, 9.2f},
-        {3.5f,  20.2f}, {32.0f, 4.8f},  {30.5f, 12.8f},
-        {25.5f, 20.5f}, {34.5f, 21.5f}, {24.8f, 27.2f},
+        {16.0f, 4.7f},  {7.3f,  9.7f},  {12.9f, 9.7f},  {19.1f, 9.7f}, {24.6f, 9.7f},
+        {4.75f, 20.2f}, {32.0f, 4.8f},  {30.5f, 12.8f},
+        {25.5f, 20.5f}, {34.5f, 21.5f}, {23.0f, 26.6f},
         {10.3f, 22.0f}, {19.7f, 22.0f}, {10.3f, 28.3f},
         {19.7f, 28.3f}, {15.0f, 34.5f}
     };
@@ -236,7 +196,15 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     foxyStuckTimer_ = 0.f;
     chicaStuckTimer_ = 0.f;
     bonnieStuckTimer_ = 0.f;
-    for (int i = 0; i < 4; ++i) unstickTeleportTimer_[i] = 0.f;
+    for (int i = 0; i < 4; ++i) {
+        unstickTeleportTimer_[i] = 0.f;
+        crowdWaitTimer_[i] = 0.f;
+        stuckWindowTimer_[i] = 0.f;
+        stuckWindowPos_[i] = {0.f, 0.f};
+        sharedStates_[i] = SharedAnimState{};
+        sharedStates_[i].id = i;
+    }
+    for (int z = 0; z < 5; ++z) attackReservations_[z] = AttackReservation{};
     cupcakeActive_ = false;
     cupcakeTriggered_ = false;
     cupcakeEnteredOffice_ = false;
@@ -245,7 +213,8 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     cupcakePos_ = {16.0f, 10.2f};
 
     // 2. Foxy (Single Persistent Instance - Pirate Cove)
-    transitionFoxyStage(FoxyStage::Stage1_CurtainsClosed);
+    releaseAttackReservations(3);
+                transitionFoxyStage(FoxyStage::Stage1_CurtainsClosed);
     float fScale = (activeDiff_.foxy == 0) ? 9999.f : std::max(10.f, 42.f - activeDiff_.foxy * 1.45f);
     foxyStageTimer_ = fScale;
     foxyPos_ = {2.85f, 12.9f};
@@ -411,6 +380,274 @@ void AnimatronicManager::setPowerOutage(bool out, int night) {
     }
 }
 
+void AnimatronicManager::syncSharedStates(const WorldMap& world) {
+    const sf::Vector2f posArr[4] = {freddyPos_, bonniePos_, chicaPos_, foxyPos_};
+    const sf::Vector2f goalArr[4] = {
+        freddyGoal_,
+        (bonnieStage_ == BonnieStage::ActiveHunt || powerOutage_) ? huntPatrolGoal_[1] : bonnieGoal_,
+        powerOutage_ ? huntPatrolGoal_[2] : chicaGoal_,
+        powerOutage_ ? huntPatrolGoal_[3] : foxyGoal_
+    };
+    const float yawArr[4] = {freddyYaw_, bonnieYaw_, chicaYaw_, foxyYaw_};
+    const bool activeArr[4] = {
+        freddyState_ == FreddyState::Hunting || powerOutage_,
+        bonnieStage_ == BonnieStage::ActiveHunt || powerOutage_,
+        chicaState_ != ChicaState::InKitchen || powerOutage_,
+        validateSingleFoxyInstance() && (foxyStage_ != FoxyStage::Stage1_CurtainsClosed || powerOutage_)
+    };
+    const bool runningArr[4] = {
+        freddyState_ == FreddyState::Hunting && !freddyTwitching_,
+        bonnieStage_ == BonnieStage::ActiveHunt,
+        chicaState_ == ChicaState::AggressivePursuit || chicaState_ == ChicaState::Hunting,
+        foxyStage_ == FoxyStage::Stage4_AttackLeftDoor
+    };
+
+    for (int i = 0; i < 4; ++i) {
+        auto& s = sharedStates_[i];
+        sf::Vector2f prev = s.pos;
+        s.id = i;
+        s.active = activeArr[i];
+        s.pos = posArr[i];
+        s.vel = posArr[i] - prev;
+        s.goal = goalArr[i];
+        s.yawDeg = yawArr[i];
+        s.currentRoom = world.getRoomName(posArr[i]);
+        s.isRunning = runningArr[i];
+        s.isMoving = s.active && (std::hypot(s.vel.x, s.vel.y) > 0.001f);
+        s.isPreparingAttack = (i == 3 && (foxyStage_ == FoxyStage::Stage3_FullyOpen || foxyStage_ == FoxyStage::Stage4_FinalReady)) ||
+                              (i == 2 && (chicaState_ == ChicaState::Alerted || chicaState_ == ChicaState::WatchingPlayer)) ||
+                              (i == 1 && bonnieStage_ == BonnieStage::Stage4_ExtremeCloseUp);
+        s.isAttacking = (i == 0 && freddyState_ == FreddyState::Hunting) ||
+                        (i == 1 && bonnieStage_ == BonnieStage::ActiveHunt) ||
+                        (i == 2 && (chicaState_ == ChicaState::AggressivePursuit || chicaState_ == ChicaState::Hunting || chicaState_ == ChicaState::RecoveryWindow)) ||
+                        (i == 3 && (foxyStage_ == FoxyStage::Stage4_AttackLeftDoor || foxyStage_ == FoxyStage::Stage4_OfficeSearch));
+
+        if (i == 3 && (foxyStage_ == FoxyStage::Stage4_AttackLeftDoor || foxyStage_ == FoxyStage::Stage4_FinalReady)) {
+            s.attackZone = AttackZone::LeftDoor;
+        } else if (s.isAttacking) {
+            if (s.goal.x < 12.2f && s.goal.y >= 24.0f) s.attackZone = AttackZone::LeftDoor;
+            else if (s.goal.x > 17.8f && s.goal.y >= 24.0f) s.attackZone = AttackZone::RightDoor;
+            else if (s.currentRoom == "Power Room" || s.goal.y >= 32.5f) s.attackZone = AttackZone::PowerRoom;
+            else s.attackZone = AttackZone::Office;
+        } else {
+            s.attackZone = AttackZone::None;
+        }
+        s.priorityScore = computeAttackPriority(i, s.attackZone);
+    }
+}
+
+int AnimatronicManager::computeAttackPriority(int selfIdx, AttackZone zone) const {
+    int score = 0;
+    // Explicit priority rule: Foxy ALWAYS beats Chica at Left Door / West Hall approach
+    if (zone == AttackZone::LeftDoor) {
+        if (selfIdx == 3) score += 2000;
+        else if (selfIdx == 2) score -= 500;
+    }
+    int zIdx = static_cast<int>(zone);
+    if (zIdx >= 0 && zIdx < 5 && attackReservations_[zIdx].holderIdx == selfIdx &&
+        attackReservations_[zIdx].expiresAt > elapsedAi_) {
+        score += 300;
+    }
+    if (sharedStates_[selfIdx].isAttacking) score += 150;
+    sf::Vector2f zonePt{15.0f, 28.3f};
+    if (zone == AttackZone::LeftDoor) zonePt = {11.5f, 28.3f};
+    else if (zone == AttackZone::RightDoor) zonePt = {18.5f, 28.3f};
+    float dist = dist2D(sharedStates_[selfIdx].pos, zonePt);
+    score += static_cast<int>(std::max(0.f, 35.f - dist) * 10.f);
+    // Deterministic tie-breaker: Foxy(3) > Freddy(0) > Bonnie(1) > Chica(2)
+    static constexpr int kTie[4] = {3, 2, 1, 4};
+    score += kTie[std::clamp(selfIdx, 0, 3)];
+    return score;
+}
+
+void AnimatronicManager::releaseAttackReservations(int selfIdx) {
+    for (int z = 0; z < 5; ++z) {
+        if (attackReservations_[z].holderIdx == selfIdx) {
+            attackReservations_[z].holderIdx = -1;
+            attackReservations_[z].expiresAt = 0.f;
+        }
+    }
+}
+
+bool AnimatronicManager::acquireAttackReservation(int selfIdx, AttackZone zone, float durationSec) {
+    int zIdx = static_cast<int>(zone);
+    if (zIdx <= 0 || zIdx >= 5) return true;
+    auto& res = attackReservations_[zIdx];
+
+    // Expire stale reservation or inactive holder
+    if (res.holderIdx >= 0) {
+        if (res.expiresAt <= elapsedAi_ || !sharedStates_[res.holderIdx].active) {
+            res.holderIdx = -1;
+        }
+    }
+
+    if (res.holderIdx == -1 || res.holderIdx == selfIdx) {
+        res.holderIdx = selfIdx;
+        if (res.acquiredAt <= 0.f) res.acquiredAt = elapsedAi_;
+        res.expiresAt = elapsedAi_ + durationSec;
+        return true;
+    }
+
+    // Strict override: Foxy always takes LeftDoor from anyone else (especially Chica)
+    if (zone == AttackZone::LeftDoor && selfIdx == 3 && res.holderIdx != 3) {
+        res.holderIdx = selfIdx;
+        res.acquiredAt = elapsedAi_;
+        res.expiresAt = elapsedAi_ + durationSec;
+        return true;
+    }
+
+    int myPrio = computeAttackPriority(selfIdx, zone);
+    int holderPrio = computeAttackPriority(res.holderIdx, zone);
+    if (myPrio > holderPrio + 250) {
+        res.holderIdx = selfIdx;
+        res.acquiredAt = elapsedAi_;
+        res.expiresAt = elapsedAi_ + durationSec;
+        return true;
+    }
+    return false;
+}
+
+sf::Vector2f AnimatronicManager::pickValidFreddySpawnChecked(const WorldMap& world,
+                                                             sf::Vector2f playerPos,
+                                                             sf::Vector2f lastSpawn,
+                                                             std::mt19937& rng) const {
+    const sf::Vector2f officeCenter = world.getOfficeCenter();
+    const sf::Vector2f peers[4] = {freddyPos_, bonniePos_, chicaPos_, foxyPos_};
+    const bool peerActive[4] = {
+        freddyState_ == FreddyState::Hunting,
+        true,
+        true,
+        validateSingleFoxyInstance()
+    };
+
+    std::vector<sf::Vector2f> candidates;
+    for (const auto& node : world.getNavNodes()) {
+        sf::Vector2f p = node.pos;
+        if (p.x >= 11.2f && p.x <= 18.8f && p.y >= 24.2f && p.y <= 32.5f) continue;
+        if (dist2D(p, officeCenter) < 12.0f) continue;
+        if (dist2D(p, playerPos) < 11.5f) continue;
+        if (!world.isPositionClear(p, kAnimCollisionRadius)) continue;
+        if (world.hasLineOfSight(playerPos.x, playerPos.y, p.x, p.y)) continue;
+
+        // Verify surrounding mobility (at least 2 clear 0.90m escape directions)
+        int clearDirs = 0;
+        for (int k = 0; k < 8; ++k) {
+            float ang = k * (kPi * 0.25f);
+            sf::Vector2f probe{p.x + std::cos(ang) * 0.90f, p.y + std::sin(ang) * 0.90f};
+            if (world.hasClearPath(p.x, p.y, probe.x, probe.y, kAnimCollisionRadius * 0.85f)) {
+                ++clearDirs;
+            }
+        }
+        if (clearDirs < 2) continue;
+
+        std::string candRoom = world.getRoomName(p);
+        bool isMainRoom = (candRoom == "Dining Area");
+        bool roomBlocked = false;
+
+        for (int j = 1; j < 4; ++j) {
+            if (!peerActive[j]) continue;
+            float d = dist2D(p, peers[j]);
+            std::string peerRoom = world.getRoomName(peers[j]);
+
+            if (isMainRoom) {
+                // Exception for Main Room (Dining Area): allowed if safe separation (>= 4.5m)
+                if (d < 4.5f) {
+                    roomBlocked = true;
+                    break;
+                }
+                if (dist2D(p, sharedStates_[j].goal) < 3.0f) {
+                    roomBlocked = true;
+                    break;
+                }
+            } else {
+                // Non-Main Room: forbid if another animatronic occupies the room or is nearby
+                if (peerRoom == candRoom || d < 4.5f) {
+                    roomBlocked = true;
+                    break;
+                }
+                // Forbid if an active attacker's route/target passes through this room
+                if (sharedStates_[j].isAttacking &&
+                    (world.getRoomName(sharedStates_[j].goal) == candRoom ||
+                     (j == 3 && foxyStage_ == FoxyStage::Stage4_AttackLeftDoor && candRoom == "West Hall"))) {
+                    roomBlocked = true;
+                    break;
+                }
+            }
+        }
+        if (!roomBlocked) candidates.push_back(p);
+    }
+
+    if (candidates.size() > 1) {
+        std::vector<sf::Vector2f> nonRepeat;
+        for (const auto& c : candidates) {
+            if (dist2D(c, lastSpawn) > 2.5f) nonRepeat.push_back(c);
+        }
+        if (!nonRepeat.empty()) candidates = std::move(nonRepeat);
+    }
+
+    if (candidates.empty()) {
+        // Safe Dining Area fallback with clearance check
+        const sf::Vector2f fallbacks[3] = {{12.9f, 5.0f}, {19.1f, 5.0f}, {16.0f, 4.7f}};
+        for (const auto& fb : fallbacks) {
+            bool ok = world.isPositionClear(fb, kAnimCollisionRadius);
+            for (int j = 1; j < 4 && ok; ++j) {
+                if (dist2D(fb, peers[j]) < 2.8f) ok = false;
+            }
+            if (ok) return fb;
+        }
+        return {12.9f, 5.0f};
+    }
+    std::uniform_int_distribution<size_t> dist(0, candidates.size() - 1);
+    return candidates[dist(rng)];
+}
+
+bool AnimatronicManager::recoverIfStuck(int selfIdx,
+                                        sf::Vector2f& pos,
+                                        sf::Vector2f& goal,
+                                        bool wantsMove,
+                                        float dt,
+                                        const WorldMap& world,
+                                        std::mt19937& rng) {
+    if (!wantsMove) {
+        stuckWindowTimer_[selfIdx] = 0.f;
+        stuckWindowPos_[selfIdx] = pos;
+        unstickTeleportTimer_[selfIdx] = 0.f;
+        return false;
+    }
+
+    if (stuckWindowTimer_[selfIdx] <= 0.f) {
+        stuckWindowPos_[selfIdx] = pos;
+    }
+    stuckWindowTimer_[selfIdx] += dt;
+
+    if (stuckWindowTimer_[selfIdx] >= 0.75f) {
+        float netMoved = dist2D(pos, stuckWindowPos_[selfIdx]);
+        stuckWindowTimer_[selfIdx] = 0.f;
+        stuckWindowPos_[selfIdx] = pos;
+
+        if (netMoved < 0.18f) {
+            // Stuck or oscillating! Back out toward nearest clear NavNode & pick alternate waypoint
+            crowdDodgeDir_[selfIdx] = -crowdDodgeDir_[selfIdx];
+            int nid = world.nearestNavNode(pos, kAnimCollisionRadius);
+            const auto& nodes = world.getNavNodes();
+            if (nid >= 0 && nid < static_cast<int>(nodes.size())) {
+                pos = moveTowards(pos, nodes[nid].pos, 0.45f, 1.0f, world);
+            }
+            goal = pickDispersedSpot(selfIdx, pos, world, rng, 4.5f);
+            unstickTeleportTimer_[selfIdx] += 0.75f;
+            if (unstickTeleportTimer_[selfIdx] >= 4.5f) {
+                unstickTeleportTimer_[selfIdx] = 0.f;
+                pos = pickValidFreddySpawnChecked(world, {15.0f, 28.2f}, pos, rng);
+                goal = pickDispersedSpot(selfIdx, pos, world, rng, 5.0f);
+            }
+            return true;
+        } else {
+            unstickTeleportTimer_[selfIdx] = 0.f;
+        }
+    }
+    return false;
+}
+
 void AnimatronicManager::separateAnimatronics(const WorldMap& world) {
     sf::Vector2f* pts[4] = {&freddyPos_, &bonniePos_, &chicaPos_, &foxyPos_};
     bool active[4] = {
@@ -422,7 +659,7 @@ void AnimatronicManager::separateAnimatronics(const WorldMap& world) {
              foxyStage_ == FoxyStage::Stage4_OfficeSearch ||
              foxyStage_ == FoxyStage::ReturningToCove)
     };
-    const float minSep = 1.56f;
+    const float minSep = 1.62f;
     for (int i = 0; i < 4; ++i) {
         if (!active[i]) continue;
         for (int j = i + 1; j < 4; ++j) {
@@ -528,7 +765,7 @@ bool AnimatronicManager::moveWithCrowdAvoidance(int selfIdx,
     float baseAng = std::atan2(dirZ, dirX);
 
     int blockingIdx = -1;
-    float blockingDist = 2.45f;
+    float blockingDist = 3.10f;
     for (int j = 0; j < 4; ++j) {
         if (j == selfIdx || !peerActive[j]) continue;
         float px = peers[j].x - pos.x;
@@ -536,7 +773,7 @@ bool AnimatronicManager::moveWithCrowdAvoidance(int selfIdx,
         float pd = std::sqrt(px * px + pz * pz);
         if (pd >= blockingDist || pd < 1e-4f) continue;
         float dot = (px * dirX + pz * dirZ) / pd;
-        if (dot > 0.38f || pd < 1.55f) {
+        if (dot > 0.30f || pd < 1.75f) {
             blockingDist = pd;
             blockingIdx = j;
         }
@@ -575,8 +812,11 @@ bool AnimatronicManager::moveWithCrowdAvoidance(int selfIdx,
             }
         }
 
-        // Narrow corridor fallback: lower-priority animatronic yields (backs up slightly or pauses)
-        bool shouldYield = !isMandatoryGoal && (selfIdx > blockingIdx || blockingDist < 1.65f);
+        // Narrow corridor fallback: lower-priority animatronic yields (backs up or re-routes)
+        bool peerHasHigherPriority = (sharedStates_[blockingIdx].priorityScore > sharedStates_[selfIdx].priorityScore) ||
+                                     (sharedStates_[blockingIdx].isAttacking && !isMandatoryGoal);
+        bool shouldYield = (!isMandatoryGoal && (peerHasHigherPriority || blockingDist < 1.85f)) ||
+                           (isMandatoryGoal && peerHasHigherPriority && blockingDist < 1.95f);
         if (shouldYield) {
             crowdWaitTimer_[selfIdx] += dt;
             if (blockingDist < 1.68f) {
@@ -686,6 +926,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     (void)cameraOpen;
     (void)currentCamIdx;
     elapsedAi_ += dt;
+    syncSharedStates(world);
     std::uniform_real_distribution<float> pitchDist(0.92f, 1.08f);
 
     if (powerOutage_) {
@@ -762,7 +1003,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 }
                 if (unstickTeleportTimer_[i] > 4.5f) {
                     unstickTeleportTimer_[i] = 0.f;
-                    pos = pickValidFreddySpawn(world, playerPos, pos, rng);
+                    pos = pickValidFreddySpawnChecked(world, playerPos, pos, rng);
                     huntPatrolGoal_[i] = pickDispersedSpot(i, pos, world, rng, 5.0f);
                 }
             }
@@ -790,9 +1031,9 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 freddyTwitching_ = false;
                 freddyRewardedThisSpawn_ = false;
                 freddyStuckTimer_ = 0.f;
-                freddyPos_ = pickValidFreddySpawn(world, playerPos, lastFreddySpawn_, rng);
+                freddyPos_ = pickValidFreddySpawnChecked(world, playerPos, lastFreddySpawn_, rng);
                 lastFreddySpawn_ = freddyPos_;
-                freddyGoal_ = playerPos;
+                freddyGoal_ = pickDispersedSpot(0, freddyPos_, world, rng, 5.0f);
                 freddyYaw_ = yawTowards(freddyPos_, freddyGoal_);
                 audio.play3D("freddy_laugh", AudioBus::Animatronic, {freddyPos_.x, 2.8f, freddyPos_.y}, 90.f, 0.92f);
             }
@@ -808,6 +1049,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                     freddyFaceFlashTimer_ = 0.f;
                     freddyTwitching_ = false;
                     freddyState_ = FreddyState::Dormant;
+                    releaseAttackReservations(0);
                     freddyCycleTimer_ = kFreddyInterval;
                     if (!freddyRewardedThisSpawn_) {
                         freddyRewardedThisSpawn_ = true;
@@ -899,15 +1141,19 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 foxyYaw_ = 90.f;
             }
         } else if (foxyStage_ == FoxyStage::Stage4_AttackLeftDoor) {
+            acquireAttackReservation(3, AttackZone::LeftDoor, 12.0f);
             const auto& doors = world.getDoors();
             bool leftDoorClosed = (!doors.empty() && doors[0].closed && !powerOutage_);
 
             if (leftDoorClosed && !foxyBlockedOnce_ &&
                 foxyPos_.x >= 10.1f && foxyPos_.x <= 12.2f && std::abs(foxyPos_.y - 28.3f) < 2.2f) {
                 foxyBlockedOnce_ = true;
+                releaseAttackReservations(3);
                 transitionFoxyStage(FoxyStage::ReturningToCove);
                 audio.play3D("door_slam", AudioBus::Animatronic, {doors[0].x, 1.8f, doors[0].z}, 95.f, 0.85f);
             } else if (!leftDoorClosed && foxyPos_.x >= 12.2f && std::abs(foxyPos_.y - 28.3f) < 2.8f) {
+                releaseAttackReservations(3);
+                acquireAttackReservation(3, AttackZone::Office, 10.0f);
                 transitionFoxyStage(FoxyStage::Stage4_OfficeSearch);
                 foxyGoal_ = playerPos;
                 foxyFlashTimer_ = 0.f;
@@ -916,13 +1162,15 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 if (!leftDoorClosed && dist2D(foxyPos_, {11.5f, 28.3f}) < 1.2f) {
                     target = {13.0f, 28.3f};
                 }
+                foxyGoal_ = target;
                 sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, target, kAnimCollisionRadius);
                 float runSpeed = 4.45f + activeDiff_.foxy * 0.06f;
-                foxyPos_ = moveTowards(foxyPos_, nextWp, runSpeed, dt, world);
-                foxyYaw_ = turnTowardsAngle(foxyYaw_, yawTowards(foxyPos_, nextWp), 300.f * dt);
-                foxyWalkCycle_ += dt * 13.5f;
-                foxyIsRunning = true;
-                foxyMoving = true;
+                sf::Vector2f prevFoxy = foxyPos_;
+                moveWithCrowdAvoidance(3, foxyPos_, foxyYaw_, nextWp, runSpeed, dt, world, rng, false, &foxyGoal_, true);
+                float foxyMoved = dist2D(prevFoxy, foxyPos_);
+                foxyWalkCycle_ += (foxyMoved > 0.002f) ? (dt * 13.5f) : 0.f;
+                foxyIsRunning = (foxyMoved > 0.002f);
+                foxyMoving = (foxyMoved > 0.002f);
 
                 if (dist2D(foxyPos_, playerPos) < kAnimKillDist &&
                     world.hasLineOfSight(foxyPos_.x, foxyPos_.y, playerPos.x, playerPos.y)) {
@@ -939,6 +1187,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 foxyYaw_ = turnTowardsAngle(foxyYaw_, yawTowards(foxyPos_, playerPos), 240.f * dt);
                 if (foxyFlashTimer_ >= kFlashRepelDuration) {
                     foxyFlashTimer_ = 0.f;
+                    releaseAttackReservations(3);
                     transitionFoxyStage(FoxyStage::ReturningToCove);
                     ev.foxyRepelledCost25 = true;
                     audio.play3D("foxy_stun", AudioBus::Animatronic, {foxyPos_.x, 2.2f, foxyPos_.y}, 92.f, 1.0f);
@@ -988,6 +1237,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             foxyMoving = true;
 
             if (foxyStepT_ >= 1.f) {
+                releaseAttackReservations(3);
                 transitionFoxyStage(FoxyStage::Stage1_CurtainsClosed);
                 foxyPos_ = {2.85f, 12.9f};
                 foxyY_ = 0.35f;
@@ -1203,6 +1453,10 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                     chicaGoal_ = (officeCoin(rng) == 0)
                                      ? sf::Vector2f{19.4f, 28.3f}
                                      : pickDispersedSpot(2, chicaPos_, world, rng, 5.0f);
+                    if ((foxyStage_ == FoxyStage::Stage4_AttackLeftDoor || foxyStage_ == FoxyStage::Stage4_FinalReady) &&
+                        chicaGoal_.x < 13.0f && chicaGoal_.y > 17.0f) {
+                        chicaGoal_ = {19.4f, 28.3f};
+                    }
                 }
                 sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, chicaGoal_, kAnimCollisionRadius);
                 float speed = 1.75f + activeDiff_.chica * 0.045f;
@@ -1244,10 +1498,29 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             chicaLookYaw_ = approach(chicaLookYaw_, 0.f, 8.f, dt);
             chicaLookPitch_ = approach(chicaLookPitch_, 0.f, 8.f, dt);
             targetChicaArm = -22.f;
-            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, playerPos, kAnimCollisionRadius);
-            chicaPos_ = moveTowards(chicaPos_, nextWp, 5.85f, dt, world);
-            chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 260.f * dt);
-            chicaWalkCycle_ += dt * 14.5f;
+
+            bool foxyPriorityLeft = (foxyStage_ == FoxyStage::Stage4_FinalReady ||
+                                     foxyStage_ == FoxyStage::Stage4_AttackLeftDoor ||
+                                     (attackReservations_[static_cast<int>(AttackZone::LeftDoor)].holderIdx == 3 &&
+                                      attackReservations_[static_cast<int>(AttackZone::LeftDoor)].expiresAt > elapsedAi_));
+            sf::Vector2f pursuitTarget = playerPos;
+            bool inWestHall = (world.getRoomName(chicaPos_) == "West Hall");
+            if (foxyPriorityLeft && (inWestHall || chicaPos_.x < 13.5f)) {
+                // Foxy has strict priority on Left Door / West Hall: Chica yields & flanks via East Hall / Dining Area
+                pursuitTarget = inWestHall ? sf::Vector2f{12.9f, 15.1f} : sf::Vector2f{19.4f, 28.3f};
+            } else if (!acquireAttackReservation(2, (chicaPos_.x < 15.0f) ? AttackZone::LeftDoor : AttackZone::RightDoor, 6.0f)) {
+                pursuitTarget = sf::Vector2f{19.7f, 22.0f};
+            }
+            chicaGoal_ = pursuitTarget;
+            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, pursuitTarget, kAnimCollisionRadius);
+            sf::Vector2f prevChica = chicaPos_;
+            bool movedOk = moveWithCrowdAvoidance(2, chicaPos_, chicaYaw_, nextWp, 5.45f, dt, world, rng, false, &chicaGoal_, !foxyPriorityLeft);
+            float moved = dist2D(prevChica, chicaPos_);
+            chicaMoving = movedOk && (moved > 0.002f);
+            chicaWalkCycle_ += chicaMoving ? (dt * 14.0f) : 0.f;
+            if (!chicaMoving) {
+                recoverIfStuck(2, chicaPos_, chicaGoal_, true, dt, world, rng);
+            }
         } else if (chicaState_ == ChicaState::RecoveryWindow) {
             if (musicBoxLevel > 8.f) {
                 chicaState_ = ChicaState::ReturningNotice;
@@ -1295,11 +1568,15 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             chicaLookPitch_ = approach(chicaLookPitch_, 0.f, 6.f, dt);
             targetChicaArm = -10.f;
 
+            releaseAttackReservations(2);
             sf::Vector2f home{25.2f, 19.6f};
             sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, home, kAnimCollisionRadius);
-            chicaPos_ = moveTowards(chicaPos_, nextWp, 2.35f, dt, world);
-            chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 165.f * dt);
-            chicaWalkCycle_ += dt * 7.0f;
+            sf::Vector2f prevChica = chicaPos_;
+            bool movedOk = moveWithCrowdAvoidance(2, chicaPos_, chicaYaw_, nextWp, 2.35f, dt, world, rng, false, &chicaGoal_, true);
+            float moved = dist2D(prevChica, chicaPos_);
+            chicaMoving = movedOk && (moved > 0.002f);
+            chicaWalkCycle_ += chicaMoving ? (dt * 7.0f) : 0.f;
+            recoverIfStuck(2, chicaPos_, chicaGoal_, true, dt, world, rng);
 
             if (dist2D(chicaPos_, home) < 0.95f) {
                 chicaState_ = ChicaState::InKitchen;
@@ -1315,11 +1592,21 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             chicaChasing = true;
             chicaLookYaw_ = approach(chicaLookYaw_, 0.f, 8.f, dt);
             chicaLookPitch_ = approach(chicaLookPitch_, 0.f, 8.f, dt);
-            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, playerPos, kAnimCollisionRadius);
+            bool foxyPriorityLeft = (foxyStage_ == FoxyStage::Stage4_FinalReady ||
+                                     foxyStage_ == FoxyStage::Stage4_AttackLeftDoor);
+            sf::Vector2f huntTarget = playerPos;
+            if (foxyPriorityLeft && (world.getRoomName(chicaPos_) == "West Hall" || chicaPos_.x < 13.5f)) {
+                huntTarget = {19.4f, 28.3f}; // Flank Right Door instead of blocking Foxy
+            }
+            chicaGoal_ = huntTarget;
+            sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, huntTarget, kAnimCollisionRadius);
             float speed = 2.50f + activeDiff_.chica * 0.055f;
-            chicaPos_ = moveTowards(chicaPos_, nextWp, speed, dt, world);
-            chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 210.f * dt);
-            chicaWalkCycle_ += dt * 9.0f;
+            sf::Vector2f prevChica = chicaPos_;
+            bool movedOk = moveWithCrowdAvoidance(2, chicaPos_, chicaYaw_, nextWp, speed, dt, world, rng, false, &chicaGoal_, false);
+            float moved = dist2D(prevChica, chicaPos_);
+            chicaMoving = movedOk && (moved > 0.002f);
+            chicaWalkCycle_ += chicaMoving ? (dt * 9.0f) : 0.f;
+            recoverIfStuck(2, chicaPos_, chicaGoal_, true, dt, world, rng);
         }
 
         if (chicaState_ != ChicaState::InKitchen &&
@@ -1343,12 +1630,15 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     bool bonnieMoving = false;
     if (activeDiff_.bonnie > 0 || powerOutage_) {
         if (bonnieStage_ == BonnieStage::ActiveHunt) {
-            bonnieMoving = true;
+            bonnieGoal_ = playerPos;
             sf::Vector2f nextWp = world.nextNavTarget(bonniePos_, playerPos, kAnimCollisionRadius);
             float speed = 2.55f + activeDiff_.bonnie * 0.05f;
-            bonniePos_ = moveTowards(bonniePos_, nextWp, speed, dt, world);
-            bonnieYaw_ = turnTowardsAngle(bonnieYaw_, yawTowards(bonniePos_, nextWp), 210.f * dt);
-            bonnieWalkCycle_ += dt * 8.6f;
+            sf::Vector2f prevBonnie = bonniePos_;
+            bool movedOk = moveWithCrowdAvoidance(1, bonniePos_, bonnieYaw_, nextWp, speed, dt, world, rng, false, &bonnieGoal_, true);
+            float moved = dist2D(prevBonnie, bonniePos_);
+            bonnieMoving = movedOk && (moved > 0.002f);
+            bonnieWalkCycle_ += bonnieMoving ? (dt * 8.6f) : 0.f;
+            recoverIfStuck(1, bonniePos_, bonnieGoal_, true, dt, world, rng);
         } else if (bonnieStage_ == BonnieStage::Stage1_HeadDown ||
                    bonnieStage_ == BonnieStage::Stage2_RedEyes ||
                    bonnieStage_ == BonnieStage::Stage3_ApproachingDoor) {
@@ -1436,7 +1726,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 unstickTeleportTimer_[i] += dt;
                 if (canTeleportArr[i] && unstickTeleportTimer_[i] > 4.5f) {
                     unstickTeleportTimer_[i] = 0.f;
-                    *posPtr[i] = pickValidFreddySpawn(world, playerPos, *posPtr[i], rng);
+                    *posPtr[i] = pickValidFreddySpawnChecked(world, playerPos, *posPtr[i], rng);
                 }
             } else {
                 unstickTeleportTimer_[i] = 0.f;

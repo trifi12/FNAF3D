@@ -5,3 +5,6 @@ map_Kd ../textures/chica_tex_0.png
 newmtl mat_1
 Kd 0.7500 0.7500 0.7500
 map_Kd ../textures/chica_tex_1.png
+
+newmtl mat_eye
+Kd 0.9560 0.0200 0.0200

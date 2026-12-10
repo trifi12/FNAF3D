@@ -61,6 +61,8 @@ public:
     int nearestNavNode(sf::Vector2f pos, float radius = 0.74f) const;
     sf::Vector2f nextNavTarget(sf::Vector2f from, sf::Vector2f goal, float radius = 0.74f) const;
     const std::vector<NavNode>& getNavNodes() const { return navNodes_; }
+    std::string getRoomName(sf::Vector2f pos) const;
+    bool isPositionClear(sf::Vector2f pos, float radius) const;
 
     void resetBatteries();
     void clearBatteries();

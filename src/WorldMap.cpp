@@ -65,8 +65,8 @@ void WorldMap::addDetailedTable(float cx, float cz) {
     addBox(x + 1.06f, 0.85f, z + 0.48f, 0.18f, 0.24f, 0.18f, 1, false);
     for (float ox : {0.38f, 1.48f}) {
         for (int side : {-1, 1}) {
-            float czPos = (side < 0) ? (z - 0.50f) : (z + td + 0.10f);
-            addBox(x + ox, 0.44f, czPos, 0.44f, 0.06f, 0.40f, 2, true);
+            float czPos = (side < 0) ? (z - 0.44f) : (z + td + 0.06f);
+            addBox(x + ox, 0.44f, czPos, 0.42f, 0.06f, 0.38f, 2, true);
             addBox(x + ox + 0.02f, 0.f, czPos + 0.02f, 0.06f, 0.44f, 0.06f, 3, false);
             addBox(x + ox + 0.36f, 0.f, czPos + 0.02f, 0.06f, 0.44f, 0.06f, 3, false);
             addBox(x + ox + 0.02f, 0.f, czPos + 0.32f, 0.06f, 0.44f, 0.06f, 3, false);
@@ -438,14 +438,14 @@ void WorldMap::buildFNAF1Pizzeria() {
 void WorldMap::buildNavGraph() {
     navNodes_.clear();
     const std::vector<sf::Vector2f> pts = {
-        {16.0f, 4.8f},  // 0: Show Stage
-        {7.4f,  9.7f},  // 1: West Dining
-        {16.0f, 9.7f},  // 2: Center Dining
+        {16.0f, 4.7f},  // 0: Show Stage Front
+        {7.3f,  9.7f},  // 1: West Dining
+        {12.9f, 9.7f},  // 2: Center-West Dining Aisle
         {24.6f, 9.7f},  // 3: East Dining
-        {3.8f,  12.9f}, // 4: Pirate Cove Inside
+        {4.65f, 12.9f}, // 4: Pirate Cove Inside
         {6.8f,  12.9f}, // 5: Pirate Cove Doorway
         {7.2f,  20.2f}, // 6: Playroom Doorway
-        {3.5f,  20.2f}, // 7: Playroom Center
+        {4.75f, 20.2f}, // 7: Playroom Center
         {27.2f, 5.3f},  // 8: Arcade Doorway
         {32.0f, 4.8f},  // 9: Arcade Center
         {30.5f, 12.8f}, // 10: Restrooms Center
@@ -456,13 +456,19 @@ void WorldMap::buildNavGraph() {
         {10.3f, 28.3f}, // 15: West Hall Office Door
         {19.7f, 18.0f}, // 16: East Hall North
         {19.7f, 28.3f}, // 17: East Hall Office Door
-        {24.8f, 27.2f}, // 18: Party/Maint Center
+        {23.0f, 26.6f}, // 18: Party/Maint Center (clear of table)
         {15.0f, 28.3f}, // 19: Security Office Center
         {10.3f, 34.5f}, // 20: West Hall South (Power Room Door)
         {19.7f, 34.5f}, // 21: East Hall South (Power Room Door)
         {15.0f, 34.5f}, // 22: Power Restoration Room Center
         {3.4f,  6.2f},  // 23: Backstage Center
-        {6.5f,  26.5f}  // 24: Supply Closet
+        {6.5f,  26.5f}, // 24: Supply Closet
+        {12.9f, 5.0f},  // 25: Dining North-West Aisle
+        {19.1f, 5.0f},  // 26: Dining North-East Aisle
+        {19.1f, 9.7f},  // 27: Center-East Dining Aisle
+        {12.9f, 15.1f}, // 28: Dining South-West Aisle
+        {19.1f, 15.1f}, // 29: Dining South-East Aisle
+        {24.5f, 15.1f}  // 30: Dining South-Far-East Aisle
     };
     navNodes_.resize(pts.size());
     for (size_t i = 0; i < pts.size(); ++i) navNodes_[i].pos = pts[i];
@@ -471,19 +477,47 @@ void WorldMap::buildNavGraph() {
         navNodes_[a].neighbors.push_back(b);
         navNodes_[b].neighbors.push_back(a);
     };
-    link(0, 1); link(0, 2); link(0, 3);
-    link(1, 2); link(2, 3);
+    link(0, 25); link(0, 26);
+    link(25, 26); link(25, 2); link(26, 27);
+    link(1, 2); link(2, 27); link(27, 3);
     link(1, 23);
     link(1, 5); link(5, 4);
-    link(1, 14); link(1, 6); link(6, 7);
+    link(1, 6); link(6, 7);
+    link(1, 28); link(2, 28); link(27, 29); link(28, 29); link(29, 30); link(3, 30);
+    link(28, 14); link(29, 16);
     link(3, 8); link(8, 9);
     link(3, 10); link(10, 13);
-    link(3, 11); link(11, 12); link(12, 13);
-    link(2, 14); link(2, 16);
+    link(30, 11); link(11, 12); link(12, 13);
     link(14, 15); link(15, 19); link(15, 24);
     link(15, 20); link(20, 22);
     link(16, 17); link(17, 19);
     link(17, 18); link(17, 21); link(21, 22);
+}
+
+std::string WorldMap::getRoomName(sf::Vector2f pos) const {
+    float x = pos.x, z = pos.y;
+    if (x >= 11.2f && x <= 20.8f && z >= 0.0f && z < 3.6f) return "Show Stage";
+    if (x >= 1.2f && x < 5.9f && z >= 3.2f && z < 10.0f) return "Backstage";
+    if (x >= 1.2f && x < 5.9f && z >= 10.0f && z <= 16.2f) return "Pirate Cove";
+    if (x >= 5.7f && x <= 26.3f && z >= 3.2f && z <= 16.8f) return "Dining Area";
+    if (x >= 0.2f && x <= 6.3f && z > 16.2f && z <= 25.1f) return "Playroom";
+    if (x > 26.0f && x <= 36.8f && z >= 0.2f && z < 9.0f) return "Arcade Room";
+    if (x > 26.0f && x <= 36.8f && z >= 9.0f && z <= 17.4f) return "Restrooms";
+    if (x >= 21.2f && x < 29.8f && z > 16.8f && z <= 24.3f) return "Kitchen";
+    if (x >= 29.8f && x <= 40.8f && z > 17.4f && z <= 27.8f) return "Warehouse";
+    if (x >= 4.2f && x < 8.7f && z >= 24.2f && z <= 30.8f) return "Supply Closet";
+    if (x >= 21.2f && x <= 29.8f && z > 24.3f && z <= 32.8f) return "Party & Maint";
+    if (x >= 12.1f && x <= 17.9f && z >= 24.7f && z <= 31.8f) return "Security Office";
+    if (x >= 11.8f && x <= 18.2f && z >= 32.5f && z <= 37.9f) return "Power Room";
+    if (x >= 8.5f && x <= 12.1f && z > 16.8f && z <= 37.1f) return "West Hall";
+    if (x >= 17.9f && x <= 21.5f && z > 16.8f && z <= 37.1f) return "East Hall";
+    return "Hallway";
+}
+
+bool WorldMap::isPositionClear(sf::Vector2f pos, float radius) const {
+    float rx = pos.x, rz = pos.y;
+    resolveCollision(rx, rz, radius);
+    return std::hypot(rx - pos.x, rz - pos.y) < 0.04f;
 }
 
 int WorldMap::nearestNavNode(sf::Vector2f pos, float radius) const {

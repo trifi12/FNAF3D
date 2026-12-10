@@ -66,12 +66,6 @@ public:
     float getHeight() const { return height_; }
     float getStandingWidth() const { return standingWidth_; }
     static void bumpContextEpoch();
-    void setEyeOrbs(sf::Vector3f leftEye, sf::Vector3f rightEye, float radius = 0.014f) {
-        hasEyeOrbs_ = true;
-        leftEye_ = leftEye;
-        rightEye_ = rightEye;
-        eyeRadius_ = radius;
-    }
 
 private:
     std::vector<ObjMaterialBatch> batches_;
@@ -88,10 +82,6 @@ private:
     bool armLTpose_ = false;
     bool armRTpose_ = false;
     float headPivotY_ = 1.75f;
-    bool hasEyeOrbs_ = false;
-    sf::Vector3f leftEye_{};
-    sf::Vector3f rightEye_{};
-    float eyeRadius_ = 0.014f;
 
     void loadMtlFile(const std::string& mtlPath, const std::string& objDir);
     void ensureBatchVBO(const ObjMaterialBatch& batch) const;

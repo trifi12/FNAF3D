@@ -99,11 +99,13 @@ Game::Game()
 void Game::loadSave() {
     highestUnlockedNight_ = 1;
     night6Completed_ = false;
+    reserveBatteries_ = 0;
     std::ifstream in("save_progress.dat");
     if (!in.is_open()) return;
 
     int unlocked = 1;
     int n6Done = 0;
+    int savedReserves = 0;
     if (!(in >> unlocked) || unlocked < 1 || unlocked > 6) {
         in.close();
         saveProgress();
@@ -113,11 +115,16 @@ void Game::loadSave() {
     if (in >> n6Done) {
         night6Completed_ = (n6Done == 1);
     }
+    if (in >> savedReserves) {
+        reserveBatteries_ = std::clamp(savedReserves, 0, 99);
+    }
 }
 
 void Game::saveProgress() const {
     std::ofstream out("save_progress.dat");
-    out << std::clamp(highestUnlockedNight_, 1, 6) << " " << (night6Completed_ ? 1 : 0) << "\n";
+    out << std::clamp(highestUnlockedNight_, 1, 6) << " "
+        << (night6Completed_ ? 1 : 0) << " "
+        << std::clamp(reserveBatteries_, 0, 99) << "\n";
 }
 
 void Game::applyDisplayMode(DisplayMode mode) {
@@ -267,6 +274,10 @@ void Game::startNight(int night, bool custom) {
     flashlightPrevBars_ = 4;
     flashlightDropBarIdx_ = -1;
     flashlightDropAnimTimer_ = 0.f;
+    batteryAutoPending_ = false;
+    batteryAutoDelayTimer_ = 0.f;
+    batteryRestoreAnimTimer_ = 0.f;
+    batteryRestoreBarIdx_ = -1;
     flashlightSpawnTimer_ = 180.f;
     gameOverVoiceActive_ = false;
     freddyRedOverlayAlpha_ = 0.f;
@@ -541,10 +552,20 @@ void Game::processEvents() {
                             if (!fb.collected &&
                                 std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.z) < 2.5f) {
                                 fb.collected = true;
-                                flashlightBattery_ = 100.f;
-                                flashlightPrevBars_ = 4;
-                                flashlightDropBarIdx_ = -1;
-                                flashlightDropAnimTimer_ = 0.f;
+                                int curBars = (flashlightBattery_ <= 0.1f) ? 0
+                                            : std::clamp(static_cast<int>(std::ceil(flashlightBattery_ / 25.f)), 1, 4);
+                                if (curBars >= 4) {
+                                    ++reserveBatteries_;
+                                    saveProgress();
+                                } else {
+                                    flashlightBattery_ = 100.f;
+                                    flashlightPrevBars_ = 4;
+                                    flashlightDropBarIdx_ = -1;
+                                    flashlightDropAnimTimer_ = 0.f;
+                                    batteryAutoPending_ = false;
+                                    batteryRestoreBarIdx_ = std::clamp(curBars, 0, 3);
+                                    batteryRestoreAnimTimer_ = 0.65f;
+                                }
                                 audio_.play("cam_switch", AudioBus::SFX, 78.f, 1.45f);
                                 acted = true;
                                 break;
@@ -851,6 +872,7 @@ void Game::update(float dt) {
 
     nightElapsed_ += dt;
     flashlightDropAnimTimer_ = std::max(0.f, flashlightDropAnimTimer_ - dt);
+    batteryRestoreAnimTimer_ = std::max(0.f, batteryRestoreAnimTimer_ - dt);
 
     // Periodic 180s Flashlight Battery spawn (active gameplay only; never resets on camera toggle)
     flashlightSpawnTimer_ -= dt;
@@ -993,7 +1015,7 @@ void Game::update(float dt) {
 
     // Drain Flashlight battery ONLY when Flashlight is ON during active gameplay (outside cameras)
     if (flashlightOn_ && !cameras_.isOpen()) {
-        flashlightBattery_ = std::max(0.f, flashlightBattery_ - 1.05f * dt);
+        flashlightBattery_ = std::max(0.f, flashlightBattery_ - kFlashlightDrainPerSec * dt);
         int curBars = (flashlightBattery_ <= 0.1f) ? 0 : std::clamp(static_cast<int>(std::ceil(flashlightBattery_ / 25.f)), 1, 4);
         if (curBars < flashlightPrevBars_) {
             flashlightDropBarIdx_ = curBars;
@@ -1004,6 +1026,34 @@ void Game::update(float dt) {
             flashlightBattery_ = 0.f;
             flashlightOn_ = false;
             audio_.playFlashlightToggle(false, 80.f);
+        }
+    }
+
+    // Battery Reserve Inventory auto-use: when below full (<4 bars) and reserve > 0, wait 1.5s then flash white & restore 1 bar
+    {
+        int curBarsNow = (flashlightBattery_ <= 0.1f) ? 0
+                       : std::clamp(static_cast<int>(std::ceil(flashlightBattery_ / 25.f)), 1, 4);
+        if (reserveBatteries_ > 0 && curBarsNow < 4 && !batteryAutoPending_ && batteryRestoreAnimTimer_ <= 0.f) {
+            batteryAutoPending_ = true;
+            batteryAutoDelayTimer_ = kBatteryAutoUseDelay;
+        }
+        if (batteryAutoPending_) {
+            batteryAutoDelayTimer_ -= dt;
+            if (batteryAutoDelayTimer_ <= 0.f) {
+                batteryAutoPending_ = false;
+                if (reserveBatteries_ > 0 && flashlightBattery_ < 100.f) {
+                    int oldBars = (flashlightBattery_ <= 0.1f) ? 0
+                                : std::clamp(static_cast<int>(std::ceil(flashlightBattery_ / 25.f)), 1, 4);
+                    --reserveBatteries_;
+                    flashlightBattery_ = std::min(100.f, flashlightBattery_ + 25.0f);
+                    int newBars = std::clamp(static_cast<int>(std::ceil(flashlightBattery_ / 25.f)), 1, 4);
+                    flashlightPrevBars_ = newBars;
+                    batteryRestoreBarIdx_ = std::clamp(oldBars, 0, 3);
+                    batteryRestoreAnimTimer_ = 0.65f;
+                    audio_.play("cam_switch", AudioBus::SFX, 70.f, 1.55f);
+                    saveProgress();
+                }
+            }
         }
     }
 
@@ -1530,13 +1580,13 @@ void Game::renderPreNightIntro() {
     for (size_t i = 0; i < leftCol.size(); ++i) {
         sf::Text t(font_, leftCol[i], 21);
         t.setFillColor(sf::Color(245, 245, 245));
-        t.setPosition({260.f, 72.f + static_cast<float>(i) * 40.f});
+        t.setPosition({120.f, 72.f + static_cast<float>(i) * 40.f});
         window_.draw(t);
     }
     for (size_t i = 0; i < rightCol.size(); ++i) {
         sf::Text t(font_, rightCol[i], 21);
         t.setFillColor(sf::Color(245, 245, 245));
-        t.setPosition({645.f, 72.f + static_cast<float>(i) * 40.f});
+        t.setPosition({710.f, 72.f + static_cast<float>(i) * 40.f});
         window_.draw(t);
     }
 
@@ -1983,7 +2033,11 @@ void Game::renderHUD() {
                 bool drawBar = false;
                 sf::Color col(242, 244, 248);
 
-                if (i < curBars) {
+                if (i == batteryRestoreBarIdx_ && batteryRestoreAnimTimer_ > 0.f) {
+                    drawBar = true;
+                    bool flashWhite = (static_cast<int>(batteryRestoreAnimTimer_ * 18.f) % 2) == 0;
+                    col = flashWhite ? sf::Color(255, 255, 255) : sf::Color(195, 235, 255);
+                } else if (i < curBars) {
                     drawBar = true;
                     if (curBars == 1 && i == 0) {
                         bool pulseOn = (std::sin(elapsed_ * 14.f) > -0.35f);
@@ -2003,6 +2057,15 @@ void Game::renderHUD() {
                     seg.setFillColor(col);
                     window_.draw(seg);
                 }
+            }
+
+            if (monoLoaded_) {
+                std::string invStr = "RESERVE: " + std::to_string(reserveBatteries_) +
+                                     (batteryAutoPending_ ? " (CHARGING...)" : "");
+                sf::Text invTxt(monoFont_, invStr, 13);
+                invTxt.setFillColor(reserveBatteries_ > 0 ? sf::Color(220, 240, 255) : sf::Color(155, 160, 170));
+                invTxt.setPosition({bx, by + bh + 6.f});
+                window_.draw(invTxt);
             }
         }
 
