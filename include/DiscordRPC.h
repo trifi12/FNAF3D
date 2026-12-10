@@ -30,6 +30,7 @@ private:
     std::string lastState_;
     bool initialized_ = false;
     bool connected_ = false;
+    bool handshakeReady_ = false;
     bool dirty_ = false;
     float reconnectCooldown_ = 0.f;
     std::int64_t sessionStartEpoch_ = 0;

@@ -30,6 +30,7 @@ void DiscordRPC::shutdown() {
     closePipe();
     initialized_ = false;
     connected_ = false;
+    handshakeReady_ = false;
     dirty_ = false;
 }
 
@@ -65,6 +66,7 @@ bool DiscordRPC::tryConnect() {
         if (h != INVALID_HANDLE_VALUE) {
             pipeHandle_ = h;
             connected_ = true;
+            handshakeReady_ = false;
             std::ostringstream hs;
             hs << "{\"v\":1,\"client_id\":\"" << escapeJson(appId_) << "\"}";
             if (!sendFrame(0, hs.str())) {
@@ -128,6 +130,12 @@ void DiscordRPC::drainIncoming() {
                 closePipe();
                 return;
             }
+            if (!handshakeReady_ && buf.find("\"READY\"") != std::string::npos) {
+                handshakeReady_ = true;
+                if (!lastDetails_.empty() || !lastState_.empty()) {
+                    dirty_ = true;
+                }
+            }
         }
     }
 #endif
@@ -164,7 +172,7 @@ void DiscordRPC::tick(float dt) {
 
     if (connected_) {
         drainIncoming();
-        if (dirty_) {
+        if (handshakeReady_ && dirty_) {
             dirty_ = false;
             std::ostringstream js;
 #ifdef _WIN32
