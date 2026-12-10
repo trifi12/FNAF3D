@@ -847,9 +847,8 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
     glEnd();
 }
 
-void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOutage, int installedBatteries) const {
-    glColor3f(1.f, 1.f, 1.f);
-
+void WorldMap::renderFloorOnly(float alpha) const {
+    glColor4f(1.f, 1.f, 1.f, alpha);
     const int maxX = 42;
     const int maxZ = 39;
 
@@ -867,6 +866,50 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
         }
     }
     glEnd();
+    glColor4f(1.f, 1.f, 1.f, 1.f);
+}
+
+bool WorldMap::raycastHit(sf::Vector3f origin, sf::Vector3f dir, float maxDist, sf::Vector3f& outHit) const {
+    const float step = 0.28f;
+    sf::Vector3f prev = origin;
+    for (float d = 0.45f; d <= maxDist; d += step) {
+        sf::Vector3f p{origin.x + dir.x * d, origin.y + dir.y * d, origin.z + dir.z * d};
+        if (p.y <= 0.04f || p.y >= kCeilingH - 0.04f) {
+            outHit = prev;
+            return true;
+        }
+        for (const auto& b : boxes_) {
+            if (!b.solid) continue;
+            if (p.x >= b.x && p.x <= b.x + b.sx &&
+                p.y >= b.y && p.y <= b.y + b.sy &&
+                p.z >= b.z && p.z <= b.z + b.sz) {
+                outHit = prev;
+                return true;
+            }
+        }
+        for (const auto& dr : doors_) {
+            if (dr.anim > 0.35f &&
+                p.x >= dr.x - 0.24f && p.x <= dr.x + 0.24f &&
+                p.y >= 0.f && p.y <= kDoorH &&
+                p.z >= dr.z - dr.width * 0.5f && p.z <= dr.z + dr.width * 0.5f) {
+                outHit = prev;
+                return true;
+            }
+        }
+        prev = p;
+    }
+    return false;
+}
+
+void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOutage, int installedBatteries, bool drawFloor) const {
+    glColor3f(1.f, 1.f, 1.f);
+
+    const int maxX = 42;
+    const int maxZ = 39;
+
+    if (drawFloor) {
+        renderFloorOnly(1.0f);
+    }
 
     sf::Texture::bind(&texCeiling_);
     glBegin(GL_QUADS);

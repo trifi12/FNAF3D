@@ -45,6 +45,7 @@ Game::Game()
     : rng_(std::random_device{}()) {
     logStage("Game::loadSave");
     loadSave();
+    loadGraphicsSettings();
     logStage("Game::applyDisplayMode");
     applyDisplayMode(DisplayMode::Windowed);
 
@@ -84,7 +85,7 @@ Game::Game()
         mainMenuRects_[i] = sf::FloatRect({450.f, 295.f + static_cast<float>(i) * 44.f}, {380.f, 38.f});
     }
     for (size_t i = 0; i < sliderRects_.size(); ++i) {
-        sliderRects_[i] = sf::FloatRect({440.f, 165.f + static_cast<float>(i) * 52.f}, {380.f, 28.f});
+        sliderRects_[i] = sf::FloatRect({440.f, 145.f + static_cast<float>(i) * 44.f}, {380.f, 26.f});
     }
     for (size_t i = 0; i < 4; ++i) {
         float y = 195.f + static_cast<float>(i) * 76.f;
@@ -98,7 +99,9 @@ Game::Game()
 
 void Game::loadSave() {
     highestUnlockedNight_ = 1;
+    night5Completed_ = false;
     night6Completed_ = false;
+    custom2020Completed_ = false;
     reserveBatteries_ = 0;
     std::ifstream in("save_progress.dat");
     if (!in.is_open()) return;
@@ -106,6 +109,8 @@ void Game::loadSave() {
     int unlocked = 1;
     int n6Done = 0;
     int savedReserves = 0;
+    int n5Done = 0;
+    int c20Done = 0;
     if (!(in >> unlocked) || unlocked < 1 || unlocked > 6) {
         in.close();
         saveProgress();
@@ -118,13 +123,92 @@ void Game::loadSave() {
     if (in >> savedReserves) {
         reserveBatteries_ = std::clamp(savedReserves, 0, 99);
     }
+    if (in >> n5Done) {
+        night5Completed_ = (n5Done == 1);
+    } else if (highestUnlockedNight_ >= 6) {
+        night5Completed_ = true;
+    }
+    if (in >> c20Done) {
+        custom2020Completed_ = (c20Done == 1);
+    }
 }
 
 void Game::saveProgress() const {
     std::ofstream out("save_progress.dat");
     out << std::clamp(highestUnlockedNight_, 1, 6) << " "
         << (night6Completed_ ? 1 : 0) << " "
-        << std::clamp(reserveBatteries_, 0, 99) << "\n";
+        << std::clamp(reserveBatteries_, 0, 99) << " "
+        << (night5Completed_ ? 1 : 0) << " "
+        << (custom2020Completed_ ? 1 : 0) << "\n";
+}
+
+void Game::loadGraphicsSettings() {
+    applyGraphicsPreset(GraphicsQuality::High);
+    std::ifstream in("save_graphics.dat");
+    if (!in.is_open()) return;
+    int q = 2, refl = 1, bounce = 1, spec = 1;
+    if (in >> q) {
+        graphics_.quality = static_cast<GraphicsQuality>(std::clamp(q, 0, 3));
+    }
+    if (in >> refl) {
+        graphics_.floorReflection = std::clamp(refl, 0, 2);
+    }
+    if (in >> bounce) {
+        graphics_.bounceLighting = (bounce == 1);
+    }
+    if (in >> spec) {
+        graphics_.specularSheen = (spec == 1);
+    }
+}
+
+void Game::saveGraphicsSettings() const {
+    std::ofstream out("save_graphics.dat");
+    out << static_cast<int>(graphics_.quality) << " "
+        << std::clamp(graphics_.floorReflection, 0, 2) << " "
+        << (graphics_.bounceLighting ? 1 : 0) << " "
+        << (graphics_.specularSheen ? 1 : 0) << "\n";
+}
+
+void Game::applyGraphicsPreset(GraphicsQuality q) {
+    graphics_.quality = q;
+    switch (q) {
+        case GraphicsQuality::Low:
+            graphics_.floorReflection = 0;
+            graphics_.bounceLighting = false;
+            graphics_.specularSheen = false;
+            break;
+        case GraphicsQuality::Medium:
+            graphics_.floorReflection = 1;
+            graphics_.bounceLighting = false;
+            graphics_.specularSheen = true;
+            break;
+        case GraphicsQuality::High:
+            graphics_.floorReflection = 1;
+            graphics_.bounceLighting = true;
+            graphics_.specularSheen = true;
+            break;
+        case GraphicsQuality::Ultra:
+            graphics_.floorReflection = 2;
+            graphics_.bounceLighting = true;
+            graphics_.specularSheen = true;
+            break;
+    }
+}
+
+std::string Game::getGraphicsQualityLabel() const {
+    switch (graphics_.quality) {
+        case GraphicsQuality::Low: return "LOW";
+        case GraphicsQuality::Medium: return "MEDIUM";
+        case GraphicsQuality::High: return "HIGH (RT-STYLE)";
+        case GraphicsQuality::Ultra: return "ULTRA (RT-STYLE)";
+    }
+    return "HIGH";
+}
+
+std::string Game::getReflectionLabel() const {
+    if (graphics_.floorReflection == 0) return "OFF";
+    if (graphics_.floorReflection == 1) return "SOFT";
+    return "CRISP";
 }
 
 void Game::applyDisplayMode(DisplayMode mode) {
@@ -450,11 +534,12 @@ void Game::processEvents() {
                 float* ptrs[6] = {&s.master, &s.ambience, &s.music, &s.sfx, &s.animatronic, &s.musicBox};
                 if (kp->code == sf::Keyboard::Key::Escape) {
                     audio_.saveSettings();
+                    saveGraphicsSettings();
                     screen_ = Screen::MainMenu;
                 } else if (kp->code == sf::Keyboard::Key::Up || kp->code == sf::Keyboard::Key::W) {
-                    settingsRow_ = (settingsRow_ + 7) % 8;
+                    settingsRow_ = (settingsRow_ + 10) % 11;
                 } else if (kp->code == sf::Keyboard::Key::Down || kp->code == sf::Keyboard::Key::S) {
-                    settingsRow_ = (settingsRow_ + 1) % 8;
+                    settingsRow_ = (settingsRow_ + 1) % 11;
                 } else if (kp->code == sf::Keyboard::Key::Left || kp->code == sf::Keyboard::Key::A) {
                     if (settingsRow_ < 6) {
                         *ptrs[settingsRow_] = std::max(0.f, *ptrs[settingsRow_] - 5.f);
@@ -463,19 +548,39 @@ void Game::processEvents() {
                     } else if (settingsRow_ == 6) {
                         int next = (static_cast<int>(displayMode_) + 2) % 3;
                         applyDisplayMode(static_cast<DisplayMode>(next));
-                    } else {
+                    } else if (settingsRow_ == 7) {
                         mouseSens_ = std::max(0.05f, mouseSens_ - 0.02f);
+                    } else if (settingsRow_ == 8) {
+                        int nextQ = (static_cast<int>(graphics_.quality) + 3) % 4;
+                        applyGraphicsPreset(static_cast<GraphicsQuality>(nextQ));
+                        saveGraphicsSettings();
+                    } else if (settingsRow_ == 9) {
+                        graphics_.floorReflection = (graphics_.floorReflection + 2) % 3;
+                        saveGraphicsSettings();
+                    } else if (settingsRow_ == 10) {
+                        graphics_.bounceLighting = !graphics_.bounceLighting;
+                        saveGraphicsSettings();
                     }
-                } else if (kp->code == sf::Keyboard::Key::Right || kp->code == sf::Keyboard::Key::D) {
-                    if (settingsRow_ < 6) {
+                } else if (kp->code == sf::Keyboard::Key::Right || kp->code == sf::Keyboard::Key::D || kp->code == sf::Keyboard::Key::Enter) {
+                    if (settingsRow_ < 6 && kp->code != sf::Keyboard::Key::Enter) {
                         *ptrs[settingsRow_] = std::min(100.f, *ptrs[settingsRow_] + 5.f);
                         audio_.applyVolumes();
                         audio_.saveSettings();
                     } else if (settingsRow_ == 6) {
                         int next = (static_cast<int>(displayMode_) + 1) % 3;
                         applyDisplayMode(static_cast<DisplayMode>(next));
-                    } else {
+                    } else if (settingsRow_ == 7 && kp->code != sf::Keyboard::Key::Enter) {
                         mouseSens_ = std::min(0.40f, mouseSens_ + 0.02f);
+                    } else if (settingsRow_ == 8) {
+                        int nextQ = (static_cast<int>(graphics_.quality) + 1) % 4;
+                        applyGraphicsPreset(static_cast<GraphicsQuality>(nextQ));
+                        saveGraphicsSettings();
+                    } else if (settingsRow_ == 9) {
+                        graphics_.floorReflection = (graphics_.floorReflection + 1) % 3;
+                        saveGraphicsSettings();
+                    } else if (settingsRow_ == 10) {
+                        graphics_.bounceLighting = !graphics_.bounceLighting;
+                        saveGraphicsSettings();
                     }
                 }
             } else if (screen_ == Screen::Tutorial) {
@@ -713,6 +818,7 @@ void Game::processEvents() {
                         beginNightWithIntro(6, true);
                     }
                 } else if (screen_ == Screen::Settings) {
+                    bool hitSlider = false;
                     for (size_t i = 0; i < sliderRects_.size(); ++i) {
                         sf::FloatRect hit({sliderRects_[i].position.x - 10.f, sliderRects_[i].position.y - 8.f},
                                           {sliderRects_[i].size.x + 20.f, sliderRects_[i].size.y + 16.f});
@@ -720,7 +826,26 @@ void Game::processEvents() {
                             settingsRow_ = static_cast<int>(i);
                             draggingSlider_ = true;
                             updateSliderFromMouse(uiPos);
+                            hitSlider = true;
                             break;
+                        }
+                    }
+                    if (!hitSlider) {
+                        if (uiPos.y >= 420.f && uiPos.y <= 454.f) {
+                            settingsRow_ = 6;
+                            applyDisplayMode(static_cast<DisplayMode>((static_cast<int>(displayMode_) + 1) % 3));
+                        } else if (uiPos.y >= 494.f && uiPos.y <= 528.f) {
+                            settingsRow_ = 8;
+                            applyGraphicsPreset(static_cast<GraphicsQuality>((static_cast<int>(graphics_.quality) + 1) % 4));
+                            saveGraphicsSettings();
+                        } else if (uiPos.y >= 531.f && uiPos.y <= 565.f) {
+                            settingsRow_ = 9;
+                            graphics_.floorReflection = (graphics_.floorReflection + 1) % 3;
+                            saveGraphicsSettings();
+                        } else if (uiPos.y >= 568.f && uiPos.y <= 602.f) {
+                            settingsRow_ = 10;
+                            graphics_.bounceLighting = !graphics_.bounceLighting;
+                            saveGraphicsSettings();
                         }
                     }
                 } else if (screen_ == Screen::Playing && cameras_.isOpen()) {
@@ -791,7 +916,10 @@ void Game::update(float dt) {
             deleteHoldTimer_ += dt;
             if (deleteHoldTimer_ >= 1.2f) {
                 highestUnlockedNight_ = 1;
+                night5Completed_ = false;
                 night6Completed_ = false;
+                custom2020Completed_ = false;
+                reserveBatteries_ = 0;
                 saveProgress();
                 deleteHoldTimer_ = 0.f;
             }
@@ -1142,12 +1270,21 @@ void Game::update(float dt) {
         audio_.setPowerOutageAudioMode(false);
         audio_.play("win_chime", AudioBus::SFX, 95.f, 1.0f);
         if (!isCustomNight_) {
+            if (currentNight_ == 5) {
+                night5Completed_ = true;
+            }
             if (currentNight_ < 6) {
                 highestUnlockedNight_ = std::max(highestUnlockedNight_, currentNight_ + 1);
             } else if (currentNight_ == 6) {
                 night6Completed_ = true;
             }
             saveProgress();
+        } else {
+            if (customDiff_.freddy == 20 && customDiff_.bonnie == 20 &&
+                customDiff_.chica == 20 && customDiff_.foxy == 20) {
+                custom2020Completed_ = true;
+                saveProgress();
+            }
         }
         victoryTimer_ = 0.f;
         screen_ = Screen::SixAMSequence;
@@ -1168,7 +1305,7 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     } else {
         glClearColor(0.004f, 0.004f, 0.007f, 1.f);
     }
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
@@ -1183,6 +1320,16 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glEnable(GL_LIGHT0);
     glEnable(GL_COLOR_MATERIAL);
     glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+
+    if (graphics_.specularSheen) {
+        GLfloat specMat[] = {0.36f, 0.36f, 0.40f, 1.f};
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, specMat);
+        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 36.f);
+    } else {
+        GLfloat noSpec[] = {0.f, 0.f, 0.f, 1.f};
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, noSpec);
+        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 0.f);
+    }
 
     if (powerOutage_) {
         GLfloat globalAmb[] = {0.007f, 0.007f, 0.011f, 1.f};
@@ -1226,6 +1373,16 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
         glDisable(GL_LIGHT1);
     }
 
+    // Ray-Style Indirect Bounce Light (GL_LIGHT2) from flashlight impact point
+    bool bounceActive = false;
+    sf::Vector3f bounceHit{0.f, 0.f, 0.f};
+    if (useFlashlight && graphics_.bounceLighting) {
+        float yr = camYaw * (3.14159265f / 180.f);
+        float pr = camPitch * (3.14159265f / 180.f);
+        sf::Vector3f rayDir{std::sin(yr) * std::cos(pr), std::sin(pr), -std::cos(yr) * std::cos(pr)};
+        bounceActive = world_.raycastHit(camPos, rayDir, 15.0f, bounceHit);
+    }
+
     static bool s_loggedSteps = false;
     if (!s_loggedSteps) logStage("render3DWorld::flashlight");
     if (!cameraLightMode && flashlightModelLoaded_) {
@@ -1242,10 +1399,68 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glRotatef(camYaw, 0.f, 1.f, 0.f);
     glTranslatef(-camPos.x, -camPos.y, -camPos.z);
 
+    auto applyWorldBounceLight = [&]() {
+        if (bounceActive) {
+            glEnable(GL_LIGHT2);
+            float str = (graphics_.quality == GraphicsQuality::Ultra) ? 0.56f : 0.40f;
+            GLfloat bPos[] = {bounceHit.x, bounceHit.y, bounceHit.z, 1.f};
+            GLfloat bDiff[] = {str, str * 0.93f, str * 0.80f, 1.f};
+            GLfloat bSpec[] = {str * 0.45f, str * 0.42f, str * 0.36f, 1.f};
+            glLightfv(GL_LIGHT2, GL_POSITION, bPos);
+            glLightfv(GL_LIGHT2, GL_DIFFUSE, bDiff);
+            glLightfv(GL_LIGHT2, GL_SPECULAR, bSpec);
+            glLightf(GL_LIGHT2, GL_CONSTANT_ATTENUATION, 0.55f);
+            glLightf(GL_LIGHT2, GL_LINEAR_ATTENUATION, 0.16f);
+            glLightf(GL_LIGHT2, GL_QUADRATIC_ATTENUATION, 0.045f);
+        } else {
+            glDisable(GL_LIGHT2);
+        }
+    };
+
     if (!s_loggedSteps) logStage("render3DWorld::world");
-    world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_);
-    if (!s_loggedSteps) logStage("render3DWorld::animatronics");
-    animatronics_.renderAll3D();
+    if (graphics_.floorReflection > 0) {
+        // 1. Mark floor pixels in stencil buffer
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_ALWAYS, 1, 0xFF);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        world_.renderFloorOnly(1.0f);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthMask(GL_TRUE);
+
+        // 2. Render mirrored reflection across y=0 inside floor stencil
+        glStencilFunc(GL_EQUAL, 1, 0xFF);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+        glPushMatrix();
+        glScalef(1.f, -1.f, 1.f);
+        glFrontFace(GL_CW);
+        applyWorldBounceLight();
+        world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_, false);
+        animatronics_.renderAll3D();
+        glFrontFace(GL_CCW);
+        glPopMatrix();
+        glDisable(GL_STENCIL_TEST);
+
+        // 3. Blend waxed floor tiles over reflection
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        float floorAlpha = (graphics_.floorReflection >= 2) ? 0.62f : 0.78f;
+        applyWorldBounceLight();
+        world_.renderFloorOnly(floorAlpha);
+        glDisable(GL_BLEND);
+
+        // 4. Render normal upright scene above floor
+        world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_, false);
+        if (!s_loggedSteps) logStage("render3DWorld::animatronics");
+        animatronics_.renderAll3D();
+    } else {
+        applyWorldBounceLight();
+        world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_, true);
+        if (!s_loggedSteps) logStage("render3DWorld::animatronics");
+        animatronics_.renderAll3D();
+    }
+    glDisable(GL_LIGHT2);
     if (!s_loggedSteps) { logStage("render3DWorld::done"); s_loggedSteps = true; }
 
     glDisable(GL_TEXTURE_2D);
@@ -1512,6 +1727,33 @@ void Game::renderMainMenu() {
 
     if (!fontLoaded_) return;
 
+    // Main Menu 3-Star Award Display (Night 5, Night 6, Custom Night 20/20/20/20)
+    {
+        auto drawStar = [&](sf::Vector2f center, float outerR, bool earned) {
+            constexpr float kPi = 3.14159265f;
+            float innerR = outerR * 0.42f;
+            sf::ConvexShape star(10);
+            for (int k = 0; k < 10; ++k) {
+                float r = (k % 2 == 0) ? outerR : innerR;
+                float ang = -kPi * 0.5f + static_cast<float>(k) * (kPi / 5.f);
+                star.setPoint(static_cast<size_t>(k), {center.x + std::cos(ang) * r, center.y + std::sin(ang) * r});
+            }
+            if (earned) {
+                star.setFillColor(sf::Color(250, 250, 255));
+                star.setOutlineThickness(1.5f);
+                star.setOutlineColor(sf::Color(255, 225, 165));
+            } else {
+                star.setFillColor(sf::Color(25, 15, 18, 95));
+                star.setOutlineThickness(1.2f);
+                star.setOutlineColor(sf::Color(115, 45, 45, 130));
+            }
+            window_.draw(star);
+        };
+        drawStar({582.f, 248.f}, 18.f, night5Completed_);
+        drawStar({640.f, 248.f}, 18.f, night6Completed_);
+        drawStar({698.f, 248.f}, 18.f, custom2020Completed_);
+    }
+
     const std::array<std::string, 7> labels = {
         "NEW GAME",
         "CONTINUE  (NIGHT " + std::to_string(std::min(5, highestUnlockedNight_)) + ")",
@@ -1673,9 +1915,9 @@ void Game::renderSettings() {
     window_.draw(bg);
     if (!fontLoaded_) return;
 
-    sf::Text title(font_, "SETTINGS  |  AUDIO MIXER & DISPLAY", 38);
+    sf::Text title(font_, "SETTINGS  |  AUDIO, DISPLAY & GRAPHICS", 36);
     title.setFillColor(sf::Color(240, 220, 220));
-    title.setPosition({95.f, 60.f});
+    title.setPosition({95.f, 52.f});
     window_.draw(title);
 
     const auto& s = audio_.settings();
@@ -1690,7 +1932,7 @@ void Game::renderSettings() {
 
     for (size_t i = 0; i < buses.size(); ++i) {
         bool sel = (settingsRow_ == static_cast<int>(i));
-        float y = 165.f + static_cast<float>(i) * 52.f;
+        float y = 145.f + static_cast<float>(i) * 44.f;
 
         sf::Text lbl(monoFont_, (sel ? "> " : "  ") + buses[i].first, 18);
         lbl.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
@@ -1727,7 +1969,7 @@ void Game::renderSettings() {
         bool sel = (settingsRow_ == 6);
         sf::Text dm(monoFont_, std::string(sel ? "> " : "  ") + "DISPLAY MODE [F11]  :  " + getDisplayModeLabel(), 18);
         dm.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        dm.setPosition({95.f, 495.f});
+        dm.setPosition({95.f, 425.f});
         window_.draw(dm);
     }
     {
@@ -1736,8 +1978,29 @@ void Game::renderSettings() {
         ss << std::fixed << std::setprecision(2) << mouseSens_;
         sf::Text ms(monoFont_, std::string(sel ? "> " : "  ") + "MOUSE SENSITIVITY   :  " + ss.str(), 18);
         ms.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        ms.setPosition({95.f, 535.f});
+        ms.setPosition({95.f, 462.f});
         window_.draw(ms);
+    }
+    {
+        bool sel = (settingsRow_ == 8);
+        sf::Text gq(monoFont_, std::string(sel ? "> " : "  ") + "GRAPHICS QUALITY    :  " + getGraphicsQualityLabel(), 18);
+        gq.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
+        gq.setPosition({95.f, 499.f});
+        window_.draw(gq);
+    }
+    {
+        bool sel = (settingsRow_ == 9);
+        sf::Text rf(monoFont_, std::string(sel ? "> " : "  ") + "FLOOR REFLECTION    :  " + getReflectionLabel(), 18);
+        rf.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
+        rf.setPosition({95.f, 536.f});
+        window_.draw(rf);
+    }
+    {
+        bool sel = (settingsRow_ == 10);
+        sf::Text bl(monoFont_, std::string(sel ? "> " : "  ") + "RAY BOUNCE LIGHT    :  " + (graphics_.bounceLighting ? "ON" : "OFF"), 18);
+        bl.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
+        bl.setPosition({95.f, 573.f});
+        window_.draw(bl);
     }
 
     sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or DRAG SLIDER] ADJUST   |   [ESC] SAVE & BACK", 16);

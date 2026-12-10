@@ -75,7 +75,9 @@ public:
     const std::vector<BatteryPickup>& getFlashlightBatteries() const { return flashlightBatteries_; }
 
     void update(float dt, int foxyStage = 1, bool leftDoorAudioPlaying = false, bool rightDoorAudioPlaying = false);
-    void render3D(float timeSec, float musicBoxLevel, bool flashlightOn, bool powerOutage, int installedBatteries) const;
+    void renderFloorOnly(float alpha = 1.0f) const;
+    void render3D(float timeSec, float musicBoxLevel, bool flashlightOn, bool powerOutage, int installedBatteries, bool drawFloor = true) const;
+    bool raycastHit(sf::Vector3f origin, sf::Vector3f dir, float maxDist, sf::Vector3f& outHit) const;
 
     std::vector<BlastDoor>& getDoors() { return doors_; }
     const std::vector<BlastDoor>& getDoors() const { return doors_; }

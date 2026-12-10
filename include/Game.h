@@ -20,6 +20,20 @@ enum class DisplayMode {
     Fullscreen
 };
 
+enum class GraphicsQuality {
+    Low = 0,
+    Medium,
+    High,
+    Ultra
+};
+
+struct GraphicsSettings {
+    GraphicsQuality quality = GraphicsQuality::High;
+    int floorReflection = 1; // 0 = OFF, 1 = SOFT, 2 = CRISP
+    bool bounceLighting = true;
+    bool specularSheen = true;
+};
+
 enum class Screen {
     MainMenu,
     PreNightIntro,
@@ -112,7 +126,10 @@ private:
     int currentHour_ = 0; // 0..6 (12 AM .. 6 AM)
     int currentNight_ = 1;
     int highestUnlockedNight_ = 1; // 1..6 (6 = Night 6 unlocked)
+    bool night5Completed_ = false;
     bool night6Completed_ = false;
+    bool custom2020Completed_ = false;
+    GraphicsSettings graphics_;
     bool isCustomNight_ = false;
     CustomDifficulty customDiff_{10, 10, 10, 10};
 
@@ -150,6 +167,11 @@ private:
 
     void loadSave();
     void saveProgress() const;
+    void loadGraphicsSettings();
+    void saveGraphicsSettings() const;
+    void applyGraphicsPreset(GraphicsQuality q);
+    std::string getGraphicsQualityLabel() const;
+    std::string getReflectionLabel() const;
     void applyDisplayMode(DisplayMode mode);
     void setupViewport();
     void setMouseLocked(bool locked);
