@@ -77,8 +77,12 @@ private:
     float armPivotY_ = 1.60f;
     float armLPivotX_ = 0.25f;
     float armLPivotY_ = 1.48f;
+    float armLPivotZ_ = 0.f;
+    float armLSocketOffsetX_ = 0.f;
     float armRPivotX_ = -0.25f;
     float armRPivotY_ = 1.48f;
+    float armRPivotZ_ = 0.f;
+    float armRSocketOffsetX_ = 0.f;
     bool armLTpose_ = false;
     bool armRTpose_ = false;
     float headPivotY_ = 1.75f;

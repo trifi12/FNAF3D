@@ -23,6 +23,13 @@ bool WorldMap::loadTextures(const std::string& texDir) {
     ok &= texTablecloth_.loadFromFile(texDir + "/tablecloth.png");
     ok &= texPoster_.loadFromFile(texDir + "/poster_rules.png");
     ok &= texOfficePhoto_.loadFromFile(texDir + "/office_photo.jpg");
+    texFloor_.setRepeated(true);
+    texWall_.setRepeated(true);
+    texCeiling_.setRepeated(true);
+    texCurtain_.setRepeated(true);
+    texStage_.setRepeated(true);
+    texDoor_.setRepeated(true);
+    texTablecloth_.setRepeated(true);
     return ok;
 }
 
@@ -429,6 +436,10 @@ void WorldMap::buildFNAF1Pizzeria() {
     // Left & Right Interactive Blast Doors
     doors_.push_back({11.95f, 28.30f, 2.40f, false, DoorState::Open, 0.f, "LEFT DOOR"});
     doors_.push_back({18.05f, 28.30f, 2.40f, false, DoorState::Open, 0.f, "RIGHT DOOR"});
+    // Solid wall headers above both Office Doors and Pirate Cove (kDoorH -> kCeilingH)
+    addBox(11.80f, kDoorH + 0.24f, 27.08f, 0.30f, kCeilingH - (kDoorH + 0.24f), 2.44f, 0, true);
+    addBox(17.90f, kDoorH + 0.24f, 27.08f, 0.30f, kCeilingH - (kDoorH + 0.24f), 2.44f, 0, true);
+    addBox(5.70f, kDoorH, 11.55f, 0.30f, kCeilingH - kDoorH, 2.70f, 0, true);
 
     clearBatteries();
     clearFlashlightBatteries();
@@ -770,7 +781,9 @@ void WorldMap::update(float dt, int foxyStage, bool leftDoorAudioPlaying, bool r
 
 void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, float sz, const sf::Texture& tex) const {
     sf::Texture::bind(&tex);
-    const float kStep = 0.62f;
+    const bool isWall = (&tex == &texWall_);
+    const bool isDoor = (&tex == &texDoor_);
+    const float kStep = (isWall || isDoor) ? 0.24f : 0.36f;
     int nx = std::max(1, static_cast<int>(std::ceil(sx / kStep)));
     int ny = std::max(1, static_cast<int>(std::ceil(sy / kStep)));
     int nz = std::max(1, static_cast<int>(std::ceil(sz / kStep)));
@@ -784,10 +797,12 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
     glNormal3f(0.f, 0.f, 1.f);
     for (int iy = 0; iy < ny; ++iy) {
         float cy0 = y + iy * dy, cy1 = cy0 + dy;
-        float v0 = 1.f - static_cast<float>(iy) / ny, v1 = 1.f - static_cast<float>(iy + 1) / ny;
+        float v0 = isWall ? (1.f - cy0 / kCeilingH) : (1.f - static_cast<float>(iy) / ny);
+        float v1 = isWall ? (1.f - cy1 / kCeilingH) : (1.f - static_cast<float>(iy + 1) / ny);
         for (int ix = 0; ix < nx; ++ix) {
             float cx0 = x + ix * dx, cx1 = cx0 + dx;
-            float u0 = static_cast<float>(ix) / nx, u1 = static_cast<float>(ix + 1) / nx;
+            float u0 = isWall ? (cx0 / kCeilingH) : (static_cast<float>(ix) / nx);
+            float u1 = isWall ? (cx1 / kCeilingH) : (static_cast<float>(ix + 1) / nx);
             glTexCoord2f(u0, v0); glVertex3f(cx0, cy0, z1);
             glTexCoord2f(u1, v0); glVertex3f(cx1, cy0, z1);
             glTexCoord2f(u1, v1); glVertex3f(cx1, cy1, z1);
@@ -797,10 +812,12 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
     glNormal3f(0.f, 0.f, -1.f);
     for (int iy = 0; iy < ny; ++iy) {
         float cy0 = y + iy * dy, cy1 = cy0 + dy;
-        float v0 = 1.f - static_cast<float>(iy) / ny, v1 = 1.f - static_cast<float>(iy + 1) / ny;
+        float v0 = isWall ? (1.f - cy0 / kCeilingH) : (1.f - static_cast<float>(iy) / ny);
+        float v1 = isWall ? (1.f - cy1 / kCeilingH) : (1.f - static_cast<float>(iy + 1) / ny);
         for (int ix = 0; ix < nx; ++ix) {
             float cx0 = x + ix * dx, cx1 = cx0 + dx;
-            float u0 = 1.f - static_cast<float>(ix + 1) / nx, u1 = 1.f - static_cast<float>(ix) / nx;
+            float u0 = isWall ? (cx1 / kCeilingH) : (1.f - static_cast<float>(ix + 1) / nx);
+            float u1 = isWall ? (cx0 / kCeilingH) : (1.f - static_cast<float>(ix) / nx);
             glTexCoord2f(u0, v0); glVertex3f(cx1, cy0, z);
             glTexCoord2f(u1, v0); glVertex3f(cx0, cy0, z);
             glTexCoord2f(u1, v1); glVertex3f(cx0, cy1, z);
@@ -810,10 +827,12 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
     glNormal3f(-1.f, 0.f, 0.f);
     for (int iy = 0; iy < ny; ++iy) {
         float cy0 = y + iy * dy, cy1 = cy0 + dy;
-        float v0 = 1.f - static_cast<float>(iy) / ny, v1 = 1.f - static_cast<float>(iy + 1) / ny;
+        float v0 = isWall ? (1.f - cy0 / kCeilingH) : (1.f - static_cast<float>(iy) / ny);
+        float v1 = isWall ? (1.f - cy1 / kCeilingH) : (1.f - static_cast<float>(iy + 1) / ny);
         for (int iz = 0; iz < nz; ++iz) {
             float cz0 = z + iz * dz, cz1 = cz0 + dz;
-            float u0 = static_cast<float>(iz) / nz, u1 = static_cast<float>(iz + 1) / nz;
+            float u0 = isWall ? (cz0 / kCeilingH) : (static_cast<float>(iz) / nz);
+            float u1 = isWall ? (cz1 / kCeilingH) : (static_cast<float>(iz + 1) / nz);
             glTexCoord2f(u0, v0); glVertex3f(x, cy0, cz0);
             glTexCoord2f(u1, v0); glVertex3f(x, cy0, cz1);
             glTexCoord2f(u1, v1); glVertex3f(x, cy1, cz1);
@@ -823,10 +842,12 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
     glNormal3f(1.f, 0.f, 0.f);
     for (int iy = 0; iy < ny; ++iy) {
         float cy0 = y + iy * dy, cy1 = cy0 + dy;
-        float v0 = 1.f - static_cast<float>(iy) / ny, v1 = 1.f - static_cast<float>(iy + 1) / ny;
+        float v0 = isWall ? (1.f - cy0 / kCeilingH) : (1.f - static_cast<float>(iy) / ny);
+        float v1 = isWall ? (1.f - cy1 / kCeilingH) : (1.f - static_cast<float>(iy + 1) / ny);
         for (int iz = 0; iz < nz; ++iz) {
             float cz0 = z + iz * dz, cz1 = cz0 + dz;
-            float u0 = static_cast<float>(iz + 1) / nz, u1 = static_cast<float>(iz) / nz;
+            float u0 = isWall ? (cz1 / kCeilingH) : (static_cast<float>(iz + 1) / nz);
+            float u1 = isWall ? (cz0 / kCeilingH) : (static_cast<float>(iz) / nz);
             glTexCoord2f(u0, v0); glVertex3f(x1, cy0, cz1);
             glTexCoord2f(u1, v0); glVertex3f(x1, cy0, cz0);
             glTexCoord2f(u1, v1); glVertex3f(x1, cy1, cz0);
@@ -925,6 +946,13 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
     }
     glEnd();
 
+    const float matteSpec[4] = {0.04f, 0.04f, 0.04f, 1.f};
+    const float woodSpec[4]  = {0.14f, 0.13f, 0.12f, 1.f};
+    const float metalSpec[4] = {0.58f, 0.60f, 0.65f, 1.f};
+
+    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, matteSpec);
+    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 6.f);
+
     for (const auto& b : boxes_) {
         const sf::Texture& t = (b.texKind == 1) ? texCurtain_
                              : (b.texKind == 2) ? texStage_
@@ -932,11 +960,23 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
                              : (b.texKind == 4) ? texTablecloth_
                              : (b.texKind == 5) ? texPoster_
                                                 : texWall_;
+        if (b.texKind == 3) {
+            glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, metalSpec);
+            glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 56.f);
+        } else if (b.texKind == 2) {
+            glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, woodSpec);
+            glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 16.f);
+        } else {
+            glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, matteSpec);
+            glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 6.f);
+        }
         drawTexturedBox(b.x, b.y, b.z, b.sx, b.sy, b.sz, t);
     }
 
-    // Dynamic Pirate Cove Curtains (z=11.6..14.2 at x=5.82)
+    // Dynamic Pirate Cove Curtains (z=11.6..14.2 at x=5.82) + top header wall to ceiling
     {
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, matteSpec);
+        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 6.f);
         float halfSpan = 1.35f;
         float panelW = std::max(0.20f, halfSpan * (1.f - curtainOpenAnim_));
         drawTexturedBox(5.78f, 0.f, 11.55f, 0.14f, kDoorH, panelW, texCurtain_);
@@ -989,6 +1029,8 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
         const bool isLeft = (d.x < 15.f);
 
         // Structural steel door frame (north jamb, south jamb, lintel header, inner trim)
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, metalSpec);
+        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 60.f);
         drawTexturedBox(d.x - 0.19f, 0.f, zMin - 0.14f, 0.38f, kDoorH, 0.15f, texDoor_);
         drawTexturedBox(d.x - 0.19f, 0.f, zMax - 0.01f, 0.38f, kDoorH, 0.15f, texDoor_);
         drawTexturedBox(d.x - 0.21f, kDoorH, zMin - 0.16f, 0.42f, 0.24f, d.width + 0.32f, texDoor_);

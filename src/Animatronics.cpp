@@ -1118,17 +1118,16 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 float baseT = std::max(7.f, 32.f - activeDiff_.foxy * 1.10f);
                 if (foxyStage_ == FoxyStage::Stage1_CurtainsClosed) {
                     transitionFoxyStage(FoxyStage::Stage2_SlightlyOpen);
-                    foxyPos_ = {3.35f, 12.9f};
-                    foxyY_ = 0.35f;
+                    foxyPos_ = {3.45f, 12.9f};
+                    foxyY_ = 0.28f;
                     foxyStageTimer_ = baseT * 0.80f + jitter(rng);
                 } else if (foxyStage_ == FoxyStage::Stage2_SlightlyOpen) {
                     transitionFoxyStage(FoxyStage::Stage3_FullyOpen);
-                    foxyPos_ = {4.05f, 12.9f};
-                    foxyY_ = 0.14f;
+                    foxyPos_ = {5.15f, 12.9f};
                     foxyStageTimer_ = baseT * 0.70f + jitter(rng);
                 } else if (foxyStage_ == FoxyStage::Stage3_FullyOpen) {
                     transitionFoxyStage(FoxyStage::Stage4_FinalReady);
-                    foxyPos_ = {4.75f, 12.9f};
+                    foxyPos_ = {5.35f, 12.9f};
                     foxyY_ = 0.0f;
                     foxyStageTimer_ = std::max(4.5f, baseT * 0.45f);
                 } else if (foxyStage_ == FoxyStage::Stage4_FinalReady) {
@@ -1216,9 +1215,9 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             }
         } else if (foxyStage_ == FoxyStage::ReturningToCove) {
             sf::Vector2f stageApproach{4.55f, 12.9f};
+            foxyGoal_ = stageApproach;
             sf::Vector2f nextWp = world.nextNavTarget(foxyPos_, stageApproach, kAnimCollisionRadius);
-            foxyPos_ = moveTowards(foxyPos_, nextWp, 3.1f, dt, world);
-            foxyYaw_ = turnTowardsAngle(foxyYaw_, yawTowards(foxyPos_, nextWp), 200.f * dt);
+            moveWithCrowdAvoidance(3, foxyPos_, foxyYaw_, nextWp, 3.1f, dt, world, rng, false, &foxyGoal_, false);
             foxyWalkCycle_ += dt * 8.2f;
             foxyMoving = true;
 
@@ -1253,29 +1252,48 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     float targetFoxyPoseBlend = foxyMoving ? 1.f : 0.f;
 
     if (foxyStage_ == FoxyStage::Stage1_CurtainsClosed) {
-        targetFoxyJaw = 0.f;
-        targetFoxyArmL = -6.f; targetFoxyArmR = -6.f;
-        targetFoxyTorsoP = 8.f;
-        targetFoxyHeadP = -22.f; targetFoxyHeadY = -14.f; targetFoxyHeadR = -4.f;
+        foxyY_ = approach(foxyY_, 0.35f, 1.5f, dt);
+        float idleBreath = std::sin(elapsedAi_ * 1.4f);
+        targetFoxyJaw = 2.f + std::max(0.f, idleBreath) * 2.f;
+        targetFoxyArmL = -6.f + idleBreath * 2.5f;
+        targetFoxyArmR = -6.f - idleBreath * 2.0f;
+        targetFoxyTorsoP = 7.f + idleBreath * 1.6f;
+        targetFoxyHeadP = -18.f + idleBreath * 2.5f;
+        targetFoxyHeadY = -12.f + std::sin(elapsedAi_ * 0.7f) * 4.5f;
+        targetFoxyHeadR = -4.f;
     } else if (foxyStage_ == FoxyStage::Stage2_SlightlyOpen) {
-        targetFoxyJaw = 10.f;
-        targetFoxyArmL = -18.f; targetFoxyArmR = -10.f;
-        targetFoxyTorsoP = -3.f;
-        targetFoxyHeadP = 6.f; targetFoxyHeadY = 12.f; targetFoxyHeadR = 8.f;
+        foxyY_ = approach(foxyY_, 0.25f, 1.5f, dt);
+        float watch = std::sin(elapsedAi_ * 1.8f);
+        targetFoxyJaw = 10.f + std::abs(watch) * 3.f;
+        targetFoxyArmL = -18.f + watch * 3.5f;
+        targetFoxyArmR = -10.f - watch * 2.5f;
+        targetFoxyTorsoP = -2.f + watch * 1.5f;
+        targetFoxyHeadP = 5.f;
+        targetFoxyHeadY = 12.f + std::sin(elapsedAi_ * 0.9f) * 6.5f;
+        targetFoxyHeadR = 8.f;
     } else if (foxyStage_ == FoxyStage::Stage3_FullyOpen) {
+        // Step smoothly down off Pirate Cove stage onto the pizzeria floor (y = 0.0)
+        foxyY_ = approach(foxyY_, 0.0f, 1.8f, dt);
+        float stepIdle = std::sin(elapsedAi_ * 2.6f);
         targetFoxyJaw = 20.f;
-        targetFoxyArmL = -34.f; targetFoxyArmR = 22.f;
-        targetFoxyTorsoP = 16.f;
-        targetFoxyHeadP = -6.f; targetFoxyHeadY = 0.f; targetFoxyHeadR = -6.f;
-        targetFoxyPoseBlend = 0.35f;
-        foxyWalkCycle_ = 0.85f;
+        targetFoxyArmL = -30.f + stepIdle * 4.f;
+        targetFoxyArmR = 18.f - stepIdle * 4.f;
+        targetFoxyTorsoP = 14.f + stepIdle * 1.8f;
+        targetFoxyHeadP = -5.f;
+        targetFoxyHeadY = stepIdle * 5.f;
+        targetFoxyHeadR = -5.f;
+        targetFoxyPoseBlend = (foxyY_ > 0.02f) ? 0.55f : 0.25f;
+        foxyWalkCycle_ = (foxyY_ > 0.02f) ? (foxyWalkCycle_ + dt * 5.5f) : 0.85f;
     } else if (foxyStage_ == FoxyStage::Stage4_FinalReady) {
+        foxyY_ = approach(foxyY_, 0.0f, 3.0f, dt);
         targetFoxyJaw = 30.f;
-        targetFoxyArmL = -52.f; targetFoxyArmR = -46.f;
-        targetFoxyTorsoP = 24.f + std::sin(elapsedAi_ * 8.f) * 2.2f;
-        targetFoxyHeadP = 10.f; targetFoxyHeadY = std::sin(elapsedAi_ * 5.5f) * 4.f; targetFoxyHeadR = 4.f;
+        targetFoxyArmL = -48.f; targetFoxyArmR = -42.f;
+        targetFoxyTorsoP = 22.f + std::sin(elapsedAi_ * 6.5f) * 2.0f;
+        targetFoxyHeadP = 10.f;
+        targetFoxyHeadY = std::sin(elapsedAi_ * 4.5f) * 4.5f;
+        targetFoxyHeadR = 4.f;
         targetFoxyPoseBlend = 0.55f;
-        foxyWalkCycle_ = 1.40f;
+        foxyWalkCycle_ = 1.35f;
     }
 
     foxyWalkBlend_ = approach(foxyWalkBlend_, targetFoxyPoseBlend, 6.0f, dt);
@@ -1529,9 +1547,9 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 chicaMoving = true;
                 chicaChasing = true;
                 chicaRecoveryTimer_ -= dt;
+                chicaGoal_ = playerPos;
                 sf::Vector2f nextWp = world.nextNavTarget(chicaPos_, playerPos, kAnimCollisionRadius);
-                chicaPos_ = moveTowards(chicaPos_, nextWp, 2.0f + night * 0.1f, dt, world);
-                chicaYaw_ = turnTowardsAngle(chicaYaw_, yawTowards(chicaPos_, nextWp), 200.f * dt);
+                moveWithCrowdAvoidance(2, chicaPos_, chicaYaw_, nextWp, 2.0f + night * 0.1f, dt, world, rng, false, &chicaGoal_, true);
                 chicaWalkCycle_ += dt * 7.2f;
                 if (chicaRecoveryTimer_ <= 0.f) {
                     chicaState_ = ChicaState::Hunting;
@@ -1721,8 +1739,9 @@ AIUpdateEvents AnimatronicManager::update(float dt,
 
         for (int i = 0; i < 4; ++i) {
             float actualMoved = dist2D(prePos[i], *posPtr[i]);
-            bool trulyMoving = activeArr[i] && wantsMoveArr[i] && (actualMoved > 0.004f);
-            if (activeArr[i] && wantsMoveArr[i] && actualMoved <= 0.004f) {
+            float actualSpeed = actualMoved / std::max(dt, 1e-4f);
+            bool trulyMoving = activeArr[i] && wantsMoveArr[i] && (actualSpeed > 0.22f);
+            if (activeArr[i] && wantsMoveArr[i] && actualSpeed <= 0.22f) {
                 unstickTeleportTimer_[i] += dt;
                 if (canTeleportArr[i] && unstickTeleportTimer_[i] > 4.5f) {
                     unstickTeleportTimer_[i] = 0.f;
@@ -1793,10 +1812,11 @@ void AnimatronicManager::renderAll3D() const {
         p.walkCycle = freddyWalkCycle_;
         p.walkBlend = freddyWalkBlend_;
         p.chaseBlend = freddyChaseBlend_;
-        p.armLPitchDeg = -10.f;
-        p.armRPitchDeg = -10.f;
+        p.armLPitchDeg = -16.f;
+        p.armRPitchDeg = -16.f;
         p.armLSplayDeg = 4.f;
         p.armRSplayDeg = 4.f;
+        p.torsoPitchDeg = freddyChaseBlend_ * 4.5f;
         if (freddyTwitching_) {
             p.headYawDeg = std::sin(elapsedAi_ * 45.f) * 14.f;
             p.headPitchDeg = std::cos(elapsedAi_ * 55.f) * 10.f;

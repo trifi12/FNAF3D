@@ -315,9 +315,29 @@ bool ObjModel::loadFromFile(const std::string& path) {
     float armLSpanX = (armLMaxX > armLMinX) ? (armLMaxX - armLMinX) : 0.f;
     float armLSpanY = (armLMaxY > armLMinY) ? (armLMaxY - armLMinY) : 0.f;
     armLTpose_ = (armLSpanX > armLSpanY * 1.05f) && (armLMaxX > 0.35f);
+    armLSocketOffsetX_ = 0.f;
+    armLPivotZ_ = 0.f;
     if (armLMaxX > armLMinX) {
-        armLPivotX_ = armLMinX + armLSpanX * 0.08f;
-        armLPivotY_ = armLTpose_ ? (armLMinY + armLSpanY * 0.55f) : (armLMaxY - height_ * 0.05f);
+        float sumY = 0.f, sumZ = 0.f;
+        int cnt = 0;
+        for (const auto& b : batches_) {
+            if (b.part != "arm_l") continue;
+            for (const auto& v : b.vertices) {
+                if (v.x <= armLMinX + 0.14f && v.y >= armLMaxY - 0.18f) {
+                    sumY += v.y;
+                    sumZ += v.z;
+                    ++cnt;
+                }
+            }
+        }
+        armLPivotX_ = armLMinX + std::min(0.055f, armLSpanX * 0.06f);
+        armLPivotY_ = (cnt > 0) ? (sumY / static_cast<float>(cnt))
+                                : (armLTpose_ ? (armLMaxY - 0.10f) : (armLMaxY - height_ * 0.05f));
+        armLPivotZ_ = (cnt > 0) ? (sumZ / static_cast<float>(cnt)) : 0.f;
+        if (armLTpose_ && coreMaxX > coreMinX) {
+            float targetSocketX = coreMaxX - 0.045f;
+            armLSocketOffsetX_ = std::min(0.f, targetSocketX - armLPivotX_);
+        }
     } else {
         armLPivotX_ = 0.25f;
         armLPivotY_ = armPivotY_;
@@ -326,9 +346,29 @@ bool ObjModel::loadFromFile(const std::string& path) {
     float armRSpanX = (armRMaxX > armRMinX) ? (armRMaxX - armRMinX) : 0.f;
     float armRSpanY = (armRMaxY > armRMinY) ? (armRMaxY - armRMinY) : 0.f;
     armRTpose_ = (armRSpanX > armRSpanY * 1.05f) && (armRMinX < -0.35f);
+    armRSocketOffsetX_ = 0.f;
+    armRPivotZ_ = 0.f;
     if (armRMaxX > armRMinX) {
-        armRPivotX_ = armRMaxX - armRSpanX * 0.08f;
-        armRPivotY_ = armRTpose_ ? (armRMinY + armRSpanY * 0.55f) : (armRMaxY - height_ * 0.05f);
+        float sumY = 0.f, sumZ = 0.f;
+        int cnt = 0;
+        for (const auto& b : batches_) {
+            if (b.part != "arm_r") continue;
+            for (const auto& v : b.vertices) {
+                if (v.x >= armRMaxX - 0.14f && v.y >= armRMaxY - 0.18f) {
+                    sumY += v.y;
+                    sumZ += v.z;
+                    ++cnt;
+                }
+            }
+        }
+        armRPivotX_ = armRMaxX - std::min(0.055f, armRSpanX * 0.06f);
+        armRPivotY_ = (cnt > 0) ? (sumY / static_cast<float>(cnt))
+                                : (armRTpose_ ? (armRMaxY - 0.10f) : (armRMaxY - height_ * 0.05f));
+        armRPivotZ_ = (cnt > 0) ? (sumZ / static_cast<float>(cnt)) : 0.f;
+        if (armRTpose_ && coreMaxX > coreMinX) {
+            float targetSocketX = coreMinX + 0.045f;
+            armRSocketOffsetX_ = std::max(0.f, targetSocketX - armRPivotX_);
+        }
     } else {
         armRPivotX_ = -0.25f;
         armRPivotY_ = armPivotY_;
@@ -349,12 +389,14 @@ void ObjModel::render(const AnimatronicPalette& palette,
     const float noEmit[4] = {0.f, 0.f, 0.f, 1.f};
     const auto& glp = getGLBufferProcs();
 
-    // Rigid, heavy mechanical robotic gait quantization blended with idle breathing
-    float steppedCycle = std::floor(pose.walkCycle * 3.5f) / 3.5f * 0.35f + pose.walkCycle * 0.65f;
-    float strideAmp = 18.f + pose.chaseBlend * 14.f;
+    // Heavy mechanical robotic gait: weighty stride, body sway, and torso counter-twist
+    float steppedCycle = std::floor(pose.walkCycle * 4.0f) / 4.0f * 0.25f + pose.walkCycle * 0.75f;
+    float strideAmp = 23.f + pose.chaseBlend * 14.f;
     float legSwing = std::sin(steppedCycle) * strideAmp * pose.walkBlend;
-    float armSwing = std::sin(steppedCycle) * (12.f + pose.chaseBlend * 11.f) * pose.walkBlend;
-    float headTilt = std::sin(steppedCycle * 0.7f) * (2.5f + pose.chaseBlend * 4.5f) * pose.walkBlend + pose.headRollDeg;
+    float armSwing = std::sin(steppedCycle) * (16.f + pose.chaseBlend * 13.f) * pose.walkBlend;
+    float hipSwayRoll = std::sin(steppedCycle) * (2.4f + pose.chaseBlend * 1.8f) * pose.walkBlend;
+    float hipTwistYaw = std::cos(steppedCycle) * (3.5f + pose.chaseBlend * 2.5f) * pose.walkBlend;
+    float headTilt = std::sin(steppedCycle * 0.7f) * (3.0f + pose.chaseBlend * 4.5f) * pose.walkBlend + pose.headRollDeg;
 
     const bool fogWasEnabled = (glIsEnabled(GL_FOG) == GL_TRUE);
     const bool normalizeWasEnabled = (glIsEnabled(GL_NORMALIZE) == GL_TRUE);
@@ -363,10 +405,12 @@ void ObjModel::render(const AnimatronicPalette& palette,
     glPushMatrix();
     glScalef(scaleXZ, scaleY, scaleXZ);
 
-    float totalPitch = pose.torsoPitchDeg + pose.chaseBlend * 6.5f;
-    if (std::abs(pose.torsoYawDeg) > 0.05f) glRotatef(pose.torsoYawDeg, 0.f, 1.f, 0.f);
+    float totalYaw = pose.torsoYawDeg + hipTwistYaw;
+    float totalPitch = pose.torsoPitchDeg + pose.chaseBlend * 7.5f;
+    float totalRoll = pose.torsoRollDeg + hipSwayRoll;
+    if (std::abs(totalYaw) > 0.05f) glRotatef(totalYaw, 0.f, 1.f, 0.f);
     if (std::abs(totalPitch) > 0.05f) glRotatef(totalPitch, 1.f, 0.f, 0.f);
-    if (std::abs(pose.torsoRollDeg) > 0.05f) glRotatef(pose.torsoRollDeg, 0.f, 0.f, 1.f);
+    if (std::abs(totalRoll) > 0.05f) glRotatef(totalRoll, 0.f, 0.f, 1.f);
 
     glDisableClientState(GL_COLOR_ARRAY);
     glDisableClientState(GL_INDEX_ARRAY);
@@ -390,22 +434,22 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glRotatef(-legSwing, 1.f, 0.f, 0.f);
             glTranslatef(0.f, -legPivotY_, 0.f);
         } else if (batch.part == "arm_l") {
-            // Rotate X first (outer) then Z (inner) so T-pose arms drop cleanly to sides and swing along Z!
-            float baseDropZ = armLTpose_ ? -76.f : 0.f;
+            // Tuck shoulder into torso socket and pivot around exact shoulder joint
+            float baseDropZ = armLTpose_ ? -79.f : 0.f;
             float splayZ = baseDropZ - pose.armLSplayDeg;
             float swingX = -armSwing + pose.armLPitchDeg - pose.chaseBlend * 48.f;
-            glTranslatef(armLPivotX_, armLPivotY_, 0.f);
+            glTranslatef(armLPivotX_ + armLSocketOffsetX_, armLPivotY_, armLPivotZ_);
             glRotatef(swingX, 1.f, 0.f, 0.f);
             glRotatef(splayZ, 0.f, 0.f, 1.f);
-            glTranslatef(-armLPivotX_, -armLPivotY_, 0.f);
+            glTranslatef(-armLPivotX_, -armLPivotY_, -armLPivotZ_);
         } else if (batch.part == "arm_r") {
-            float baseDropZ = armRTpose_ ? 76.f : 0.f;
+            float baseDropZ = armRTpose_ ? 79.f : 0.f;
             float splayZ = baseDropZ + pose.armRSplayDeg;
             float swingX = armSwing + pose.armRPitchDeg - pose.chaseBlend * 48.f;
-            glTranslatef(armRPivotX_, armRPivotY_, 0.f);
+            glTranslatef(armRPivotX_ + armRSocketOffsetX_, armRPivotY_, armRPivotZ_);
             glRotatef(swingX, 1.f, 0.f, 0.f);
             glRotatef(splayZ, 0.f, 0.f, 1.f);
-            glTranslatef(-armRPivotX_, -armRPivotY_, 0.f);
+            glTranslatef(-armRPivotX_, -armRPivotY_, -armRPivotZ_);
         } else if (batch.part == "head") {
             glTranslatef(0.f, headPivotY_, 0.f);
             glRotatef(pose.headYawDeg, 0.f, 1.f, 0.f);

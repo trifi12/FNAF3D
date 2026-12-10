@@ -216,7 +216,7 @@ void Game::applyDisplayMode(DisplayMode mode) {
     sf::ContextSettings ctx;
     ctx.depthBits = 24;
     ctx.stencilBits = 8;
-    ctx.antiAliasingLevel = 2;
+    ctx.antiAliasingLevel = 4;
 
     if (mode == DisplayMode::Windowed) {
         window_.create(sf::VideoMode({1280u, 720u}), "FIVE NIGHTS AT NIGHTMARES", sf::Style::Default, sf::State::Windowed, ctx);
@@ -1332,19 +1332,19 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     }
 
     if (powerOutage_) {
-        GLfloat globalAmb[] = {0.007f, 0.007f, 0.011f, 1.f};
+        GLfloat globalAmb[] = {0.005f, 0.005f, 0.008f, 1.f};
         glLightModelfv(GL_LIGHT_MODEL_AMBIENT, globalAmb);
-        GLfloat dimDiff[] = {0.016f, 0.016f, 0.022f, 1.f};
-        GLfloat dimPos[] = {16.f, 3.8f, 13.f, 1.f};
+        GLfloat dimDiff[] = {0.010f, 0.010f, 0.015f, 1.f};
+        GLfloat dimSpec[] = {0.f, 0.f, 0.f, 1.f};
         glLightfv(GL_LIGHT0, GL_DIFFUSE, dimDiff);
-        glLightfv(GL_LIGHT0, GL_POSITION, dimPos);
+        glLightfv(GL_LIGHT0, GL_SPECULAR, dimSpec);
     } else {
-        GLfloat globalAmb[] = {0.018f, 0.018f, 0.025f, 1.f};
+        GLfloat globalAmb[] = {0.012f, 0.012f, 0.018f, 1.f};
         glLightModelfv(GL_LIGHT_MODEL_AMBIENT, globalAmb);
-        GLfloat dimDiff[] = {0.045f, 0.045f, 0.055f, 1.f};
-        GLfloat dimPos[] = {16.f, 3.8f, 13.f, 1.f};
+        GLfloat dimDiff[] = {0.024f, 0.024f, 0.032f, 1.f};
+        GLfloat dimSpec[] = {0.f, 0.f, 0.f, 1.f};
         glLightfv(GL_LIGHT0, GL_DIFFUSE, dimDiff);
-        glLightfv(GL_LIGHT0, GL_POSITION, dimPos);
+        glLightfv(GL_LIGHT0, GL_SPECULAR, dimSpec);
     }
 
     glEnable(GL_FOG);
@@ -1364,11 +1364,11 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
         glLightfv(GL_LIGHT1, GL_SPOT_DIRECTION, flDir);
         glLightfv(GL_LIGHT1, GL_DIFFUSE, flDiff);
         glLightfv(GL_LIGHT1, GL_SPECULAR, flSpec);
-        glLightf(GL_LIGHT1, GL_SPOT_CUTOFF, cameraLightMode ? 32.0f : 25.0f);
-        glLightf(GL_LIGHT1, GL_SPOT_EXPONENT, cameraLightMode ? 10.0f : 15.0f);
-        glLightf(GL_LIGHT1, GL_CONSTANT_ATTENUATION, 0.25f);
-        glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, cameraLightMode ? 0.032f : 0.055f);
-        glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, cameraLightMode ? 0.008f : 0.015f);
+        glLightf(GL_LIGHT1, GL_SPOT_CUTOFF, cameraLightMode ? 33.0f : 27.5f);
+        glLightf(GL_LIGHT1, GL_SPOT_EXPONENT, cameraLightMode ? 14.0f : 22.0f);
+        glLightf(GL_LIGHT1, GL_CONSTANT_ATTENUATION, 0.28f);
+        glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, cameraLightMode ? 0.030f : 0.052f);
+        glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, cameraLightMode ? 0.007f : 0.013f);
     } else {
         glDisable(GL_LIGHT1);
     }
@@ -1398,6 +1398,12 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glRotatef(-camPitch, 1.f, 0.f, 0.f);
     glRotatef(camYaw, 0.f, 1.f, 0.f);
     glTranslatef(-camPos.x, -camPos.y, -camPos.z);
+
+    // Position GL_LIGHT0 in true world space (prevents camera-space wall glare when Flashlight is OFF)
+    {
+        GLfloat dimPos[] = {15.0f, 3.8f, 18.0f, 1.f};
+        glLightfv(GL_LIGHT0, GL_POSITION, dimPos);
+    }
 
     auto applyWorldBounceLight = [&]() {
         if (bounceActive) {
@@ -1777,19 +1783,26 @@ void Game::renderMainMenu() {
         window_.draw(item);
     }
 
-    sf::Text demo(monoFont_, "FNAF 3D  |  [F11] " + getDisplayModeLabel(), 15);
-    demo.setFillColor(sf::Color(210, 35, 35));
-    demo.setPosition({28.f, 682.f});
-    window_.draw(demo);
+    sf::Text ver(monoFont_, "vBETA3", 16);
+    ver.setStyle(sf::Text::Bold);
+    ver.setFillColor(sf::Color(225, 225, 232));
+    ver.setPosition({28.f, 682.f});
+    window_.draw(ver);
 
-    sf::Text delHint(monoFont_, deleteHoldTimer_ > 0.f ? "ERASING SAVE DATA..." : "Press and hold DELETE to erase all data.", 14);
-    delHint.setFillColor(sf::Color(195, 35, 35));
+    sf::Text dispTag(monoFont_, "[F11] " + getDisplayModeLabel(), 14);
+    dispTag.setFillColor(sf::Color(165, 165, 175, 190));
+    sf::FloatRect dtb = dispTag.getLocalBounds();
+    dispTag.setPosition({1252.f - dtb.size.x, 22.f});
+    window_.draw(dispTag);
+
+    sf::Text delHint(monoFont_, deleteHoldTimer_ > 0.f ? "ERASING SAVE DATA..." : "Hold DELETE to erase save data", 14);
+    delHint.setFillColor(sf::Color(195, 45, 45));
     sf::FloatRect db = delHint.getLocalBounds();
     delHint.setPosition({(1280.f - db.size.x) * 0.5f, 684.f});
     window_.draw(delHint);
 
-    sf::Text pub(monoFont_, "v 2.0   Copyright (c) 2015-2026 treetify", 14);
-    pub.setFillColor(sf::Color(205, 35, 35));
+    sf::Text pub(monoFont_, "Copyright (c) 2015-2026 treetify", 14);
+    pub.setFillColor(sf::Color(205, 205, 212));
     sf::FloatRect pb = pub.getLocalBounds();
     pub.setPosition({1254.f - pb.size.x, 684.f});
     window_.draw(pub);
