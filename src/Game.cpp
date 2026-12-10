@@ -2398,8 +2398,11 @@ void Game::syncDiscordPresence() {
         case Screen::Settings:
             state = "In Main Menu";
             break;
-        case Screen::CustomNightConfig:
+        case Screen::CustomNight:
             state = "Configuring Custom Night";
+            break;
+        case Screen::Paused:
+            state = isCustomNight_ ? "Paused (Custom Night)" : ("Paused (Night " + std::to_string(currentNight_) + ")");
             break;
         case Screen::PreNightIntro:
         case Screen::NightIntro:
