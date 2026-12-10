@@ -325,6 +325,15 @@ void AnimatronicManager::setPowerOutage(bool out, int night) {
             freddyFaceFlashTimer_ = 0.f;
             freddyTwitching_ = false;
         }
+        // Ensure Foxy steps down onto floor and can patrol the whole pizzeria
+        foxyY_ = 0.0f;
+        if (foxyPos_.x < 5.9f && foxyPos_.y >= 10.f && foxyPos_.y <= 16.f) {
+            foxyPos_ = {6.8f, 12.9f};
+        }
+        huntPatrolGoal_[0] = {16.0f, 4.7f};
+        huntPatrolGoal_[1] = {7.3f, 9.7f};
+        huntPatrolGoal_[2] = {24.6f, 9.7f};
+        huntPatrolGoal_[3] = {10.3f, 22.0f};
         bonnieStage_ = BonnieStage::ActiveHunt;
         bonnieFlickerTimer_ = 0.f;
         if (bonniePos_.x < 5.0f && bonniePos_.y < 9.0f) {
@@ -664,13 +673,14 @@ bool AnimatronicManager::recoverIfStuck(int selfIdx,
 void AnimatronicManager::separateAnimatronics(const WorldMap& world) {
     sf::Vector2f* pts[4] = {&freddyPos_, &bonniePos_, &chicaPos_, &foxyPos_};
     bool active[4] = {
-        freddyState_ == FreddyState::Hunting,
-        bonnieStage_ == BonnieStage::ActiveHunt,
-        chicaState_ != ChicaState::InKitchen,
+        freddyState_ == FreddyState::Hunting || powerOutage_,
+        bonnieStage_ == BonnieStage::ActiveHunt || powerOutage_,
+        chicaState_ != ChicaState::InKitchen || powerOutage_,
         validateSingleFoxyInstance() &&
             (foxyStage_ == FoxyStage::Stage4_AttackLeftDoor ||
              foxyStage_ == FoxyStage::Stage4_OfficeSearch ||
-             foxyStage_ == FoxyStage::ReturningToCove)
+             foxyStage_ == FoxyStage::ReturningToCove ||
+             powerOutage_)
     };
     const float minSep = 1.62f;
     for (int i = 0; i < 4; ++i) {
@@ -778,7 +788,7 @@ bool AnimatronicManager::moveWithCrowdAvoidance(int selfIdx,
     float baseAng = std::atan2(dirZ, dirX);
 
     int blockingIdx = -1;
-    float blockingDist = 3.10f;
+    float blockingDist = 2.15f;
     for (int j = 0; j < 4; ++j) {
         if (j == selfIdx || !peerActive[j]) continue;
         float px = peers[j].x - pos.x;
@@ -948,7 +958,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
         audio.updateFreddlesAudio(false, {freddyPos_.x, 2.2f, freddyPos_.y}, dist2D(freddyPos_, playerPos));
 
         const float detectRange = 9.2f;
-        const float kMinPlayerSep = 1.95f;
+        const float kMinPlayerSep = 1.05f;
         const char* names[4] = {"NIGHTMARE FREDDY", "WITHERED BONNIE", "NIGHTMARE CHICA", "NIGHTMARE FOXY"};
         sf::Vector2f* positions[4] = {&freddyPos_, &bonniePos_, &chicaPos_, &foxyPos_};
         float* yaws[4] = {&freddyYaw_, &bonnieYaw_, &chicaYaw_, &foxyYaw_};
@@ -985,11 +995,23 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             if (dist2D(pos, huntPatrolGoal_[i]) < 1.35f) {
                 huntPatrolGoal_[i] = pickDispersedSpot(i, pos, world, rng, 5.0f);
             }
+            // If player is crouched/hidden directly in front of this animatronic, reroute away instead of pushing in place
+            if (dPlayer < 2.25f) {
+                sf::Vector2f toPlayer{playerPos.x - pos.x, playerPos.y - pos.y};
+                sf::Vector2f toGoal{huntPatrolGoal_[i].x - pos.x, huntPatrolGoal_[i].y - pos.y};
+                float dp = (toPlayer.x * toGoal.x + toPlayer.y * toGoal.y);
+                if (dp > 0.f || dPlayer < 1.35f || dist2D(huntPatrolGoal_[i], playerPos) < 3.5f) {
+                    sf::Vector2f reroute = pickDispersedSpot(i, pos, world, rng, 5.5f);
+                    if (dist2D(reroute, playerPos) > 3.5f) {
+                        huntPatrolGoal_[i] = reroute;
+                    }
+                }
+            }
             sf::Vector2f nextWp = world.nextNavTarget(pos, huntPatrolGoal_[i], kAnimCollisionRadius);
             sf::Vector2f prevPos = pos;
             bool movedOk = moveWithCrowdAvoidance(i, pos, yaw, nextWp, patrolSpeeds[i], dt, world, rng, true, &huntPatrolGoal_[i], false);
 
-            // Keep safe distance from player so animatronics walk past without clipping/instant-killing
+            // Keep tight physical clearance from player without creating a hallway-blocking forcefield
             float postDist = dist2D(pos, playerPos);
             if (postDist < kMinPlayerSep && postDist > 1e-4f) {
                 float push = kMinPlayerSep - postDist;
@@ -998,25 +1020,26 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 world.resolveCollision(pos.x, pos.y, kAnimCollisionRadius);
             }
 
+            bool oscStuck = recoverIfStuck(i, pos, huntPatrolGoal_[i], true, dt, world, rng);
+            if (oscStuck && dist2D(huntPatrolGoal_[i], playerPos) < 3.5f) {
+                sf::Vector2f reroute = pickDispersedSpot(i, pos, world, rng, 5.5f);
+                if (dist2D(reroute, playerPos) > 3.5f) {
+                    huntPatrolGoal_[i] = reroute;
+                }
+            }
             float moved = dist2D(prevPos, pos);
-            bool actuallyMoved = movedOk && (moved > 0.004f);
+            float actualSpeed = moved / std::max(dt, 1e-4f);
+            bool actuallyMoved = movedOk && !oscStuck && (actualSpeed > 0.25f);
             if (actuallyMoved) {
                 *cycles[i] += moved * 2.8f;
                 *stuckTimers[i] = 0.f;
-                unstickTeleportTimer_[i] = 0.f;
                 *walkBlends[i] = approach(*walkBlends[i], 1.f, 6.5f, dt);
             } else {
                 *stuckTimers[i] += dt;
-                unstickTeleportTimer_[i] += dt;
                 *walkBlends[i] = approach(*walkBlends[i], 0.f, 6.5f, dt);
-                if (*stuckTimers[i] > 0.90f) {
+                if (*stuckTimers[i] > 0.75f) {
                     *stuckTimers[i] = 0.f;
                     crowdDodgeDir_[i] = -crowdDodgeDir_[i];
-                    huntPatrolGoal_[i] = pickDispersedSpot(i, pos, world, rng, 4.5f);
-                }
-                if (unstickTeleportTimer_[i] > 4.5f) {
-                    unstickTeleportTimer_[i] = 0.f;
-                    pos = pickValidFreddySpawnChecked(world, playerPos, pos, rng);
                     huntPatrolGoal_[i] = pickDispersedSpot(i, pos, world, rng, 5.0f);
                 }
             }
@@ -1825,10 +1848,10 @@ void AnimatronicManager::renderAll3D() const {
         p.walkCycle = freddyWalkCycle_;
         p.walkBlend = freddyWalkBlend_;
         p.chaseBlend = freddyChaseBlend_;
-        p.armLPitchDeg = -16.f;
-        p.armRPitchDeg = -16.f;
-        p.armLSplayDeg = 4.f;
-        p.armRSplayDeg = 4.f;
+        p.armLPitchDeg = -16.f + std::sin(elapsedAi_ * 2.1f) * 4.f;
+        p.armRPitchDeg = -16.f - std::sin(elapsedAi_ * 2.1f) * 4.f;
+        p.armLSplayDeg = 3.f + std::cos(elapsedAi_ * 1.7f) * 2.f;
+        p.armRSplayDeg = 3.f - std::cos(elapsedAi_ * 1.7f) * 2.f;
         p.torsoPitchDeg = freddyChaseBlend_ * 4.5f;
         if (freddyTwitching_) {
             p.headYawDeg = std::sin(elapsedAi_ * 45.f) * 14.f;
@@ -1851,8 +1874,8 @@ void AnimatronicManager::renderAll3D() const {
         p.walkBlend = bonnieWalkBlend_;
         p.chaseBlend = bonnieChaseBlend_;
         p.headPitchDeg = bonnieHeadPitch_;
-        p.armLPitchDeg = -6.f;
-        p.armRPitchDeg = bonnieArmRPitch_;
+        p.armLPitchDeg = -6.f + std::sin(elapsedAi_ * 1.9f) * 3.5f;
+        p.armRPitchDeg = bonnieArmRPitch_ - std::sin(elapsedAi_ * 1.9f) * 3.0f;
         p.headRollDeg = (bonnieStage_ == BonnieStage::Stage2_RedEyes) ? 6.f
                       : (bonnieStage_ == BonnieStage::Stage3_ApproachingDoor) ? -7.f : 0.f;
         p.torsoPitchDeg = (bonnieStage_ == BonnieStage::Stage3_ApproachingDoor) ? 4.f : 0.f;

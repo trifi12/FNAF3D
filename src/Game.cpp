@@ -151,7 +151,7 @@ void Game::loadGraphicsSettings() {
     applyGraphicsPreset(GraphicsQuality::High);
     std::ifstream in("save_graphics.dat");
     if (!in.is_open()) return;
-    int q = 2, refl = 1, bounce = 1, spec = 1;
+    int q = 2, refl = 1, bounce = 1, spec = 1, vs = 1, sf = 0;
     if (in >> q) {
         graphics_.quality = static_cast<GraphicsQuality>(std::clamp(q, 0, 3));
     }
@@ -164,6 +164,12 @@ void Game::loadGraphicsSettings() {
     if (in >> spec) {
         graphics_.specularSheen = (spec == 1);
     }
+    if (in >> vs) {
+        graphics_.vsync = (vs == 1);
+    }
+    if (in >> sf) {
+        graphics_.showFps = (sf == 1);
+    }
 }
 
 void Game::saveGraphicsSettings() const {
@@ -171,7 +177,14 @@ void Game::saveGraphicsSettings() const {
     out << static_cast<int>(graphics_.quality) << " "
         << std::clamp(graphics_.floorReflection, 0, 2) << " "
         << (graphics_.bounceLighting ? 1 : 0) << " "
-        << (graphics_.specularSheen ? 1 : 0) << "\n";
+        << (graphics_.specularSheen ? 1 : 0) << " "
+        << (graphics_.vsync ? 1 : 0) << " "
+        << (graphics_.showFps ? 1 : 0) << "\n";
+}
+
+void Game::applySyncSettings() {
+    window_.setVerticalSyncEnabled(graphics_.vsync);
+    window_.setFramerateLimit(graphics_.vsync ? 0u : 240u);
 }
 
 void Game::applyGraphicsPreset(GraphicsQuality q) {
@@ -234,7 +247,7 @@ void Game::applyDisplayMode(DisplayMode mode) {
     }
 
     ObjModel::bumpContextEpoch();
-    window_.setVerticalSyncEnabled(true);
+    applySyncSettings();
     window_.setKeyRepeatEnabled(false);
     setupViewport();
     setMouseLocked(screen_ == Screen::Playing && !cameras_.isOpen() && mouseLocked_);
@@ -449,7 +462,15 @@ void Game::triggerShock() {
 void Game::run() {
     sf::Clock clock;
     while (window_.isOpen()) {
-        float dt = std::min(0.05f, clock.restart().asSeconds());
+        float rawDt = clock.restart().asSeconds();
+        fpsAccum_ += rawDt;
+        ++fpsFrames_;
+        if (fpsAccum_ >= 0.25f) {
+            fpsValue_ = static_cast<int>(std::round(static_cast<float>(fpsFrames_) / fpsAccum_));
+            fpsAccum_ = 0.f;
+            fpsFrames_ = 0;
+        }
+        float dt = std::min(0.05f, rawDt);
         processEvents();
         update(dt);
         syncDiscordPresence();
@@ -545,9 +566,9 @@ void Game::processEvents() {
                     saveGraphicsSettings();
                     screen_ = Screen::MainMenu;
                 } else if (kp->code == sf::Keyboard::Key::Up || kp->code == sf::Keyboard::Key::W) {
-                    settingsRow_ = (settingsRow_ + 10) % 11;
+                    settingsRow_ = (settingsRow_ + 12) % 13;
                 } else if (kp->code == sf::Keyboard::Key::Down || kp->code == sf::Keyboard::Key::S) {
-                    settingsRow_ = (settingsRow_ + 1) % 11;
+                    settingsRow_ = (settingsRow_ + 1) % 13;
                 } else if (kp->code == sf::Keyboard::Key::Left || kp->code == sf::Keyboard::Key::A) {
                     if (settingsRow_ < 6) {
                         *ptrs[settingsRow_] = std::max(0.f, *ptrs[settingsRow_] - 5.f);
@@ -567,6 +588,13 @@ void Game::processEvents() {
                         saveGraphicsSettings();
                     } else if (settingsRow_ == 10) {
                         graphics_.bounceLighting = !graphics_.bounceLighting;
+                        saveGraphicsSettings();
+                    } else if (settingsRow_ == 11) {
+                        graphics_.vsync = !graphics_.vsync;
+                        applySyncSettings();
+                        saveGraphicsSettings();
+                    } else if (settingsRow_ == 12) {
+                        graphics_.showFps = !graphics_.showFps;
                         saveGraphicsSettings();
                     }
                 } else if (kp->code == sf::Keyboard::Key::Right || kp->code == sf::Keyboard::Key::D || kp->code == sf::Keyboard::Key::Enter) {
@@ -588,6 +616,13 @@ void Game::processEvents() {
                         saveGraphicsSettings();
                     } else if (settingsRow_ == 10) {
                         graphics_.bounceLighting = !graphics_.bounceLighting;
+                        saveGraphicsSettings();
+                    } else if (settingsRow_ == 11) {
+                        graphics_.vsync = !graphics_.vsync;
+                        applySyncSettings();
+                        saveGraphicsSettings();
+                    } else if (settingsRow_ == 12) {
+                        graphics_.showFps = !graphics_.showFps;
                         saveGraphicsSettings();
                     }
                 }
@@ -1242,7 +1277,7 @@ void Game::update(float dt) {
         }
     }
 
-    if (ev.killerModelIndex < 0) {
+    if (ev.killerModelIndex < 0 && !(powerOutage_ && crouching_)) {
         std::string touchName;
         int touchIdx = -1;
         if (animatronics_.resolvePlayerCollision(playerPos_, 0.36f, world_, touchName, touchIdx)) {
@@ -1641,6 +1676,16 @@ void Game::render() {
         renderEndScreen(title, sub, {"PUBLISHED BY TREETIFY", "[ENTER / ESC]  RETURN TO MAIN MENU"});
     }
 
+    if (graphics_.showFps && monoLoaded_) {
+        window_.setView(uiView_);
+        sf::Text fpsTxt(monoFont_, "FPS: " + std::to_string(fpsValue_), 14);
+        fpsTxt.setFillColor(fpsValue_ >= 55 ? sf::Color(165, 235, 165, 220) : sf::Color(245, 200, 110, 220));
+        sf::FloatRect fb = fpsTxt.getLocalBounds();
+        float fy = (screen_ == Screen::Playing) ? 88.f : 16.f;
+        fpsTxt.setPosition({1244.f - fb.size.x - fb.position.x, fy});
+        window_.draw(fpsTxt);
+    }
+
     window_.display();
 }
 
@@ -1988,45 +2033,59 @@ void Game::renderSettings() {
 
     {
         bool sel = (settingsRow_ == 6);
-        sf::Text dm(monoFont_, std::string(sel ? "> " : "  ") + "DISPLAY MODE [F11]  :  " + getDisplayModeLabel(), 18);
+        sf::Text dm(monoFont_, std::string(sel ? "> " : "  ") + "DISPLAY MODE [F11]  :  " + getDisplayModeLabel(), 17);
         dm.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        dm.setPosition({95.f, 425.f});
+        dm.setPosition({95.f, 408.f});
         window_.draw(dm);
     }
     {
         bool sel = (settingsRow_ == 7);
         std::ostringstream ss;
         ss << std::fixed << std::setprecision(2) << mouseSens_;
-        sf::Text ms(monoFont_, std::string(sel ? "> " : "  ") + "MOUSE SENSITIVITY   :  " + ss.str(), 18);
+        sf::Text ms(monoFont_, std::string(sel ? "> " : "  ") + "MOUSE SENSITIVITY   :  " + ss.str(), 17);
         ms.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        ms.setPosition({95.f, 462.f});
+        ms.setPosition({95.f, 442.f});
         window_.draw(ms);
     }
     {
         bool sel = (settingsRow_ == 8);
-        sf::Text gq(monoFont_, std::string(sel ? "> " : "  ") + "GRAPHICS QUALITY    :  " + getGraphicsQualityLabel(), 18);
+        sf::Text gq(monoFont_, std::string(sel ? "> " : "  ") + "GRAPHICS QUALITY    :  " + getGraphicsQualityLabel(), 17);
         gq.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        gq.setPosition({95.f, 499.f});
+        gq.setPosition({95.f, 476.f});
         window_.draw(gq);
     }
     {
         bool sel = (settingsRow_ == 9);
-        sf::Text rf(monoFont_, std::string(sel ? "> " : "  ") + "FLOOR REFLECTION    :  " + getReflectionLabel(), 18);
+        sf::Text rf(monoFont_, std::string(sel ? "> " : "  ") + "FLOOR REFLECTION    :  " + getReflectionLabel(), 17);
         rf.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        rf.setPosition({95.f, 536.f});
+        rf.setPosition({95.f, 510.f});
         window_.draw(rf);
     }
     {
         bool sel = (settingsRow_ == 10);
-        sf::Text bl(monoFont_, std::string(sel ? "> " : "  ") + "RAY BOUNCE LIGHT    :  " + (graphics_.bounceLighting ? "ON" : "OFF"), 18);
+        sf::Text bl(monoFont_, std::string(sel ? "> " : "  ") + "RAY BOUNCE LIGHT    :  " + (graphics_.bounceLighting ? "ON" : "OFF"), 17);
         bl.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        bl.setPosition({95.f, 573.f});
+        bl.setPosition({95.f, 544.f});
         window_.draw(bl);
+    }
+    {
+        bool sel = (settingsRow_ == 11);
+        sf::Text vs(monoFont_, std::string(sel ? "> " : "  ") + "V-SYNC              :  " + (graphics_.vsync ? "ON" : "OFF"), 17);
+        vs.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
+        vs.setPosition({95.f, 578.f});
+        window_.draw(vs);
+    }
+    {
+        bool sel = (settingsRow_ == 12);
+        sf::Text fc(monoFont_, std::string(sel ? "> " : "  ") + "FPS COUNTER         :  " + (graphics_.showFps ? "ON" : "OFF"), 17);
+        fc.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
+        fc.setPosition({95.f, 612.f});
+        window_.draw(fc);
     }
 
     sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or DRAG SLIDER] ADJUST   |   [ESC] SAVE & BACK", 16);
     hint.setFillColor(sf::Color(170, 160, 165));
-    hint.setPosition({95.f, 645.f});
+    hint.setPosition({95.f, 660.f});
     window_.draw(hint);
 }
 

@@ -434,20 +434,26 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glRotatef(-legSwing, 1.f, 0.f, 0.f);
             glTranslatef(0.f, -legPivotY_, 0.f);
         } else if (batch.part == "arm_l") {
-            // Tuck shoulder into torso socket and pivot around exact shoulder joint
+            // Multi-axis shoulder/arm articulation (pitch + outward flare + pronation twist)
             float baseDropZ = armLTpose_ ? -74.f : 0.f;
-            float splayZ = baseDropZ - pose.armLSplayDeg;
+            float splayWave = (std::sin(steppedCycle * 0.5f) * 3.5f + std::cos(steppedCycle) * 2.2f) * pose.walkBlend;
+            float splayZ = baseDropZ - pose.armLSplayDeg + splayWave;
             float swingX = -armSwing + pose.armLPitchDeg - pose.chaseBlend * 48.f;
+            float twistY = std::sin(steppedCycle) * (8.0f + pose.chaseBlend * 5.0f) * pose.walkBlend;
             glTranslatef(armLPivotX_ + armLSocketOffsetX_, armLPivotY_, armLPivotZ_);
             glRotatef(swingX, 1.f, 0.f, 0.f);
+            glRotatef(twistY, 0.f, 1.f, 0.f);
             glRotatef(splayZ, 0.f, 0.f, 1.f);
             glTranslatef(-armLPivotX_, -armLPivotY_, -armLPivotZ_);
         } else if (batch.part == "arm_r") {
             float baseDropZ = armRTpose_ ? 74.f : 0.f;
-            float splayZ = baseDropZ + pose.armRSplayDeg;
+            float splayWave = (std::sin(steppedCycle * 0.5f + 1.57f) * 3.5f + std::cos(steppedCycle) * 2.2f) * pose.walkBlend;
+            float splayZ = baseDropZ + pose.armRSplayDeg - splayWave;
             float swingX = armSwing + pose.armRPitchDeg - pose.chaseBlend * 48.f;
+            float twistY = -std::sin(steppedCycle) * (8.0f + pose.chaseBlend * 5.0f) * pose.walkBlend;
             glTranslatef(armRPivotX_ + armRSocketOffsetX_, armRPivotY_, armRPivotZ_);
             glRotatef(swingX, 1.f, 0.f, 0.f);
+            glRotatef(twistY, 0.f, 1.f, 0.f);
             glRotatef(splayZ, 0.f, 0.f, 1.f);
             glTranslatef(-armRPivotX_, -armRPivotY_, -armRPivotZ_);
         } else if (batch.part == "head") {

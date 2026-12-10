@@ -33,6 +33,8 @@ struct GraphicsSettings {
     int floorReflection = 1; // 0 = OFF, 1 = SOFT, 2 = CRISP
     bool bounceLighting = true;
     bool specularSheen = true;
+    bool vsync = true;
+    bool showFps = false;
 };
 
 enum class Screen {
@@ -73,6 +75,9 @@ private:
     bool monoLoaded_ = false;
     sf::Texture menuBgTex_;
     DiscordRPC discordRpc_;
+    int fpsValue_ = 0;
+    float fpsAccum_ = 0.f;
+    int fpsFrames_ = 0;
     sf::Texture staticTex_;
 
     ObjModel flashlightModel_;
@@ -172,6 +177,7 @@ private:
     void loadGraphicsSettings();
     void saveGraphicsSettings() const;
     void applyGraphicsPreset(GraphicsQuality q);
+    void applySyncSettings();
     std::string getGraphicsQualityLabel() const;
     std::string getReflectionLabel() const;
     void applyDisplayMode(DisplayMode mode);
