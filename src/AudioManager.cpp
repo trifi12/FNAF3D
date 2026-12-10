@@ -65,6 +65,14 @@ bool AudioManager::loadAll(const std::string& audioDir) {
         }
     }
 
+    // Player footsteps, animatronic heavy walking, and killer voice lines
+    for (const char* extra : {"player_footsteps", "heavy_walking", "voice_freddy", "voice_chica", "voice_bonnie"}) {
+        sf::SoundBuffer eb;
+        if (eb.loadFromFile(audioDir + "/" + extra + ".wav")) {
+            buffers_[extra] = std::move(eb);
+        }
+    }
+
     if (musicBoxReverse_.openFromFile(audioDir + "/music_box_reverse.wav")) {
         musicBoxReverse_.setLooping(true);
         musicBoxReverse_.setRelativeToListener(true);
@@ -265,9 +273,102 @@ void AudioManager::setPowerOutageAudioMode(bool out) {
     applyVolumes();
 }
 
+void AudioManager::updatePlayerFootsteps(bool activeGameplay, bool moving, bool sprinting, bool crouching) {
+    if (!activeGameplay || !moving || muted_) {
+        if (playerFootstepSound_ && playerFootstepSound_->getStatus() == sf::Sound::Status::Playing) {
+            playerFootstepSound_->stop();
+        }
+        return;
+    }
+    auto it = buffers_.find("player_footsteps");
+    if (it == buffers_.end()) return;
+    if (!playerFootstepSound_) {
+        playerFootstepSound_.emplace(it->second);
+        playerFootstepSound_->setLooping(true);
+        playerFootstepSound_->setRelativeToListener(true);
+        playerFootstepSound_->setPosition({0.f, 0.f, 0.f});
+    }
+    float baseVol = crouching ? 38.f : (sprinting ? 86.f : 72.f);
+    float pitch   = crouching ? 0.80f : (sprinting ? 1.24f : 1.00f);
+    float vol = effectiveVolume(AudioBus::SFX, baseVol);
+    playerFootstepSound_->setPitch(pitch);
+    playerFootstepSound_->setVolume(vol);
+    if (vol > 0.2f && playerFootstepSound_->getStatus() != sf::Sound::Status::Playing) {
+        playerFootstepSound_->play();
+    } else if (vol <= 0.2f && playerFootstepSound_->getStatus() == sf::Sound::Status::Playing) {
+        playerFootstepSound_->stop();
+    }
+}
+
+void AudioManager::updateAnimatronicWalkAudio(int idx, bool active, bool moving, bool running, sf::Vector3f pos) {
+    if (idx < 0 || idx >= 4) return;
+    auto& snd = animWalkSounds_[static_cast<size_t>(idx)];
+    if (!active || !moving || muted_) {
+        if (snd && snd->getStatus() == sf::Sound::Status::Playing) {
+            snd->stop();
+        }
+        return;
+    }
+    auto it = buffers_.find("heavy_walking");
+    if (it == buffers_.end()) return;
+    if (!snd) {
+        snd.emplace(it->second);
+        snd->setLooping(true);
+        snd->setRelativeToListener(false);
+        snd->setMinDistance(3.0f);
+        snd->setAttenuation(0.85f);
+    }
+    float baseVol = running ? 88.f : 68.f;
+    float pitch   = running ? 1.20f : 0.96f;
+    float vol = effectiveVolume(AudioBus::Animatronic, baseVol);
+    snd->setPosition(pos);
+    snd->setPitch(pitch);
+    snd->setVolume(vol);
+    if (vol > 0.2f && snd->getStatus() != sf::Sound::Status::Playing) {
+        snd->play();
+    } else if (vol <= 0.2f && snd->getStatus() == sf::Sound::Status::Playing) {
+        snd->stop();
+    }
+}
+
+bool AudioManager::playVoiceLine(int killerIdx) {
+    stopVoiceLine();
+    if (muted_) return false;
+    const char* key = (killerIdx == 0) ? "voice_freddy"
+                    : (killerIdx == 1) ? "voice_bonnie"
+                    : (killerIdx == 2) ? "voice_chica"
+                                       : nullptr;
+    if (key == nullptr) return false; // Foxy (3) & Cupcake (4) have no voice line
+    auto it = buffers_.find(key);
+    if (it == buffers_.end()) return false;
+    float vol = effectiveVolume(AudioBus::Animatronic, 96.f);
+    if (vol <= 0.2f) return false;
+    voiceLineSound_.emplace(it->second);
+    voiceLineSound_->setRelativeToListener(true);
+    voiceLineSound_->setPosition({0.f, 0.f, 0.f});
+    voiceLineSound_->setVolume(vol);
+    voiceLineSound_->play();
+    return true;
+}
+
+bool AudioManager::isVoiceLinePlaying() const {
+    return voiceLineSound_ && voiceLineSound_->getStatus() == sf::Sound::Status::Playing;
+}
+
+void AudioManager::stopVoiceLine() {
+    if (voiceLineSound_) {
+        voiceLineSound_->stop();
+        voiceLineSound_.reset();
+    }
+}
+
 void AudioManager::stopLoopingEntitySounds() {
     if (freddlesSound_) freddlesSound_->stop();
     if (foxyRunSound_) foxyRunSound_->stop();
+    if (playerFootstepSound_) playerFootstepSound_->stop();
+    for (auto& s : animWalkSounds_) {
+        if (s) s->stop();
+    }
 }
 
 void AudioManager::playFlashlightToggle(bool turnedOn, float baseVolume) {
@@ -539,6 +640,7 @@ void AudioManager::setMuted(bool muted) {
         stopDoorSounds();
         if (camSwitchSound_) camSwitchSound_->stop();
         stopJumpscare();
+        stopVoiceLine();
         stopLoopingEntitySounds();
         for (auto& s : activeSounds_) s.stop();
         activeSounds_.clear();

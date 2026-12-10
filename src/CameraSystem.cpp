@@ -271,6 +271,26 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         sf::FloatRect bb = bLbl.getLocalBounds();
         bLbl.setPosition({972.f + (268.f - bb.size.x) * 0.5f, 48.f});
         target.draw(bLbl);
+
+        // Flashing warning triangle (!) beside Bonnie's CAM 5 indicator ONLY at Stage 4
+        const bool bonnieAtStage4 = (bonnieStage == BonnieStage::Stage4_ExtremeCloseUp ||
+                                     bonnieStage == BonnieStage::Stage4_FlickerWarning);
+        if (bonnieAtStage4 && (static_cast<int>(recBlink_ * 7.f) % 2) == 0) {
+            sf::ConvexShape tri(3);
+            tri.setPoint(0, {944.f, 41.f});
+            tri.setPoint(1, {926.f, 74.f});
+            tri.setPoint(2, {962.f, 74.f});
+            tri.setFillColor(sf::Color(245, 195, 35, 240));
+            tri.setOutlineThickness(2.f);
+            tri.setOutlineColor(sf::Color(255, 70, 55));
+            target.draw(tri);
+
+            sf::Text excl(font, "!", 20);
+            excl.setFillColor(sf::Color(20, 12, 12));
+            sf::FloatRect eb = excl.getLocalBounds();
+            excl.setPosition({944.f - eb.size.x * 0.5f - eb.position.x, 48.f});
+            target.draw(excl);
+        }
     }
 
     if (currentCam_ == CamId::CAM_5) {

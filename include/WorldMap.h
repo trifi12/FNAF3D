@@ -53,6 +53,7 @@ public:
 
     void resolveCollision(float& x, float& z, float radius) const;
     bool hasLineOfSight(float x1, float z1, float x2, float z2) const;
+    bool hasWalkableLine(float x1, float z1, float x2, float z2) const;
     bool hasClearPath(float x1, float z1, float x2, float z2, float radius) const;
     sf::Vector2f steerAroundObstacles(sf::Vector2f pos, sf::Vector2f target, float radius) const;
 
@@ -64,6 +65,13 @@ public:
     void resetBatteries();
     void clearBatteries();
     void spawnOutageFuses(std::mt19937& rng);
+
+    // Periodic Flashlight Battery pickups
+    void clearFlashlightBatteries();
+    bool spawnFlashlightBattery(std::mt19937& rng, sf::Vector2f playerPos, float playerYawDeg);
+    std::vector<BatteryPickup>& getFlashlightBatteries() { return flashlightBatteries_; }
+    const std::vector<BatteryPickup>& getFlashlightBatteries() const { return flashlightBatteries_; }
+
     void update(float dt, int foxyStage = 1, bool leftDoorAudioPlaying = false, bool rightDoorAudioPlaying = false);
     void render3D(float timeSec, float musicBoxLevel, bool flashlightOn, bool powerOutage, int installedBatteries) const;
 
@@ -82,6 +90,7 @@ private:
     std::vector<Box3D> boxes_;
     std::vector<BlastDoor> doors_;
     std::vector<BatteryPickup> batteries_;
+    std::vector<BatteryPickup> flashlightBatteries_;
     std::vector<NavNode> navNodes_;
     ObjModel batteryModel_;
     bool batteryModelLoaded_ = false;
@@ -98,6 +107,7 @@ private:
     sf::Texture texPoster_;
     sf::Texture texOfficePhoto_;
     std::vector<int> recentFuseSpots_;
+    int lastFlashlightSpot_ = -1;
 
     void addBox(float x, float y, float z, float sx, float sy, float sz, int texKind, bool solid = true);
     void addWallSegment(float x1, float z1, float x2, float z2, int texKind = 0);

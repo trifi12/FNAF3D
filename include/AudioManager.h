@@ -51,6 +51,11 @@ public:
 
     void updateFreddlesAudio(bool active, sf::Vector3f freddyPos, float distToPlayer);
     void setFoxyRunningAudio(bool running, sf::Vector3f foxyPos);
+    void updatePlayerFootsteps(bool activeGameplay, bool moving, bool sprinting, bool crouching);
+    void updateAnimatronicWalkAudio(int idx, bool active, bool moving, bool running, sf::Vector3f pos);
+    bool playVoiceLine(int killerIdx);
+    bool isVoiceLinePlaying() const;
+    void stopVoiceLine();
     void setPowerOutageAudioMode(bool out);
     void stopLoopingEntitySounds();
 
@@ -80,6 +85,9 @@ private:
     std::optional<sf::Sound> foxyRunSound_;
     std::optional<sf::Sound> camSwitchSound_;
     std::array<std::optional<sf::Sound>, 2> doorSounds_;
+    std::optional<sf::Sound> playerFootstepSound_;
+    std::array<std::optional<sf::Sound>, 4> animWalkSounds_;
+    std::optional<sf::Sound> voiceLineSound_;
 
     sf::Music menuMusic_;
     sf::Music ambient_;

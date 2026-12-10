@@ -66,6 +66,7 @@ struct AIUpdateEvents {
 class AnimatronicManager {
 public:
     static constexpr float kFreddyInterval = 85.0f;
+    static constexpr float kFreddyFaceFlashMaxDist = 5.2f;
     static constexpr float kFlashRepelDuration = 3.0f;
     static constexpr float kChicaAlertWindow = 2.0f;
     static constexpr float kChicaRecoveryDuration = 5.0f;
@@ -124,7 +125,8 @@ public:
     float getChicaAlertTimer() const { return chicaAlertTimer_; }
 
 private:
-    ObjModel freddyModel_, bonnieModel_, chicaModel_, foxyModel_;
+    ObjModel freddyModel_, bonnieModel_, chicaModel_, foxyModel_, cupcakeModel_;
+    bool cupcakeModelLoaded_ = false;
     sf::Texture furFreddy_, furBonnie_, furChica_, furFoxy_;
 
     AnimatronicPalette palFreddy_{{86, 50, 28}, {145, 98, 62}, {22, 22, 26}, {255, 22, 22}};
@@ -163,6 +165,7 @@ private:
     sf::Vector2f huntPatrolGoal_[4] = {{16.f, 9.2f}, {9.8f, 10.5f}, {22.f, 10.5f}, {10.3f, 20.5f}};
     float crowdWaitTimer_[4] = {0.f, 0.f, 0.f, 0.f};
     int crowdDodgeDir_[4] = {1, -1, 1, -1};
+    float unstickTeleportTimer_[4] = {0.f, 0.f, 0.f, 0.f};
 
     // 2. Foxy (Single Persistent Instance: 4-Stage + Running + Office Search + Return)
     FoxyStage foxyStage_ = FoxyStage::Stage1_CurtainsClosed;
@@ -208,8 +211,10 @@ private:
     // Cupcake sequence when Right Door blocks Chica
     bool cupcakeActive_ = false;
     bool cupcakeTriggered_ = false;
+    bool cupcakeEnteredOffice_ = false;
     float cupcakeTimer_ = 0.f;
-    sf::Vector2f cupcakePos_{18.0f, 28.3f};
+    float cupcakeYaw_ = 0.f;
+    sf::Vector2f cupcakePos_{16.0f, 10.2f};
 
     // 4. Withered Bonnie (4-Stage Backstage + Power Outage ActiveHunt)
     sf::Vector2f bonniePos_{2.8f, 6.2f};

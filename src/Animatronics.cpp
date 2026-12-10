@@ -171,6 +171,11 @@ bool AnimatronicManager::loadModelsAndTextures(const std::string& modelDir, cons
     ok &= bonnieModel_.loadFromFile(modelDir + "/withered_bonnie.obj");
     ok &= chicaModel_.loadFromFile(modelDir + "/chica.obj");
     ok &= foxyModel_.loadFromFile(modelDir + "/foxy.obj");
+    cupcakeModelLoaded_ = cupcakeModel_.loadFromFile(modelDir + "/nightmare_cupcake.obj");
+
+    freddyModel_.setEyeOrbs({-0.048f, 1.945f, 0.155f}, {0.048f, 1.945f, 0.155f}, 0.014f);
+    chicaModel_.setEyeOrbs({-0.055f, 1.845f, 0.122f}, {0.055f, 1.845f, 0.122f}, 0.014f);
+    foxyModel_.setEyeOrbs({-0.042f, 1.905f, 0.098f}, {0.042f, 1.905f, 0.098f}, 0.014f);
 
     (void)furFreddy_.loadFromFile(texDir + "/fur_freddy.png");
     (void)furBonnie_.loadFromFile(texDir + "/fur_bonnie.png");
@@ -231,6 +236,13 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     foxyStuckTimer_ = 0.f;
     chicaStuckTimer_ = 0.f;
     bonnieStuckTimer_ = 0.f;
+    for (int i = 0; i < 4; ++i) unstickTeleportTimer_[i] = 0.f;
+    cupcakeActive_ = false;
+    cupcakeTriggered_ = false;
+    cupcakeEnteredOffice_ = false;
+    cupcakeTimer_ = 0.f;
+    cupcakeYaw_ = 0.f;
+    cupcakePos_ = {16.0f, 10.2f};
 
     // 2. Foxy (Single Persistent Instance - Pirate Cove)
     transitionFoxyStage(FoxyStage::Stage1_CurtainsClosed);
@@ -707,6 +719,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 yaw = turnTowardsAngle(yaw, yawTowards(pos, playerPos), 210.f * dt);
                 *walkBlends[i] = approach(*walkBlends[i], 0.f, 7.0f, dt);
                 *chaseBlends[i] = approach(*chaseBlends[i], 0.f, 6.0f, dt);
+                audio.updateAnimatronicWalkAudio(i, true, false, false, {pos.x, 1.4f, pos.y});
                 if (huntFlashReactTimer_[i] >= 2.0f) {
                     ev.killerName = names[i];
                     ev.killerModelIndex = i;
@@ -732,24 +745,36 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             }
 
             float moved = dist2D(prevPos, pos);
-            if (movedOk && moved > 0.003f) {
+            bool actuallyMoved = movedOk && (moved > 0.004f);
+            if (actuallyMoved) {
                 *cycles[i] += moved * 2.8f;
                 *stuckTimers[i] = 0.f;
+                unstickTeleportTimer_[i] = 0.f;
                 *walkBlends[i] = approach(*walkBlends[i], 1.f, 6.5f, dt);
             } else {
                 *stuckTimers[i] += dt;
+                unstickTeleportTimer_[i] += dt;
                 *walkBlends[i] = approach(*walkBlends[i], 0.f, 6.5f, dt);
                 if (*stuckTimers[i] > 0.90f) {
                     *stuckTimers[i] = 0.f;
+                    crowdDodgeDir_[i] = -crowdDodgeDir_[i];
                     huntPatrolGoal_[i] = pickDispersedSpot(i, pos, world, rng, 4.5f);
+                }
+                if (unstickTeleportTimer_[i] > 4.5f) {
+                    unstickTeleportTimer_[i] = 0.f;
+                    pos = pickValidFreddySpawn(world, playerPos, pos, rng);
+                    huntPatrolGoal_[i] = pickDispersedSpot(i, pos, world, rng, 5.0f);
                 }
             }
             *chaseBlends[i] = approach(*chaseBlends[i], 0.f, 6.0f, dt);
+            audio.updateAnimatronicWalkAudio(i, true, actuallyMoved, false, {pos.x, 1.4f, pos.y});
         }
 
         separateAnimatronics(world);
         return ev;
     }
+
+    sf::Vector2f prePos[4] = {freddyPos_, bonniePos_, chicaPos_, foxyPos_};
 
     // ---------------------------------------------------------
     // 1. FREDDY - 85s CYCLE, LURKING, 3s FACE FLASH & FREDDLES 3D AUDIO
@@ -772,7 +797,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 audio.play3D("freddy_laugh", AudioBus::Animatronic, {freddyPos_.x, 2.8f, freddyPos_.y}, 90.f, 0.92f);
             }
         } else {
-            bool faceLit = flashlightOn && isFaceLitByFlashlight(playerPos, playerYawDeg, playerPitchDeg, playerEyeHeight, freddyPos_, 2.90f, world, 13.0f);
+            bool faceLit = flashlightOn && isFaceLitByFlashlight(playerPos, playerYawDeg, playerPitchDeg, playerEyeHeight, freddyPos_, 2.90f, world, kFreddyFaceFlashMaxDist);
 
             if (faceLit && !powerOutage_) {
                 freddyTwitching_ = true;
@@ -1030,14 +1055,43 @@ AIUpdateEvents AnimatronicManager::update(float dt,
 
     if (cupcakeActive_) {
         cupcakeTimer_ -= dt;
-        float t = 1.f - std::clamp(cupcakeTimer_ / 2.6f, 0.f, 1.f);
-        cupcakePos_.x = 18.0f + (12.2f - 18.0f) * t;
-        cupcakePos_.y = 28.3f + std::sin(t * kPi * 3.f) * 0.35f;
-        if (cupcakeTimer_ <= 0.f) {
-            cupcakeActive_ = false;
-            ev.killerName = "NIGHTMARE CHICA";
-            ev.killerModelIndex = 2;
-            return ev;
+        const auto& doors = world.getDoors();
+        bool leftDoorClosed = (!doors.empty() && doors[0].closed && !powerOutage_);
+        sf::Vector2f leftDoorOuter{11.45f, 28.30f};
+
+        if (!cupcakeEnteredOffice_ && dist2D(cupcakePos_, leftDoorOuter) < 0.85f) {
+            if (leftDoorClosed) {
+                cupcakeActive_ = false;
+                audio.play3D("door_slam", AudioBus::Animatronic, {doors[0].x, 1.6f, doors[0].z}, 92.f, 1.15f);
+            } else {
+                cupcakeEnteredOffice_ = true;
+            }
+        }
+
+        if (cupcakeActive_) {
+            sf::Vector2f cGoal = cupcakeEnteredOffice_ ? playerPos : leftDoorOuter;
+            sf::Vector2f nextWp = world.nextNavTarget(cupcakePos_, cGoal, 0.35f);
+            sf::Vector2f steered = world.steerAroundObstacles(cupcakePos_, nextWp, 0.35f);
+            float dx = steered.x - cupcakePos_.x;
+            float dz = steered.y - cupcakePos_.y;
+            float len = std::hypot(dx, dz);
+            if (len > 0.03f) {
+                float step = std::min(len, 3.45f * dt);
+                cupcakePos_.x += (dx / len) * step;
+                cupcakePos_.y += (dz / len) * step;
+                world.resolveCollision(cupcakePos_.x, cupcakePos_.y, 0.35f);
+                cupcakeYaw_ = turnTowardsAngle(cupcakeYaw_, yawTowards(cupcakePos_, steered), 320.f * dt);
+            }
+            if (dist2D(cupcakePos_, playerPos) < 1.35f &&
+                world.hasLineOfSight(cupcakePos_.x, cupcakePos_.y, playerPos.x, playerPos.y)) {
+                cupcakeActive_ = false;
+                ev.killerName = "NIGHTMARE CUPCAKE";
+                ev.killerModelIndex = 4;
+                return ev;
+            }
+            if (cupcakeTimer_ <= 0.f) {
+                cupcakeActive_ = false;
+            }
         }
     }
 
@@ -1045,15 +1099,31 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     bool chicaChasing = false;
     float targetChicaArm = -8.f;
     if (activeDiff_.chica > 0 || powerOutage_) {
-        if (!powerOutage_ && !cupcakeTriggered_ &&
+        if (!powerOutage_ && !cupcakeTriggered_ && !cupcakeActive_ &&
             (chicaState_ == ChicaState::Roaming || chicaState_ == ChicaState::Hunting || chicaState_ == ChicaState::AggressivePursuit)) {
             const auto& doors = world.getDoors();
             if (doors.size() >= 2 && doors[1].closed &&
                 chicaPos_.x >= 17.6f && chicaPos_.x <= 20.5f && std::abs(chicaPos_.y - 28.3f) < 2.2f) {
                 cupcakeTriggered_ = true;
                 cupcakeActive_ = true;
-                cupcakeTimer_ = 2.6f;
-                cupcakePos_ = {18.0f, 28.3f};
+                cupcakeEnteredOffice_ = false;
+                cupcakeTimer_ = 28.0f;
+
+                // Spawn 1 Cupcake at a valid collision-free spot in Main Room (Dining Area)
+                static const std::array<sf::Vector2f, 4> kDiningSpots = {{
+                    {13.2f, 9.8f}, {16.0f, 10.2f}, {18.8f, 9.8f}, {12.8f, 14.2f}
+                }};
+                sf::Vector2f chosen = kDiningSpots[1];
+                for (const auto& cand : kDiningSpots) {
+                    float rx = cand.x, rz = cand.y;
+                    world.resolveCollision(rx, rz, 0.38f);
+                    if (std::hypot(rx - cand.x, rz - cand.y) < 0.05f) {
+                        chosen = cand;
+                        break;
+                    }
+                }
+                cupcakePos_ = chosen;
+                cupcakeYaw_ = yawTowards(cupcakePos_, {11.45f, 28.30f});
                 ev.cupcakeWarning = true;
                 audio.play3D("door_slam", AudioBus::Animatronic, {doors[1].x, 1.8f, doors[1].z}, 95.f, 0.90f);
             }
@@ -1335,6 +1405,46 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     bonnieArmRPitch_ = approach(bonnieArmRPitch_, targetBonnieArmR, 6.0f, dt);
 
     separateAnimatronics(world);
+
+    // Sync heavy_walking 3D audio and run prolonged-stuck recovery for all 4 animatronics
+    {
+        sf::Vector2f* posPtr[4] = {&freddyPos_, &bonniePos_, &chicaPos_, &foxyPos_};
+        const bool activeArr[4] = {
+            freddyState_ == FreddyState::Hunting,
+            true,
+            true,
+            validateSingleFoxyInstance()
+        };
+        const bool wantsMoveArr[4] = {freddyMoving, bonnieMoving, chicaMoving, foxyMoving};
+        const bool isRunArr[4] = {
+            freddyState_ == FreddyState::Hunting,
+            bonnieStage_ == BonnieStage::ActiveHunt,
+            chicaChasing,
+            foxyIsRunning
+        };
+        const bool canTeleportArr[4] = {
+            freddyState_ == FreddyState::Hunting && !freddyTwitching_,
+            bonnieStage_ == BonnieStage::ActiveHunt,
+            chicaState_ == ChicaState::Roaming || chicaState_ == ChicaState::Hunting || chicaState_ == ChicaState::ReturningToKitchen,
+            foxyStage_ == FoxyStage::ReturningToCove
+        };
+
+        for (int i = 0; i < 4; ++i) {
+            float actualMoved = dist2D(prePos[i], *posPtr[i]);
+            bool trulyMoving = activeArr[i] && wantsMoveArr[i] && (actualMoved > 0.004f);
+            if (activeArr[i] && wantsMoveArr[i] && actualMoved <= 0.004f) {
+                unstickTeleportTimer_[i] += dt;
+                if (canTeleportArr[i] && unstickTeleportTimer_[i] > 4.5f) {
+                    unstickTeleportTimer_[i] = 0.f;
+                    *posPtr[i] = pickValidFreddySpawn(world, playerPos, *posPtr[i], rng);
+                }
+            } else {
+                unstickTeleportTimer_[i] = 0.f;
+            }
+            audio.updateAnimatronicWalkAudio(i, activeArr[i], trulyMoving, isRunArr[i], {posPtr[i]->x, 1.4f, posPtr[i]->y});
+        }
+    }
+
     return ev;
 }
 
@@ -1475,23 +1585,22 @@ void AnimatronicManager::renderAll3D() const {
     }
 
     if (cupcakeActive_) {
-        glDisable(GL_TEXTURE_2D);
-        float emitC[4] = {0.95f, 0.35f, 0.45f, 1.f};
-        glMaterialfv(GL_FRONT, GL_EMISSION, emitC);
-        glColor3f(0.92f, 0.42f, 0.55f);
-        float cy = 1.15f + std::abs(std::sin(elapsedAi_ * 14.f)) * 0.25f;
+        float bounceY = std::abs(std::sin(elapsedAi_ * 12.f)) * 0.22f;
         glPushMatrix();
-        glTranslatef(cupcakePos_.x, cy, cupcakePos_.y);
-        glBegin(GL_QUADS);
-        glVertex3f(-0.14f, -0.14f, 0.14f); glVertex3f(0.14f, -0.14f, 0.14f);
-        glVertex3f(0.14f, 0.14f, 0.14f);  glVertex3f(-0.14f, 0.14f, 0.14f);
-        glVertex3f(-0.14f, -0.14f, -0.14f); glVertex3f(0.14f, -0.14f, -0.14f);
-        glVertex3f(0.14f, 0.14f, -0.14f);  glVertex3f(-0.14f, 0.14f, -0.14f);
-        glEnd();
+        glTranslatef(cupcakePos_.x, bounceY, cupcakePos_.y);
+        glRotatef(cupcakeYaw_, 0.f, 1.f, 0.f);
+        if (cupcakeModelLoaded_) {
+            cupcakeModel_.renderProp(1.05f);
+        } else {
+            glDisable(GL_TEXTURE_2D);
+            glColor3f(0.92f, 0.42f, 0.55f);
+            glBegin(GL_QUADS);
+            glVertex3f(-0.14f, 0.0f, 0.14f); glVertex3f(0.14f, 0.0f, 0.14f);
+            glVertex3f(0.14f, 0.4f, 0.14f);  glVertex3f(-0.14f, 0.4f, 0.14f);
+            glEnd();
+            glEnable(GL_TEXTURE_2D);
+        }
         glPopMatrix();
-        float zero[4] = {0.f, 0.f, 0.f, 1.f};
-        glMaterialfv(GL_FRONT, GL_EMISSION, zero);
-        glEnable(GL_TEXTURE_2D);
     }
 }
 
@@ -1543,6 +1652,20 @@ void AnimatronicManager::renderKillerJumpscare(int idx, float progress, float sh
 
     glPushMatrix();
     glTranslatef(shakeX * 0.18f, yOffset + shakeY * 0.15f, zPos);
+
+    if (idx == 4) {
+        glPopMatrix();
+        glPushMatrix();
+        float cZ = -2.20f + easeLunge * 1.15f;
+        glTranslatef(shakeX * 0.14f, -0.58f + shakeY * 0.12f, cZ);
+        glRotatef(std::sin(t * 42.f) * 8.f, 0.f, 1.f, 0.f);
+        glRotatef(std::cos(t * 34.f) * 6.f, 1.f, 0.f, 0.f);
+        if (cupcakeModelLoaded_) {
+            cupcakeModel_.renderProp(1.55f);
+        }
+        glPopMatrix();
+        return;
+    }
 
     if (idx == 0) freddyModel_.render(palFreddy_, &furFreddy_, p, freddyXZ, freddyY);
     else if (idx == 1) bonnieModel_.render(palBonnie_, &furBonnie_, p, bonnieXZ, bonnieY);

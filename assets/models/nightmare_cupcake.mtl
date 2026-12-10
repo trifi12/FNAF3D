@@ -1,0 +1,3 @@
+newmtl cupcake_mat_0
+Kd 0.8000 0.8000 0.8000
+map_Kd textures/cupcake_tex_0.png

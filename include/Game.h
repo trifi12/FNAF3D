@@ -85,6 +85,11 @@ private:
     bool flashlightOn_ = true;
     float flashlightCooldown_ = 0.f;
     float flashlightMalfunctionTimer_ = 0.f;
+    float flashlightBattery_ = 100.f;
+    int flashlightPrevBars_ = 4;
+    int flashlightDropBarIdx_ = -1;
+    float flashlightDropAnimTimer_ = 0.f;
+    float flashlightSpawnTimer_ = 180.f;
     float freddyRedOverlayAlpha_ = 0.f;
     bool windingMusicBox_ = false;
 
@@ -119,6 +124,7 @@ private:
     int killerIdx_ = 0;
     int deathTipCount_ = 0;
     std::string killerName_;
+    bool gameOverVoiceActive_ = false;
     int menuIdx_ = 0;
     int settingsRow_ = 0;
     bool draggingSlider_ = false;

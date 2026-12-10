@@ -68,6 +68,8 @@ void WorldMap::addDetailedTable(float cx, float cz) {
             float czPos = (side < 0) ? (z - 0.50f) : (z + td + 0.10f);
             addBox(x + ox, 0.44f, czPos, 0.44f, 0.06f, 0.40f, 2, true);
             addBox(x + ox + 0.02f, 0.f, czPos + 0.02f, 0.06f, 0.44f, 0.06f, 3, false);
+            addBox(x + ox + 0.36f, 0.f, czPos + 0.02f, 0.06f, 0.44f, 0.06f, 3, false);
+            addBox(x + ox + 0.02f, 0.f, czPos + 0.32f, 0.06f, 0.44f, 0.06f, 3, false);
             addBox(x + ox + 0.36f, 0.f, czPos + 0.32f, 0.06f, 0.44f, 0.06f, 3, false);
             float bz = (side < 0) ? czPos : (czPos + 0.34f);
             addBox(x + ox, 0.50f, bz, 0.44f, 0.48f, 0.06f, 2, false);
@@ -179,6 +181,94 @@ void WorldMap::spawnOutageFuses(std::mt19937& rng) {
     }
 }
 
+void WorldMap::clearFlashlightBatteries() {
+    flashlightBatteries_.clear();
+    lastFlashlightSpot_ = -1;
+}
+
+bool WorldMap::spawnFlashlightBattery(std::mt19937& rng, sf::Vector2f playerPos, float playerYawDeg) {
+    int activeCount = 0;
+    for (const auto& b : flashlightBatteries_) {
+        if (!b.collected) ++activeCount;
+    }
+    if (activeCount >= 3) return false;
+
+    struct CandidateSpot {
+        float x, z;
+        const char* room;
+    };
+    static const std::vector<CandidateSpot> kFlashPool = {
+        {3.5f,  5.8f,  "Backstage"},
+        {4.2f,  14.8f, "Pirate Cove"},
+        {4.2f,  19.8f, "Playroom"},
+        {6.4f,  27.8f, "Supply Closet"},
+        {10.3f, 20.5f, "West Hall"},
+        {19.7f, 20.5f, "East Hall"},
+        {24.6f, 27.0f, "Party & Maint."},
+        {25.4f, 19.6f, "Kitchen"},
+        {32.0f, 4.6f,  "Arcade Room"},
+        {30.2f, 13.0f, "Restrooms"},
+        {34.6f, 22.8f, "Storage Warehouse"},
+        {16.0f, 10.2f, "Dining Area"},
+        {8.0f,  9.2f,  "West Dining"},
+        {24.0f, 9.2f,  "East Dining"}
+    };
+
+    float rad = playerYawDeg * (3.14159265359f / 180.f);
+    float fwdX = std::sin(rad);
+    float fwdZ = -std::cos(rad);
+
+    auto isSpotValid = [&](float cx, float cz) {
+        // Never inside Security Office
+        if (cx >= 11.8f && cx <= 18.2f && cz >= 24.6f && cz <= 32.0f) return false;
+        float dx = cx - playerPos.x;
+        float dz = cz - playerPos.y;
+        float dist = std::hypot(dx, dz);
+        if (dist < 6.5f) return false;
+        if (dist < 11.0f && dist > 1e-4f) {
+            float dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
+            if (dot > 0.65f) return false;
+        }
+        for (const auto& b : boxes_) {
+            if (!b.solid || b.y > 1.75f) continue;
+            if (cx + 0.55f > b.x && cx - 0.55f < b.x + b.sx &&
+                cz + 0.55f > b.z && cz - 0.55f < b.z + b.sz) {
+                return false;
+            }
+        }
+        for (const auto& existing : flashlightBatteries_) {
+            if (!existing.collected && std::hypot(existing.x - cx, existing.z - cz) < 2.0f) {
+                return false;
+            }
+        }
+        for (const auto& fuse : batteries_) {
+            if (!fuse.collected && std::hypot(fuse.x - cx, fuse.z - cz) < 1.5f) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    std::vector<int> valid;
+    for (int i = 0; i < static_cast<int>(kFlashPool.size()); ++i) {
+        if (isSpotValid(kFlashPool[i].x, kFlashPool[i].z)) {
+            valid.push_back(i);
+        }
+    }
+    if (valid.empty()) return false;
+
+    std::vector<int> nonRepeat;
+    for (int idx : valid) {
+        if (idx != lastFlashlightSpot_) nonRepeat.push_back(idx);
+    }
+    const std::vector<int>& pool = nonRepeat.empty() ? valid : nonRepeat;
+    std::uniform_int_distribution<size_t> dist(0, pool.size() - 1);
+    int chosenIdx = pool[dist(rng)];
+    lastFlashlightSpot_ = chosenIdx;
+    flashlightBatteries_.push_back({kFlashPool[chosenIdx].x, kFlashPool[chosenIdx].z, false, kFlashPool[chosenIdx].room});
+    return true;
+}
+
 void WorldMap::buildFNAF1Pizzeria() {
     boxes_.clear();
     doors_.clear();
@@ -244,6 +334,7 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallPoster(0.5f, 20.5f, 1, 0, 1.3f, 1.3f, 1.1f, 5);
 
     // 6. ARCADE ROOM (x: 26.3..36.5, z: 0.5..8.5)
+    addWallSegment(26.0f, 0.2f, 26.3f, 3.5f, 0); // Seal Arcade West Wall north of Dining Area
     addWallSegment(26.3f, 0.2f, 36.8f, 0.5f, 0);
     addWallSegment(36.5f, 0.5f, 36.8f, 8.8f, 0);
     addWallSegment(26.3f, 8.5f, 36.5f, 8.8f, 0);
@@ -259,8 +350,7 @@ void WorldMap::buildFNAF1Pizzeria() {
     // 7. EXPANDED RESTROOMS (x: 26.3..36.5, z: 9.2..17.2)
     addWallSegment(26.3f, 8.9f, 36.8f, 9.2f, 0);
     addWallSegment(36.5f, 9.2f, 36.8f, 17.5f, 0);
-    addWallSegment(26.3f, 17.2f, 32.2f, 17.5f, 0);
-    addWallSegment(34.6f, 17.2f, 36.5f, 17.5f, 0);
+    addWallSegment(26.3f, 17.2f, 29.5f, 17.5f, 0);
     addBathroomStall(33.8f, 9.6f, 2.4f, 1.8f, true);
     addBathroomStall(33.8f, 11.7f, 2.4f, 1.8f, true);
     addBathroomStall(33.8f, 13.8f, 2.4f, 1.8f, true);
@@ -285,7 +375,8 @@ void WorldMap::buildFNAF1Pizzeria() {
     addBox(36.2f, 0.f, 24.8f, 3.2f, 2.4f, 0.9f, 3, true);
     addBox(36.5f, 0.f, 19.5f, 1.2f, 0.9f, 1.2f, 2, true);
     addBox(37.9f, 0.f, 20.0f, 1.0f, 0.7f, 1.0f, 2, true);
-    addBox(32.5f, 0.f, 21.0f, 1.6f, 0.45f, 0.9f, 3, true);
+    // Tucked safely against South Storage Rack so center Kitchen->Warehouse->Restrooms path is unobstructed
+    addBox(30.1f, 0.f, 25.0f, 0.9f, 0.55f, 0.9f, 2, true);
 
     // 10. WEST HALL (x: 8.8..11.8, z: 16.8..36.8) & SUPPLY CLOSET
     addWallSegment(8.5f, 16.8f, 8.8f, 25.0f, 0);
@@ -311,7 +402,7 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallPoster(21.2f, 22.0f, -1, 0, 1.4f, 1.0f, 1.3f, 5);
     // Party & Maintenance Room (x: 21.5..29.5, z: 24.8..32.5)
     addWallSegment(21.5f, 24.5f, 29.8f, 24.8f, 0);
-    addWallSegment(29.5f, 24.8f, 29.8f, 32.8f, 0);
+    addWallSegment(29.5f, 27.5f, 29.8f, 32.8f, 0);
     addWallSegment(21.5f, 32.5f, 29.5f, 32.8f, 0);
     addDetailedTable(25.5f, 28.8f);
     addBox(27.8f, 0.f, 25.2f, 1.2f, 2.2f, 1.6f, 3, true);
@@ -328,6 +419,8 @@ void WorldMap::buildFNAF1Pizzeria() {
 
     // 13. DEDICATED POWER RESTORATION ROOM (x: 12.1..17.9, z: 32.8..37.6)
     addWallSegment(12.1f, 32.5f, 17.9f, 32.8f, 0);
+    addWallSegment(11.8f, 36.8f, 12.1f, 37.9f, 0); // Seal SW Power Room corner
+    addWallSegment(17.9f, 36.8f, 18.2f, 37.9f, 0); // Seal SE Power Room corner
     addWallSegment(12.1f, 37.6f, 17.9f, 37.9f, 0);
     // Realistic Fuse Box against South Wall (x=14.45..15.55, z=36.85..37.45)
     addBox(14.45f, 0.f, 36.85f, 1.10f, 1.55f, 0.58f, 3, true);
@@ -338,6 +431,7 @@ void WorldMap::buildFNAF1Pizzeria() {
     doors_.push_back({18.05f, 28.30f, 2.40f, false, DoorState::Open, 0.f, "RIGHT DOOR"});
 
     clearBatteries();
+    clearFlashlightBatteries();
     buildNavGraph();
 }
 
@@ -516,6 +610,25 @@ sf::Vector2f WorldMap::steerAroundObstacles(sf::Vector2f pos, sf::Vector2f targe
     return target;
 }
 
+bool WorldMap::hasWalkableLine(float x1, float z1, float x2, float z2) const {
+    float dx = x2 - x1, dz = z2 - z1;
+    float dist = std::sqrt(dx * dx + dz * dz);
+    int steps = std::max(1, static_cast<int>(dist / 0.30f));
+    for (int i = 1; i < steps; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(steps);
+        float px = x1 + dx * t, pz = z1 + dz * t;
+        for (const auto& b : boxes_) {
+            if (!b.solid || b.y > 1.75f) continue;
+            if (px >= b.x && px <= b.x + b.sx && pz >= b.z && pz <= b.z + b.sz) return false;
+        }
+        for (const auto& d : doors_) {
+            if (d.anim > 0.35f && px >= d.x - 0.24f && px <= d.x + 0.24f &&
+                pz >= d.z - d.width * 0.5f && pz <= d.z + d.width * 0.5f) return false;
+        }
+    }
+    return true;
+}
+
 bool WorldMap::hasClearPath(float x1, float z1, float x2, float z2, float radius) const {
     float dx = x2 - x1, dz = z2 - z1;
     float dist = std::sqrt(dx * dx + dz * dz);
@@ -523,9 +636,9 @@ bool WorldMap::hasClearPath(float x1, float z1, float x2, float z2, float radius
     float nx = -dz / dist;
     float nz = dx / dist;
     float off = radius * 0.85f;
-    return hasLineOfSight(x1, z1, x2, z2) &&
-           hasLineOfSight(x1 + nx * off, z1 + nz * off, x2 + nx * off, z2 + nz * off) &&
-           hasLineOfSight(x1 - nx * off, z1 - nz * off, x2 - nx * off, z2 - nz * off);
+    return hasWalkableLine(x1, z1, x2, z2) &&
+           hasWalkableLine(x1 + nx * off, z1 + nz * off, x2 + nx * off, z2 + nz * off) &&
+           hasWalkableLine(x1 - nx * off, z1 - nz * off, x2 - nx * off, z2 - nz * off);
 }
 
 void WorldMap::resolveCollision(float& x, float& z, float radius) const {
@@ -955,6 +1068,31 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
             float fCol[4] = {0.25f, 0.90f, 0.35f, 1.f};
             glMaterialfv(GL_FRONT, GL_EMISSION, fCol);
             glColor3f(0.25f, 0.90f, 0.35f);
+            glBegin(GL_QUADS);
+            glVertex3f(b.x - 0.12f, 0.5f + bob, b.z + 0.12f);
+            glVertex3f(b.x + 0.12f, 0.5f + bob, b.z + 0.12f);
+            glVertex3f(b.x + 0.12f, 0.8f + bob, b.z + 0.12f);
+            glVertex3f(b.x - 0.12f, 0.8f + bob, b.z + 0.12f);
+            glEnd();
+        }
+    }
+    // Collectible Flashlight Batteries (spawned every 180s)
+    for (const auto& b : flashlightBatteries_) {
+        if (b.collected) continue;
+        if (batteryModelLoaded_) {
+            float fEmit[4] = {0.14f, 0.28f, 0.42f, 1.f};
+            glMaterialfv(GL_FRONT, GL_EMISSION, fEmit);
+            glPushMatrix();
+            glTranslatef(b.x, 0.35f + bob, b.z);
+            glRotatef(-timeSec * 42.f, 0.f, 1.f, 0.f);
+            batteryModel_.renderProp(1.25f);
+            glPopMatrix();
+            glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+        } else {
+            glDisable(GL_TEXTURE_2D);
+            float fCol[4] = {0.25f, 0.72f, 0.95f, 1.f};
+            glMaterialfv(GL_FRONT, GL_EMISSION, fCol);
+            glColor3f(0.25f, 0.72f, 0.95f);
             glBegin(GL_QUADS);
             glVertex3f(b.x - 0.12f, 0.5f + bob, b.z + 0.12f);
             glVertex3f(b.x + 0.12f, 0.5f + bob, b.z + 0.12f);
