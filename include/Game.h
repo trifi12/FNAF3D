@@ -72,8 +72,6 @@ private:
     bool fontLoaded_ = false;
     bool monoLoaded_ = false;
     sf::Texture menuBgTex_;
-    sf::Texture gameLogoTex_;
-    bool gameLogoLoaded_ = false;
     DiscordRPC discordRpc_;
     sf::Texture staticTex_;
 
@@ -191,7 +189,6 @@ private:
     void render();
     void render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode);
     void renderMainMenu();
-    void drawCenteredLogo(float centerY, float maxHeight, std::uint8_t alpha = 255);
     void syncDiscordPresence();
     void renderPreNightIntro();
     void renderNightIntro();

@@ -7,7 +7,7 @@ namespace fnn {
 
 // Replace with your Discord Developer Portal Application ID if different.
 // Rich Presence Art Asset key expected in Developer Portal: "game_logo"
-constexpr const char* kDiscordApplicationId = "1315984210000000000";
+constexpr const char* kDiscordApplicationId = "1580667413198807236";
 
 class DiscordRPC {
 public:
