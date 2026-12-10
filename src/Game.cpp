@@ -1277,7 +1277,7 @@ void Game::update(float dt) {
         }
     }
 
-    if (ev.killerModelIndex < 0 && !(powerOutage_ && crouching_)) {
+    if (ev.killerModelIndex < 0 && !(powerOutage_ && playerCrouching)) {
         std::string touchName;
         int touchIdx = -1;
         if (animatronics_.resolvePlayerCollision(playerPos_, 0.36f, world_, touchName, touchIdx)) {
