@@ -335,7 +335,7 @@ bool ObjModel::loadFromFile(const std::string& path) {
                                 : (armLTpose_ ? (armLMaxY - 0.10f) : (armLMaxY - height_ * 0.05f));
         armLPivotZ_ = (cnt > 0) ? (sumZ / static_cast<float>(cnt)) : 0.f;
         if (armLTpose_ && coreMaxX > coreMinX) {
-            float targetSocketX = coreMaxX - 0.045f;
+            float targetSocketX = coreMaxX - 0.022f;
             armLSocketOffsetX_ = std::min(0.f, targetSocketX - armLPivotX_);
         }
     } else {
@@ -366,7 +366,7 @@ bool ObjModel::loadFromFile(const std::string& path) {
                                 : (armRTpose_ ? (armRMaxY - 0.10f) : (armRMaxY - height_ * 0.05f));
         armRPivotZ_ = (cnt > 0) ? (sumZ / static_cast<float>(cnt)) : 0.f;
         if (armRTpose_ && coreMaxX > coreMinX) {
-            float targetSocketX = coreMinX + 0.045f;
+            float targetSocketX = coreMinX + 0.022f;
             armRSocketOffsetX_ = std::max(0.f, targetSocketX - armRPivotX_);
         }
     } else {
@@ -435,7 +435,7 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glTranslatef(0.f, -legPivotY_, 0.f);
         } else if (batch.part == "arm_l") {
             // Tuck shoulder into torso socket and pivot around exact shoulder joint
-            float baseDropZ = armLTpose_ ? -79.f : 0.f;
+            float baseDropZ = armLTpose_ ? -74.f : 0.f;
             float splayZ = baseDropZ - pose.armLSplayDeg;
             float swingX = -armSwing + pose.armLPitchDeg - pose.chaseBlend * 48.f;
             glTranslatef(armLPivotX_ + armLSocketOffsetX_, armLPivotY_, armLPivotZ_);
@@ -443,7 +443,7 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glRotatef(splayZ, 0.f, 0.f, 1.f);
             glTranslatef(-armLPivotX_, -armLPivotY_, -armLPivotZ_);
         } else if (batch.part == "arm_r") {
-            float baseDropZ = armRTpose_ ? 79.f : 0.f;
+            float baseDropZ = armRTpose_ ? 74.f : 0.f;
             float splayZ = baseDropZ + pose.armRSplayDeg;
             float swingX = armSwing + pose.armRPitchDeg - pose.chaseBlend * 48.f;
             glTranslatef(armRPivotX_ + armRSocketOffsetX_, armRPivotY_, armRPivotZ_);

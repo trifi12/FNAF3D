@@ -529,16 +529,29 @@ sf::Vector2f AnimatronicManager::pickValidFreddySpawnChecked(const WorldMap& wor
         if (!world.isPositionClear(p, kAnimCollisionRadius)) continue;
         if (world.hasLineOfSight(playerPos.x, playerPos.y, p.x, p.y)) continue;
 
-        // Verify surrounding mobility (at least 2 clear 0.90m escape directions)
+        // Verify surrounding mobility (at least 3 clear 0.95m escape directions)
         int clearDirs = 0;
         for (int k = 0; k < 8; ++k) {
             float ang = k * (kPi * 0.25f);
-            sf::Vector2f probe{p.x + std::cos(ang) * 0.90f, p.y + std::sin(ang) * 0.90f};
-            if (world.hasClearPath(p.x, p.y, probe.x, probe.y, kAnimCollisionRadius * 0.85f)) {
+            sf::Vector2f probe{p.x + std::cos(ang) * 0.95f, p.y + std::sin(ang) * 0.95f};
+            if (world.hasClearPath(p.x, p.y, probe.x, probe.y, kAnimCollisionRadius * 0.90f)) {
                 ++clearDirs;
             }
         }
-        if (clearDirs < 2) continue;
+        if (clearDirs < 3) continue;
+
+        // Verify actual NavMesh neighbor connectivity AND reachable path out toward Office
+        bool hasClearNeighbor = false;
+        for (int nb : node.neighbors) {
+            const auto& nPos = world.getNavNodes()[static_cast<size_t>(nb)].pos;
+            if (world.hasClearPath(p.x, p.y, nPos.x, nPos.y, kAnimCollisionRadius * 0.90f)) {
+                hasClearNeighbor = true;
+                break;
+            }
+        }
+        if (!hasClearNeighbor) continue;
+        sf::Vector2f firstStep = world.nextNavTarget(p, officeCenter, kAnimCollisionRadius);
+        if (dist2D(p, firstStep) < 0.25f) continue;
 
         std::string candRoom = world.getRoomName(p);
         bool isMainRoom = (candRoom == "Dining Area");
@@ -1859,8 +1872,8 @@ void AnimatronicManager::renderAll3D() const {
         p.headYawDeg = chicaLookYaw_;
         p.armLPitchDeg = chicaArmRaise_;
         p.armRPitchDeg = chicaArmRaise_;
-        p.armLSplayDeg = 5.f;
-        p.armRSplayDeg = 5.f;
+        p.armLSplayDeg = -8.f; // Relaxed ~24 deg outward hang from torso (natural gap, not tucked)
+        p.armRSplayDeg = -8.f;
         p.torsoRollDeg = std::sin(elapsedAi_ * 1.6f) * 1.5f * (1.f - chicaWalkBlend_);
         glPushMatrix();
         glTranslatef(chicaPos_.x, 0.f, chicaPos_.y);

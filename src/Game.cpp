@@ -62,6 +62,9 @@ Game::Game()
     }
 
     (void)menuBgTex_.loadFromFile("assets/textures/menu_bg.png");
+    gameLogoLoaded_ = gameLogoTex_.loadFromFile("assets/textures/game_logo.png");
+    if (gameLogoLoaded_) gameLogoTex_.setSmooth(true);
+    discordRpc_.init();
     if (staticTex_.loadFromFile("assets/textures/static_noise.png")) {
         staticTex_.setRepeated(true);
     }
@@ -447,8 +450,11 @@ void Game::run() {
         float dt = std::min(0.05f, clock.restart().asSeconds());
         processEvents();
         update(dt);
+        syncDiscordPresence();
+        discordRpc_.tick(dt);
         render();
     }
+    discordRpc_.shutdown();
 }
 
 void Game::updateSliderFromMouse(sf::Vector2f uiPos) {
@@ -1649,6 +1655,8 @@ void Game::renderNightIntro() {
     else if (t > 2.30f) alpha = std::max(0.f, (kNightIntroDuration - t) / 0.70f);
     std::uint8_t a = static_cast<std::uint8_t>(std::clamp(alpha, 0.f, 1.f) * 255.f);
 
+    drawCenteredLogo(130.f, 120.f, a);
+
     sf::Text timeTxt(monoFont_, "12:00 AM", 42);
     timeTxt.setFillColor(sf::Color(245, 245, 245, a));
     sf::FloatRect tb = timeTxt.getLocalBounds();
@@ -1732,6 +1740,8 @@ void Game::renderMainMenu() {
     window_.draw(bar);
 
     if (!fontLoaded_) return;
+
+    drawCenteredLogo(118.f, 165.f);
 
     // Main Menu 3-Star Award Display (Night 5, Night 6, Custom Night 20/20/20/20)
     {
@@ -2385,12 +2395,58 @@ std::string Game::getDeathTip() const {
     return kTips[static_cast<size_t>(who)][static_cast<size_t>(idx)];
 }
 
+void Game::drawCenteredLogo(float centerY, float maxHeight, std::uint8_t alpha) {
+    if (!gameLogoLoaded_) return;
+    auto sz = gameLogoTex_.getSize();
+    if (sz.x == 0 || sz.y == 0) return;
+    float scale = maxHeight / static_cast<float>(sz.y);
+    float drawW = static_cast<float>(sz.x) * scale;
+    float drawH = maxHeight;
+    sf::Sprite sp(gameLogoTex_);
+    sp.setScale({scale, scale});
+    sp.setColor(sf::Color(255, 255, 255, alpha));
+    sp.setPosition({(1280.f - drawW) * 0.5f, centerY - drawH * 0.5f});
+    window_.draw(sp);
+}
+
+void Game::syncDiscordPresence() {
+    std::string details = "FIVE NIGHTS AT NIGHTMARES";
+    std::string state = "In Main Menu";
+    switch (screen_) {
+        case Screen::MainMenu:
+        case Screen::Tutorial:
+        case Screen::Settings:
+            state = "In Main Menu";
+            break;
+        case Screen::CustomNightConfig:
+            state = "Configuring Custom Night";
+            break;
+        case Screen::PreNightIntro:
+        case Screen::NightIntro:
+        case Screen::Playing:
+        case Screen::Jumpscare:
+            state = isCustomNight_ ? "Playing Custom Night" : ("Playing Night " + std::to_string(currentNight_));
+            break;
+        case Screen::GameOver:
+            state = "Game Over";
+            break;
+        case Screen::SixAMSequence:
+        case Screen::NightCompleted:
+        case Screen::FinalVictory:
+            state = isCustomNight_ ? "Victory - Custom Night" : ("Victory - Night " + std::to_string(currentNight_));
+            break;
+    }
+    discordRpc_.updatePresence(details, state);
+}
+
 void Game::renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items) {
     window_.setView(uiView_);
     sf::RectangleShape bg({1280.f, 720.f});
     bg.setFillColor(sf::Color(8, 6, 8));
     window_.draw(bg);
     if (!fontLoaded_) return;
+
+    drawCenteredLogo(108.f, 130.f);
 
     sf::Text t(font_, title, 48);
     t.setFillColor(sf::Color(245, 245, 250));

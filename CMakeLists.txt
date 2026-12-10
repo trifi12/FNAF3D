@@ -16,6 +16,7 @@ set(SOURCES
     src/Animatronics.cpp
     src/CameraSystem.cpp
     src/AudioManager.cpp
+    src/DiscordRPC.cpp
 )
 
 if(WIN32)

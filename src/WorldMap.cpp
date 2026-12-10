@@ -479,7 +479,15 @@ void WorldMap::buildNavGraph() {
         {19.1f, 9.7f},  // 27: Center-East Dining Aisle
         {12.9f, 15.1f}, // 28: Dining South-West Aisle
         {19.1f, 15.1f}, // 29: Dining South-East Aisle
-        {24.5f, 15.1f}  // 30: Dining South-Far-East Aisle
+        {24.5f, 15.1f}, // 30: Dining South-Far-East Aisle
+        {5.85f, 6.6f},  // 31: Backstage Doorway Portal
+        {25.0f, 5.35f}, // 32: East Dining <-> Arcade Approach
+        {25.0f, 12.65f},// 33: East Dining <-> Restrooms Approach
+        {33.4f, 17.35f},// 34: Restrooms <-> Warehouse Doorway Portal
+        {10.3f, 16.55f},// 35: West Hall North Doorway Portal
+        {8.65f, 26.15f},// 36: Supply Closet Doorway Portal
+        {19.7f, 16.55f},// 37: East Hall North Doorway Portal
+        {7.3f,  6.6f}  // 38: West Dining <-> Backstage Approach
     };
     navNodes_.resize(pts.size());
     for (size_t i = 0; i < pts.size(); ++i) navNodes_[i].pos = pts[i];
@@ -491,15 +499,18 @@ void WorldMap::buildNavGraph() {
     link(0, 25); link(0, 26);
     link(25, 26); link(25, 2); link(26, 27);
     link(1, 2); link(2, 27); link(27, 3);
-    link(1, 23);
+    link(1, 38); link(38, 31); link(31, 23);
     link(1, 5); link(5, 4);
     link(1, 6); link(6, 7);
-    link(1, 28); link(2, 28); link(27, 29); link(28, 29); link(29, 30); link(3, 30);
-    link(28, 14); link(29, 16);
-    link(3, 8); link(8, 9);
-    link(3, 10); link(10, 13);
+    link(2, 28); link(27, 29); link(28, 29); link(29, 30); link(3, 30);
+    link(28, 35); link(35, 14);
+    link(29, 37); link(37, 16);
+    link(3, 32); link(32, 8); link(8, 9);
+    link(3, 33); link(33, 10);
+    link(10, 34); link(34, 13);
     link(30, 11); link(11, 12); link(12, 13);
-    link(14, 15); link(15, 19); link(15, 24);
+    link(14, 15); link(15, 19);
+    link(15, 36); link(36, 24);
     link(15, 20); link(20, 22);
     link(16, 17); link(17, 19);
     link(17, 18); link(17, 21); link(21, 22);
