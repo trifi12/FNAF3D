@@ -24,6 +24,8 @@
 	<array>
 		<string>AppIcon.png</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Five Nights at Nightmares uses the iOS audio session for game sound effects and spatial audio.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>MinimumOSVersion</key>
