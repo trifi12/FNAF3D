@@ -33,6 +33,18 @@ void logStage(const char* stage) {
     fnn::logLine(std::string("[STAGE] ") + stage);
 }
 
+void checkGLError(const char* where) {
+#if defined(__ANDROID__) || defined(FNN_USE_GLES)
+    for (GLenum err = glGetError(); err != GL_NO_ERROR; err = glGetError()) {
+        std::ostringstream oss;
+        oss << "[GL_ERROR] " << where << " err=0x" << std::hex << err;
+        fnn::logLine(oss.str());
+    }
+#else
+    (void)where;
+#endif
+}
+
 bool isValidGLProc(sf::GlFunctionPointer fn) {
     auto v = reinterpret_cast<std::uintptr_t>(fn);
     return v > 3u && v != static_cast<std::uintptr_t>(-1);
@@ -958,10 +970,17 @@ void Game::processEvents() {
             touchJoyId_ = -1;
             touchLookId_ = -1;
             touchMoveVec_ = {0.f, 0.f};
+            draggingSlider_ = false;
             if (screen_ == Screen::Playing) {
                 screen_ = Screen::Paused;
                 setMouseLocked(false);
             }
+        }
+        if (event->is<sf::Event::FocusGained>()) {
+            (void)window_.setActive(true);
+            setupViewport();
+            ObjModel::bumpContextEpoch();
+            window_.resetGLStates();
         }
 
         if (const auto* tb = event->getIf<sf::Event::TouchBegan>()) {
@@ -1201,6 +1220,7 @@ void Game::update(float dt) {
                 window_.popGLStates();
                 window_.resetGLStates();
                 window_.setView(uiView_);
+                checkGLError("LoadingStep 10");
                 loadingStageText_ = "GL STATES OK...";
                 break;
             case 11:
@@ -1220,6 +1240,7 @@ void Game::update(float dt) {
                 window_.popGLStates();
                 window_.resetGLStates();
                 window_.setView(uiView_);
+                checkGLError("LoadingStep 11");
                 loadingStageText_ = "TEST TRIANGLE OK...";
                 break;
             case 12:
@@ -1242,6 +1263,7 @@ void Game::update(float dt) {
                 window_.popGLStates();
                 window_.resetGLStates();
                 window_.setView(uiView_);
+                checkGLError("LoadingStep 12");
                 loadingStageText_ = "LIGHTING OK...";
                 break;
             case 13:
@@ -1261,6 +1283,7 @@ void Game::update(float dt) {
                 window_.popGLStates();
                 window_.resetGLStates();
                 window_.setView(uiView_);
+                checkGLError("LoadingStep 13");
                 loadingStageText_ = "FLASHLIGHT OK...";
                 break;
             case 14:
@@ -1276,6 +1299,7 @@ void Game::update(float dt) {
                 window_.popGLStates();
                 window_.resetGLStates();
                 window_.setView(uiView_);
+                checkGLError("LoadingStep 14");
                 loadingStageText_ = "FLOOR OK...";
                 break;
             case 15:
@@ -1295,6 +1319,7 @@ void Game::update(float dt) {
                 window_.popGLStates();
                 window_.resetGLStates();
                 window_.setView(uiView_);
+                checkGLError("LoadingStep 15");
                 loadingStageText_ = "3D WORLD OK...";
                 break;
             case 16:
@@ -1314,6 +1339,7 @@ void Game::update(float dt) {
                 window_.popGLStates();
                 window_.resetGLStates();
                 window_.setView(uiView_);
+                checkGLError("LoadingStep 16");
                 loadingStageText_ = "ANIMATRONICS OK...";
                 break;
             case 17:

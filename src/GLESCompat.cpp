@@ -2,6 +2,17 @@
 
 #if defined(__ANDROID__) || defined(FNN_USE_GLES)
 
+// Undefine wrapper macros inside the implementation file so ::gl* calls invoke
+// the real OpenGL ES 1.1 entry points instead of recursing into fnn::gles::*.
+#undef glBegin
+#undef glEnd
+#undef glVertex3f
+#undef glNormal3f
+#undef glTexCoord2f
+#undef glColor3f
+#undef glColor4f
+#undef glDisableClientState
+
 #include <cstddef>
 #include <vector>
 
