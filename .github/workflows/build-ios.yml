@@ -2,7 +2,7 @@ name: Build FiveNightsAtNightmares (iOS IPA)
 
 on:
   push:
-    branches: [ main, master, ios, android ]
+    branches: [ main, master, ios ]
   workflow_dispatch:
 
 jobs:
