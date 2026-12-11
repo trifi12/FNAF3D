@@ -36,14 +36,19 @@ void initPlatformPaths() {
 }
 
 std::string getWritablePath(const std::string& filename) {
+    auto slashPos = filename.find_last_of("/\\");
+    std::string safeName = (slashPos == std::string::npos) ? filename : filename.substr(slashPos + 1);
+    if (safeName.empty() || safeName == "." || safeName == "..") {
+        safeName = "fnn_data.dat";
+    }
 #ifdef __ANDROID__
     ANativeActivity* activity = sf::getNativeActivity();
     if (activity && activity->internalDataPath) {
         std::string base(activity->internalDataPath);
         if (!base.empty() && base.back() != '/') base.push_back('/');
-        return base + filename;
+        return base + safeName;
     }
-    return "/data/local/tmp/" + filename;
+    return "/data/local/tmp/" + safeName;
 #elif defined(FNN_IOS)
     const char* home = std::getenv("HOME");
     if (home && home[0] != '\0') {
@@ -51,11 +56,11 @@ std::string getWritablePath(const std::string& filename) {
         if (docs.back() != '/') docs.push_back('/');
         docs += "Documents/";
         mkdir(docs.c_str(), 0755);
-        return docs + filename;
+        return docs + safeName;
     }
     return filename;
 #else
-    return filename;
+    return safeName;
 #endif
 }
 

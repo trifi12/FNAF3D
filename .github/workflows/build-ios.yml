@@ -5,6 +5,9 @@ on:
     branches: [ main, master, ios ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-ios:
     runs-on: macos-15-intel
@@ -51,11 +54,9 @@ jobs:
             -DCMAKE_PREFIX_PATH=/tmp/sfml-ios-install \
             -DCMAKE_FIND_ROOT_PATH=/tmp/sfml-ios-install \
             -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
-            -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
-            -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
             -DSFML_STATIC_LIBRARIES=ON \
             -DSFML_DIR="$(dirname "$SFML_CFG")"
-          cmake --build build-ios --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="""
+          cmake --build build-ios --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
 
       - name: Package Unsigned .ipa
         run: |
