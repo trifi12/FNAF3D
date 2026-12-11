@@ -1423,7 +1423,7 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
             0.12f,
             1.f
         };
-        glMaterialfv(GL_FRONT, GL_EMISSION, beacon);
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, beacon);
         glColor3f(beacon[0], beacon[1], beacon[2]);
         glBegin(GL_QUADS);
         glVertex3f(fbx - 0.14f, 1.56f, fbz + 0.12f); glVertex3f(fbx + 0.14f, 1.56f, fbz + 0.12f);
@@ -1432,7 +1432,7 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
 
         // Yellow warning triangle on front panel
         float warn[4] = {0.95f, 0.78f, 0.12f, 1.f};
-        glMaterialfv(GL_FRONT, GL_EMISSION, warn);
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, warn);
         glColor3f(0.95f, 0.78f, 0.12f);
         glBegin(GL_TRIANGLES);
         glVertex3f(fbx - 0.24f, 0.88f, fbz - 0.02f);
@@ -1442,7 +1442,7 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
 
         // Lever on right side of fuse box
         float zero[4] = {0.f, 0.f, 0.f, 1.f};
-        glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zero);
         glColor3f(0.18f, 0.18f, 0.20f);
         float leverY = powerOutage ? 0.72f : 1.38f;
         glBegin(GL_QUADS);
@@ -1457,7 +1457,7 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
             float sx = fbx - 0.30f + static_cast<float>(s) * 0.30f;
             bool filled = (s < installedBatteries) || !powerOutage;
             float sCol[4] = {filled ? 0.15f : 0.55f, filled ? 0.92f : 0.10f, 0.12f, 1.f};
-            glMaterialfv(GL_FRONT, GL_EMISSION, sCol);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, sCol);
             glColor3f(sCol[0], sCol[1], sCol[2]);
             glBegin(GL_QUADS);
             glVertex3f(sx - 0.07f, 0.56f, fbz - 0.02f);
@@ -1466,7 +1466,7 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
             glVertex3f(sx - 0.07f, 0.72f, fbz - 0.02f);
             glEnd();
             if (filled && batteryModelLoaded_) {
-                glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+                glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zero);
                 glPushMatrix();
                 glTranslatef(sx, 0.34f, fbz - 0.12f);
                 batteryModel_.renderProp(0.70f);
@@ -1479,22 +1479,22 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
     // 3 Collectible Battery Models in the pizzeria
     float bob = std::sin(timeSec * 3.5f) * 0.04f;
     float zero[4] = {0.f, 0.f, 0.f, 1.f};
-    glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+    glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zero);
     for (const auto& b : batteries_) {
         if (b.collected) continue;
         if (batteryModelLoaded_) {
             float bEmit[4] = {0.10f, 0.32f, 0.12f, 1.f};
-            glMaterialfv(GL_FRONT, GL_EMISSION, bEmit);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, bEmit);
             glPushMatrix();
             glTranslatef(b.x, 0.35f + bob, b.z);
             glRotatef(timeSec * 38.f, 0.f, 1.f, 0.f);
             batteryModel_.renderProp(1.25f);
             glPopMatrix();
-            glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zero);
         } else {
             glDisable(GL_TEXTURE_2D);
             float fCol[4] = {0.25f, 0.90f, 0.35f, 1.f};
-            glMaterialfv(GL_FRONT, GL_EMISSION, fCol);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, fCol);
             glColor3f(0.25f, 0.90f, 0.35f);
             glBegin(GL_QUADS);
             glVertex3f(b.x - 0.12f, 0.5f + bob, b.z + 0.12f);
@@ -1509,17 +1509,17 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
         if (b.collected) continue;
         if (batteryModelLoaded_) {
             float fEmit[4] = {0.14f, 0.28f, 0.42f, 1.f};
-            glMaterialfv(GL_FRONT, GL_EMISSION, fEmit);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, fEmit);
             glPushMatrix();
             glTranslatef(b.x, 0.35f + bob, b.z);
             glRotatef(-timeSec * 42.f, 0.f, 1.f, 0.f);
             batteryModel_.renderProp(1.25f);
             glPopMatrix();
-            glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zero);
         } else {
             glDisable(GL_TEXTURE_2D);
             float fCol[4] = {0.25f, 0.72f, 0.95f, 1.f};
-            glMaterialfv(GL_FRONT, GL_EMISSION, fCol);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, fCol);
             glColor3f(0.25f, 0.72f, 0.95f);
             glBegin(GL_QUADS);
             glVertex3f(b.x - 0.12f, 0.5f + bob, b.z + 0.12f);
@@ -1529,7 +1529,7 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
             glEnd();
         }
     }
-    glMaterialfv(GL_FRONT, GL_EMISSION, zero);
+    glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zero);
     glEnable(GL_TEXTURE_2D);
 }
 

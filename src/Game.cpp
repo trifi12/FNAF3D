@@ -1187,7 +1187,55 @@ void Game::update(float dt) {
                 loadingStageText_ = "ENTERING OFFICE...";
                 break;
             case 10:
-                logStage("LoadingStep 10: Screen::Playing");
+                logStage("LoadingStep 10: warmup 3D world");
+                window_.pushGLStates();
+                unbindSfmlGLState();
+                glViewport(0, 0, static_cast<GLsizei>(window_.getSize().x), static_cast<GLsizei>(window_.getSize().y));
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+                glMatrixMode(GL_PROJECTION);
+                glLoadIdentity();
+                setPerspective(70.f, static_cast<float>(window_.getSize().x) / std::max(1u, window_.getSize().y), 0.1f, 55.f);
+                glMatrixMode(GL_MODELVIEW);
+                glLoadIdentity();
+                glEnable(GL_DEPTH_TEST);
+                glEnable(GL_TEXTURE_2D);
+                glEnable(GL_LIGHTING);
+                glEnable(GL_LIGHT0);
+                if (flashlightModelLoaded_) flashlightModel_.renderProp(1.0f);
+                world_.render3D(0.f, 100.f, true, false, 0, true);
+                glDisable(GL_LIGHTING);
+                glDisable(GL_LIGHT0);
+                glDisable(GL_DEPTH_TEST);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
+                unbindSfmlGLState();
+                window_.popGLStates();
+                window_.resetGLStates();
+                window_.setView(uiView_);
+                loadingStageText_ = "3D WORLD OK...";
+                break;
+            case 11:
+                logStage("LoadingStep 11: warmup animatronics");
+                window_.pushGLStates();
+                unbindSfmlGLState();
+                glEnable(GL_DEPTH_TEST);
+                glEnable(GL_TEXTURE_2D);
+                glEnable(GL_LIGHTING);
+                glEnable(GL_LIGHT0);
+                animatronics_.renderAll3D({playerPos_.x, playerPos_.y}, playerYaw_);
+                glDisable(GL_LIGHTING);
+                glDisable(GL_LIGHT0);
+                glDisable(GL_DEPTH_TEST);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
+                unbindSfmlGLState();
+                window_.popGLStates();
+                window_.resetGLStates();
+                window_.setView(uiView_);
+                loadingStageText_ = "ANIMATRONICS OK...";
+                break;
+            case 12:
+                logStage("LoadingStep 12: Screen::Playing");
                 screen_ = Screen::Playing;
                 return;
         }
