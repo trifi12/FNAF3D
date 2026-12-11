@@ -53,12 +53,14 @@ jobs:
             -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
             -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
             -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
+            -DSFML_STATIC_LIBRARIES=ON \
             -DSFML_DIR="$(dirname "$SFML_CFG")"
           cmake --build build-ios --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="""
 
       - name: Package Unsigned .ipa
         run: |
-          APP_PATH="build-ios/Release-iphoneos/FiveNightsAtNightmares.app"
+          APP_PATH="$(find build-ios -name 'FiveNightsAtNightmares.app' -type d | head -n 1)"
+          echo "Found .app at: $APP_PATH"
           test -d "$APP_PATH"
           rm -rf "$APP_PATH/assets"
           cp -R assets "$APP_PATH/assets"

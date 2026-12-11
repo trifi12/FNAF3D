@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
+set(SFML_STATIC_LIBRARIES TRUE)
 find_package(SFML 3 COMPONENTS Graphics Audio Window System Main REQUIRED)
 
 set(SOURCES
@@ -54,7 +55,7 @@ target_link_libraries(FiveNightsAtNightmares PRIVATE
     "-framework CoreMotion"
     "-framework AVFoundation"
     "-framework AudioToolbox"
-    "-framework OpenAL"
+    "-framework CoreAudio"
 )
 
 set_target_properties(FiveNightsAtNightmares PROPERTIES
