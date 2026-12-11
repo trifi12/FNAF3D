@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import posixpath
 import struct
 import sys
 
@@ -32,7 +33,7 @@ def parse_mtl(mtl_path, obj_dir):
             elif tag == "map_Kd" and cur_mat:
                 tex_rel = t[6:].strip()
                 mats[cur_mat][3] = True
-                mats[cur_mat][4] = f"{obj_dir}/{tex_rel}"
+                mats[cur_mat][4] = posixpath.normpath(f"{obj_dir}/{tex_rel}")
     return mats
 
 def bake_obj(obj_path):

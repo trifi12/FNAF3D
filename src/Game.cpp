@@ -1497,6 +1497,12 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glFrontFace(GL_CCW);
+    glColor4f(1.f, 1.f, 1.f, 1.f);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_TEXTURE_2D);
     glEnable(GL_LIGHTING);
@@ -1666,9 +1672,15 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glDisable(GL_LIGHTING);
     glDisable(GL_LIGHT0);
     glDisable(GL_LIGHT1);
+    glDisable(GL_LIGHT2);
     glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
     glDisable(GL_COLOR_MATERIAL);
+    glDisable(GL_NORMALIZE);
+    glDisableClientState(GL_NORMAL_ARRAY);
+    glColor4f(1.f, 1.f, 1.f, 1.f);
     glBindTexture(GL_TEXTURE_2D, 0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);
@@ -2008,6 +2020,89 @@ void Game::renderPreNightIntro() {
     window_.draw(bg);
     if (!fontLoaded_) return;
 
+#ifdef __ANDROID__
+    const std::array<std::string, 5> leftCol = {
+        "LEFT JOYSTICK - Move (Push outer edge to Sprint)",
+        "RUN / CROUCH - Toggle Sprint or Crouch",
+        "RIGHT SWIPE - Look Around",
+        "USE / DOOR - Open/Close Doors, Pick Up Battery & Fuse",
+        "LIGHT - Flashlight ON / OFF"
+    };
+    const std::array<std::string, 5> rightCol = {
+        "CAMERAS - Open / Close Monitor",
+        "TAP CAM MAP - Switch Cameras",
+        "CAM 5: SHOCK - Shock Bonnie",
+        "CAM 6: WIND / REVERSE - Music Box Control",
+        "PAUSE - Pause / Return to Menu"
+    };
+
+    for (size_t i = 0; i < leftCol.size(); ++i) {
+        sf::Text t(font_, leftCol[i], 20);
+        t.setFillColor(sf::Color(245, 245, 245));
+        t.setPosition({75.f, 70.f + static_cast<float>(i) * 44.f});
+        window_.draw(t);
+    }
+    for (size_t i = 0; i < rightCol.size(); ++i) {
+        sf::Text t(font_, rightCol[i], 20);
+        t.setFillColor(sf::Color(245, 245, 245));
+        t.setPosition({695.f, 70.f + static_cast<float>(i) * 44.f});
+        window_.draw(t);
+    }
+
+    // Landscape phone touch layout diagram
+    const float px = 310.f, py = 360.f, pw = 620.f, ph = 300.f;
+    sf::RectangleShape phone({pw, ph});
+    phone.setPosition({px, py});
+    phone.setFillColor(sf::Color(16, 18, 24));
+    phone.setOutlineThickness(3.f);
+    phone.setOutlineColor(sf::Color(145, 155, 170));
+    window_.draw(phone);
+
+    sf::CircleShape joyRing(44.f);
+    joyRing.setOrigin({44.f, 44.f});
+    joyRing.setPosition({px + 85.f, py + 215.f});
+    joyRing.setFillColor(sf::Color(35, 42, 55));
+    joyRing.setOutlineThickness(2.f);
+    joyRing.setOutlineColor(sf::Color(235, 190, 55));
+    window_.draw(joyRing);
+
+    sf::CircleShape joyKnob(18.f);
+    joyKnob.setOrigin({18.f, 18.f});
+    joyKnob.setPosition({px + 85.f, py + 215.f});
+    joyKnob.setFillColor(sf::Color(235, 190, 55));
+    window_.draw(joyKnob);
+
+    sf::Text joyLbl(monoFont_, "MOVE", 12);
+    joyLbl.setFillColor(sf::Color(245, 245, 250));
+    joyLbl.setPosition({px + 68.f, py + 266.f});
+    window_.draw(joyLbl);
+
+    auto drawTouchTag = [&](float x, float y, float w, float h, const std::string& lbl, sf::Color col) {
+        sf::RectangleShape r({w, h});
+        r.setPosition({x, y});
+        r.setFillColor(col);
+        r.setOutlineThickness(1.5f);
+        r.setOutlineColor(sf::Color(225, 230, 240));
+        window_.draw(r);
+        sf::Text tx(monoFont_, lbl, 11);
+        tx.setFillColor(sf::Color(250, 250, 255));
+        sf::FloatRect tb = tx.getLocalBounds();
+        tx.setPosition({x + (w - tb.size.x) * 0.5f - tb.position.x, y + (h - tb.size.y) * 0.5f - tb.position.y});
+        window_.draw(tx);
+    };
+
+    drawTouchTag(px + 22.f, py + 92.f, 78.f, 28.f, "RUN", sf::Color(40, 105, 65));
+    drawTouchTag(px + 22.f, py + 128.f, 78.f, 28.f, "CROUCH", sf::Color(130, 95, 30));
+    drawTouchTag(px + pw - 140.f, py + 18.f, 68.f, 26.f, "PAUSE", sf::Color(40, 45, 58));
+    drawTouchTag(px + pw - 102.f, py + 135.f, 82.f, 34.f, "USE/DOOR", sf::Color(30, 115, 140));
+    drawTouchTag(px + pw - 102.f, py + 178.f, 82.f, 34.f, "CAMERAS", sf::Color(45, 55, 78));
+    drawTouchTag(px + pw - 102.f, py + 221.f, 82.f, 34.f, "LIGHT", sf::Color(150, 130, 35));
+
+    sf::Text swipeTxt(monoFont_, "<  SWIPE RIGHT SIDE TO LOOK  >", 14);
+    swipeTxt.setFillColor(sf::Color(200, 210, 225));
+    swipeTxt.setPosition({px + 185.f, py + 145.f});
+    window_.draw(swipeTxt);
+#else
     const std::array<std::string, 6> leftCol = {
         "W / A / S / D - Move",
         "SHIFT - Sprint",
@@ -2098,6 +2193,7 @@ void Game::renderPreNightIntro() {
     drawKey(kx, ky + 168.f, 58.f, 34.f, "CTRL", true);
     drawKey(kx + 64.f, ky + 168.f, 48.f, 34.f, "ALT", false);
     drawKey(kx + 118.f, ky + 168.f, 250.f, 34.f, "SPACE", true);
+#endif
 
     sf::RectangleShape goBtn(introGoRect_.size);
     goBtn.setPosition(introGoRect_.position);

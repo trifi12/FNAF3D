@@ -1070,6 +1070,10 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
                                      static_cast<GLsizeiptr>(kBatches[k].verts.size() * sizeof(WorldVert)),
                                      kBatches[k].verts.data(), GL_STATIC_DRAW);
                         glBindBuffer(GL_ARRAY_BUFFER, 0);
+                        if (glGetError() != GL_NO_ERROR) {
+                            glDeleteBuffers(1, &kBatches[k].vbo);
+                            kBatches[k].vbo = 0;
+                        }
                     }
                 }
             }
@@ -1079,6 +1083,8 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
         const sf::Texture* textures[6] = {
             &texWall_, &texCurtain_, &texStage_, &texDoor_, &texTablecloth_, &texPoster_
         };
+        glEnable(GL_TEXTURE_2D);
+        glColor4f(1.f, 1.f, 1.f, 1.f);
         glEnableClientState(GL_VERTEX_ARRAY);
         glEnableClientState(GL_NORMAL_ARRAY);
         glEnableClientState(GL_TEXTURE_COORD_ARRAY);
