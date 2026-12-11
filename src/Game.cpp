@@ -1834,41 +1834,35 @@ void Game::render() {
         std::vector<std::string> goItems = {getDeathTip()};
         if (!gameOverVoiceActive_) {
             goItems.push_back("");
-            goItems.push_back(#ifdef __ANDROID__
-            "TAP HERE: RETRY"
+#ifdef __ANDROID__
+            goItems.push_back("TAP HERE: RETRY");
+            goItems.push_back("TAP HERE: MAIN MENU");
 #else
-            "[ENTER / R]  RETRY"
-#endif);
-            goItems.push_back(#ifdef __ANDROID__
-            "TAP HERE: MAIN MENU"
-#else
-            "[ESC]        MAIN MENU"
-#endif);
+            goItems.push_back("[ENTER / R]  RETRY");
+            goItems.push_back("[ESC]        MAIN MENU");
+#endif
         }
         renderEndScreen("GAME OVER",
                         "KILLED BY " + killerName_ + (isCustomNight_ ? " (CUSTOM NIGHT)" : (" ON NIGHT " + std::to_string(currentNight_))),
                         goItems);
     } else if (screen_ == Screen::NightCompleted) {
+#ifdef __ANDROID__
         renderEndScreen("6:00 AM", "NIGHT " + std::to_string(currentNight_) + " SURVIVED",
-                        {#ifdef __ANDROID__
-            "TAP HERE: PROCEED TO NIGHT "
+                        {"TAP HERE: PROCEED TO NIGHT " + std::to_string(currentNight_ + 1), "TAP HERE: MAIN MENU"});
 #else
-            "[ENTER / SPACE]  PROCEED TO NIGHT "
-#endif + std::to_string(currentNight_ + 1), #ifdef __ANDROID__
-            "TAP HERE: MAIN MENU"
-#else
-            "[ESC]            MAIN MENU"
-#endif});
+        renderEndScreen("6:00 AM", "NIGHT " + std::to_string(currentNight_) + " SURVIVED",
+                        {"[ENTER / SPACE]  PROCEED TO NIGHT " + std::to_string(currentNight_ + 1), "[ESC]            MAIN MENU"});
+#endif
     } else if (screen_ == Screen::FinalVictory) {
         std::string title = isCustomNight_ ? "6:00 AM - CUSTOM NIGHT CLEARED!" :
                             (currentNight_ == 6 ? "6:00 AM - NIGHT 6 CLEARED!" : "6:00 AM - ALL 5 NIGHTS CLEARED!");
         std::string sub = (currentNight_ == 5 && !isCustomNight_) ? "NIGHT 6 UNLOCKED!" :
                           (currentNight_ == 6 && !isCustomNight_ ? "CUSTOM NIGHT UNLOCKED!" : "YOU SURVIVED FIVE NIGHTS AT NIGHTMARES");
-        renderEndScreen(title, sub, {"PUBLISHED BY TREETIFY", #ifdef __ANDROID__
-            "TAP ANYWHERE: RETURN TO MAIN MENU"
+#ifdef __ANDROID__
+        renderEndScreen(title, sub, {"PUBLISHED BY TREETIFY", "TAP ANYWHERE: RETURN TO MAIN MENU"});
 #else
-            "[ENTER / ESC]  RETURN TO MAIN MENU"
-#endif});
+        renderEndScreen(title, sub, {"PUBLISHED BY TREETIFY", "[ENTER / ESC]  RETURN TO MAIN MENU"});
+#endif
     }
 
     if (graphics_.showFps && monoLoaded_) {
