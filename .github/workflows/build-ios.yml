@@ -41,12 +41,20 @@ jobs:
 
       - name: Configure & Build FiveNightsAtNightmares (.app)
         run: |
+          SFML_CFG="$(find /tmp/sfml-ios-install -name 'SFMLConfig.cmake' | head -n 1)"
+          echo "Found SFMLConfig.cmake at: $SFML_CFG"
+          test -n "$SFML_CFG"
           cmake -S ios -B build-ios -G Xcode \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
-            -DCMAKE_PREFIX_PATH=/tmp/sfml-ios-install
-          cmake --build build-ios --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+            -DCMAKE_PREFIX_PATH=/tmp/sfml-ios-install \
+            -DCMAKE_FIND_ROOT_PATH=/tmp/sfml-ios-install \
+            -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+            -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
+            -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
+            -DSFML_DIR="$(dirname "$SFML_CFG")"
+          cmake --build build-ios --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="""
 
       - name: Package Unsigned .ipa
         run: |
