@@ -50,11 +50,12 @@ const GLBufferProcs& getGLBufferProcs() {
     if (procs.epoch != g_glContextEpoch) {
         procs.epoch = g_glContextEpoch;
 #if defined(__ANDROID__) || defined(FNN_USE_GLES)
-        procs.genBuffers    = reinterpret_cast<PFN_GenBuffers>(&::glGenBuffers);
-        procs.bindBuffer    = reinterpret_cast<PFN_BindBuffer>(&::glBindBuffer);
-        procs.bufferData    = reinterpret_cast<PFN_BufferData>(&::glBufferData);
-        procs.deleteBuffers = reinterpret_cast<PFN_DeleteBuffers>(&::glDeleteBuffers);
-        procs.supported = true;
+        // Use client-side vertex arrays on Android GLES 1.1 to avoid GLES1-on-GLES2 VBO driver hangs
+        procs.genBuffers    = nullptr;
+        procs.bindBuffer    = nullptr;
+        procs.bufferData    = nullptr;
+        procs.deleteBuffers = nullptr;
+        procs.supported = false;
 #else
         auto fGen = sf::Context::getFunction("glGenBuffers");
         auto fBind = sf::Context::getFunction("glBindBuffer");

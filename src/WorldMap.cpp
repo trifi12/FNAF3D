@@ -913,7 +913,7 @@ void ensureFloorVbo() {
             s_floorVerts.push_back(a); s_floorVerts.push_back(c); s_floorVerts.push_back(d);
         }
     }
-    glGenBuffers(1, &s_floorVbo);
+    s_floorVbo = 0; // client-side batched array
     if (s_floorVbo != 0) {
         glBindBuffer(GL_ARRAY_BUFFER, s_floorVbo);
         glBufferData(GL_ARRAY_BUFFER,
@@ -942,7 +942,7 @@ void ensureCeilVbo(float ceilH) {
             s_ceilVerts.push_back(a); s_ceilVerts.push_back(c); s_ceilVerts.push_back(d);
         }
     }
-    glGenBuffers(1, &s_ceilVbo);
+    s_ceilVbo = 0; // client-side batched array
     if (s_ceilVbo != 0) {
         glBindBuffer(GL_ARRAY_BUFFER, s_ceilVbo);
         glBufferData(GL_ARRAY_BUFFER,
@@ -1047,7 +1047,7 @@ void ensureBoxBatches(const std::vector<Box3D>& boxes, float ceilH) {
     }
     for (int k = 0; k < 6; ++k) {
         if (!s_boxBatches[k].verts.empty()) {
-            glGenBuffers(1, &s_boxBatches[k].vbo);
+            s_boxBatches[k].vbo = 0; // client-side batched array
             if (s_boxBatches[k].vbo != 0) {
                 glBindBuffer(GL_ARRAY_BUFFER, s_boxBatches[k].vbo);
                 glBufferData(GL_ARRAY_BUFFER,
