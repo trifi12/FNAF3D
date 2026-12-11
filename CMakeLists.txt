@@ -10,6 +10,8 @@ find_package(OpenGL REQUIRED)
 
 set(SOURCES
     src/main.cpp
+    src/Platform.cpp
+    src/GLESCompat.cpp
     src/Game.cpp
     src/ObjModel.cpp
     src/WorldMap.cpp

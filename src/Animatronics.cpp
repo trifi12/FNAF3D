@@ -2,10 +2,8 @@
 #include "AudioManager.h"
 #include "WorldMap.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-#include <GL/gl.h>
+#include "GLESCompat.h"
+#include "Platform.h" 
 
 #include <algorithm>
 #include <atomic>
@@ -94,7 +92,7 @@ AnimatronicManager::AnimatronicManager() {
         foxyInstanceValid_ = true;
     } else {
         foxyInstanceValid_ = false;
-        std::ofstream err("crash_log.txt", std::ios::app);
+        std::ofstream err(fnn::getWritablePath("crash_log.txt"), std::ios::app);
         if (err.is_open()) {
             err << "[ERROR] Duplicate Foxy lifecycle controller detected (count=" << count
                 << "). Blocking duplicate instance from gameplay.\n";
@@ -112,7 +110,7 @@ bool AnimatronicManager::validateSingleFoxyInstance() const {
         static bool loggedDup = false;
         if (!loggedDup) {
             loggedDup = true;
-            std::ofstream err("crash_log.txt", std::ios::app);
+            std::ofstream err(fnn::getWritablePath("crash_log.txt"), std::ios::app);
             if (err.is_open()) {
                 err << "[ERROR] Foxy duplicate-instance validation failed (active="
                     << g_activeFoxyManagers.load() << "). Duplicate prevented.\n";
@@ -381,7 +379,7 @@ void AnimatronicManager::setPowerOutage(bool out, int night) {
         cupcakeActive_ = false;
         cupcakeTriggered_ = false;
 
-        if (validateSingleFoxyInstance()) {
+        if (validateSingleFoxyInstance() && isVisible(foxyPos_)) {
             transitionFoxyStage(FoxyStage::ReturningToCove);
             foxyFlashTimer_ = 0.f;
             foxyBlockedOnce_ = false;
@@ -1836,7 +1834,20 @@ bool AnimatronicManager::resolvePlayerCollision(sf::Vector2f& playerPos,
     return touched;
 }
 
-void AnimatronicManager::renderAll3D() const {
+void AnimatronicManager::renderAll3D(sf::Vector2f camXZ, float camYawDeg) const {
+    auto isVisible = [&](sf::Vector2f pos) -> bool {
+        if (camXZ.x < -1e5f) return true;
+        float dx = pos.x - camXZ.x;
+        float dz = pos.y - camXZ.y;
+        float distSq = dx * dx + dz * dz;
+        if (distSq > 26.0f * 26.0f) return false;
+        if (distSq < 3.2f * 3.2f) return true;
+        float yr = camYawDeg * (kPi / 180.f);
+        float fx = std::sin(yr);
+        float fz = -std::cos(yr);
+        float dot = (dx * fx + dz * fz) / std::sqrt(distSq);
+        return dot > -0.25f;
+    };
     float freddyXZ, freddyY, bonnieXZ, bonnieY, chicaXZ, chicaY, foxyXZ, foxyY;
     computeModelScales(freddyModel_, kFreddyTargetH, kFreddyTargetW, freddyXZ, freddyY);
     computeModelScales(bonnieModel_, kBonnieTargetH, kBonnieTargetW, bonnieXZ, bonnieY);
@@ -1868,7 +1879,7 @@ void AnimatronicManager::renderAll3D() const {
         glPopMatrix();
     }
 
-    {
+    if (isVisible(bonniePos_)) {
         AnimPose p;
         p.walkCycle = bonnieWalkCycle_;
         p.walkBlend = bonnieWalkBlend_;
@@ -1886,7 +1897,7 @@ void AnimatronicManager::renderAll3D() const {
         glPopMatrix();
     }
 
-    {
+    if (isVisible(chicaPos_)) {
         AnimPose p;
         p.walkCycle = chicaWalkCycle_;
         p.walkBlend = chicaWalkBlend_;

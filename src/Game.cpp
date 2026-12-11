@@ -1,4 +1,6 @@
 #include "Game.h"
+#include "GLESCompat.h"
+#include "Platform.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -6,7 +8,6 @@
 #else
 #define FNN_GL_API
 #endif
-#include <GL/gl.h>
 #include <SFML/Window/Context.hpp>
 
 #include <algorithm>
@@ -29,10 +30,7 @@ void setPerspective(float fovDeg, float aspect, float zNear, float zFar) {
 }
 
 void logStage(const char* stage) {
-    std::ofstream out("crash_log.txt", std::ios::app);
-    if (out.is_open()) {
-        out << "[STAGE] " << stage << "\n";
-    }
+    fnn::logLine(std::string("[STAGE] ") + stage);
 }
 
 bool isValidGLProc(sf::GlFunctionPointer fn) {
@@ -108,7 +106,7 @@ void Game::loadSave() {
     night6Completed_ = false;
     custom2020Completed_ = false;
     reserveBatteries_ = 0;
-    std::ifstream in("save_progress.dat");
+    std::ifstream in(fnn::getWritablePath("save_progress.dat"));
     if (!in.is_open()) return;
 
     int unlocked = 1;
@@ -139,7 +137,7 @@ void Game::loadSave() {
 }
 
 void Game::saveProgress() const {
-    std::ofstream out("save_progress.dat");
+    std::ofstream out(fnn::getWritablePath("save_progress.dat"));
     out << std::clamp(highestUnlockedNight_, 1, 6) << " "
         << (night6Completed_ ? 1 : 0) << " "
         << std::clamp(reserveBatteries_, 0, 99) << " "
@@ -148,8 +146,12 @@ void Game::saveProgress() const {
 }
 
 void Game::loadGraphicsSettings() {
+    #ifdef __ANDROID__
+    applyGraphicsPreset(GraphicsQuality::Low);
+#else
     applyGraphicsPreset(GraphicsQuality::High);
-    std::ifstream in("save_graphics.dat");
+#endif
+    std::ifstream in(fnn::getWritablePath("save_graphics.dat"));
     if (!in.is_open()) return;
     int q = 2, refl = 1, bounce = 1, spec = 1, vs = 1, sf = 0;
     if (in >> q) {
@@ -173,7 +175,7 @@ void Game::loadGraphicsSettings() {
 }
 
 void Game::saveGraphicsSettings() const {
-    std::ofstream out("save_graphics.dat");
+    std::ofstream out(fnn::getWritablePath("save_graphics.dat"));
     out << static_cast<int>(graphics_.quality) << " "
         << std::clamp(graphics_.floorReflection, 0, 2) << " "
         << (graphics_.bounceLighting ? 1 : 0) << " "
@@ -234,8 +236,11 @@ void Game::applyDisplayMode(DisplayMode mode) {
     sf::ContextSettings ctx;
     ctx.depthBits = 24;
     ctx.stencilBits = 8;
+#ifdef __ANDROID__
+    ctx.antiAliasingLevel = 0;
+    window_.create(sf::VideoMode::getDesktopMode(), "FIVE NIGHTS AT NIGHTMARES", sf::Style::Default, sf::State::Fullscreen, ctx);
+#else
     ctx.antiAliasingLevel = 4;
-
     if (mode == DisplayMode::Windowed) {
         window_.create(sf::VideoMode({1280u, 720u}), "FIVE NIGHTS AT NIGHTMARES", sf::Style::Default, sf::State::Windowed, ctx);
     } else if (mode == DisplayMode::WindowedFullscreen) {
@@ -245,12 +250,12 @@ void Game::applyDisplayMode(DisplayMode mode) {
         auto desktop = sf::VideoMode::getDesktopMode();
         window_.create(desktop, "FIVE NIGHTS AT NIGHTMARES", sf::Style::Default, sf::State::Fullscreen, ctx);
     }
-
-    ObjModel::bumpContextEpoch();
     {
         sf::Image appIcon;
         if (appIcon.loadFromFile("assets/textures/app_icon.png")) window_.setIcon(appIcon);
     }
+#endif
+    ObjModel::bumpContextEpoch();
     applySyncSettings();
     window_.setKeyRepeatEnabled(false);
     setupViewport();
@@ -276,16 +281,19 @@ void Game::setupViewport() {
 
 void Game::setMouseLocked(bool locked) {
     mouseLocked_ = locked;
+#ifndef __ANDROID__
     window_.setMouseCursorGrabbed(locked);
     window_.setMouseCursorVisible(!locked);
     if (locked) {
         auto c = sf::Vector2i(static_cast<int>(window_.getSize().x / 2), static_cast<int>(window_.getSize().y / 2));
         sf::Mouse::setPosition(c, window_);
     }
+#endif
 }
 
 void Game::unbindSfmlGLState() {
     (void)window_.setActive(true);
+#if !defined(__ANDROID__) && !defined(FNN_USE_GLES)
     using PFN_BindVAO = void(FNN_GL_API*)(GLuint);
     using PFN_BindBuf = void(FNN_GL_API*)(unsigned int, GLuint);
     using PFN_UseProg = void(FNN_GL_API*)(GLuint);
@@ -307,6 +315,9 @@ void Game::unbindSfmlGLState() {
         auto pDis = reinterpret_cast<PFN_DisableVAA>(fDisVAA);
         for (GLuint i = 0; i < 8; ++i) pDis(i);
     }
+#else
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+#endif
     glDisableClientState(GL_VERTEX_ARRAY);
     glDisableClientState(GL_NORMAL_ARRAY);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -937,6 +948,118 @@ void Game::processEvents() {
                 updateSliderFromMouse(uiPos);
             }
         }
+
+        if (event->is<sf::Event::FocusLost>()) {
+            touchJoyId_ = -1;
+            touchLookId_ = -1;
+            touchMoveVec_ = {0.f, 0.f};
+            if (screen_ == Screen::Playing) {
+                screen_ = Screen::Paused;
+                setMouseLocked(false);
+            }
+        }
+
+        if (const auto* tb = event->getIf<sf::Event::TouchBegan>()) {
+            sf::Vector2f uiPos = window_.mapPixelToCoords(tb->position, uiView_);
+            if (screen_ == Screen::Playing) {
+                if (btnPauseRect_.contains(uiPos)) {
+                    screen_ = Screen::Paused;
+                    touchJoyId_ = -1;
+                    touchLookId_ = -1;
+                    touchMoveVec_ = {0.f, 0.f};
+                    setMouseLocked(false);
+                } else if (cameras_.isOpen()) {
+                    if (btnCamCloseRect_.contains(uiPos)) {
+                        triggerCameraToggleAction();
+                    } else if (btnCamLightRect_.contains(uiPos)) {
+                        triggerFlashlightAction();
+                    } else {
+                        bool shockReq = false;
+                        bool reverseReq = false;
+                        bool wasCamLight = cameras_.isFlashlightOn();
+                        CamId prevCam = cameras_.getCurrentCam();
+                        if (cameras_.handleClick(uiPos, shockReq, reverseReq)) {
+                            if (shockReq) {
+                                triggerShock();
+                            } else if (reverseReq) {
+                                if (animatronics_.triggerReverseMusicBox(audio_)) {
+                                    audio_.play("cam_switch", AudioBus::SFX, 65.f, 0.78f);
+                                }
+                            } else {
+                                bool nowCamLight = cameras_.isFlashlightOn();
+                                if (wasCamLight != nowCamLight) {
+                                    audio_.playFlashlightToggle(nowCamLight, 80.f);
+                                }
+                                if (cameras_.getCurrentCam() != prevCam) {
+                                    audio_.playCamSwitch();
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (btnLightRect_.contains(uiPos)) {
+                        triggerFlashlightAction();
+                    } else if (btnCamRect_.contains(uiPos)) {
+                        triggerCameraToggleAction();
+                    } else if (btnUseRect_.contains(uiPos)) {
+                        triggerInteractAction();
+                    } else if (btnCrouchRect_.contains(uiPos)) {
+                        touchCrouch_ = !touchCrouch_;
+                        if (touchCrouch_) touchSprint_ = false;
+                    } else if (btnSprintRect_.contains(uiPos)) {
+                        touchSprint_ = !touchSprint_;
+                        if (touchSprint_) touchCrouch_ = false;
+                    } else if (uiPos.x < 520.f && touchJoyId_ == -1) {
+                        touchJoyId_ = static_cast<int>(tb->finger);
+                        touchJoyOrigin_ = uiPos;
+                        touchJoyPos_ = uiPos;
+                        touchMoveVec_ = {0.f, 0.f};
+                    } else if (uiPos.x >= 520.f && touchLookId_ == -1) {
+                        touchLookId_ = static_cast<int>(tb->finger);
+                        touchLookLast_ = uiPos;
+                    }
+                }
+            } else {
+                handlePrimaryPress(uiPos);
+            }
+        }
+
+        if (const auto* tm = event->getIf<sf::Event::TouchMoved>()) {
+            sf::Vector2f uiPos = window_.mapPixelToCoords(tm->position, uiView_);
+            int fid = static_cast<int>(tm->finger);
+            if (screen_ == Screen::Settings && draggingSlider_) {
+                updateSliderFromMouse(uiPos);
+            } else if (screen_ == Screen::Playing && !cameras_.isOpen()) {
+                if (fid == touchJoyId_) {
+                    sf::Vector2f d = uiPos - touchJoyOrigin_;
+                    float maxR = 75.f;
+                    float len = std::hypot(d.x, d.y);
+                    if (len > maxR && len > 0.001f) {
+                        d *= (maxR / len);
+                    }
+                    touchJoyPos_ = touchJoyOrigin_ + d;
+                    touchMoveVec_ = {d.x / maxR, -d.y / maxR};
+                } else if (fid == touchLookId_) {
+                    sf::Vector2f d = uiPos - touchLookLast_;
+                    touchLookLast_ = uiPos;
+                    float sens = mouseSens_ * 1.45f;
+                    playerYaw_ += d.x * sens;
+                    playerPitch_ = std::clamp(playerPitch_ - d.y * sens, -78.f, 78.f);
+                }
+            }
+        }
+
+        if (const auto* te = event->getIf<sf::Event::TouchEnded>()) {
+            int fid = static_cast<int>(te->finger);
+            if (fid == touchJoyId_) {
+                touchJoyId_ = -1;
+                touchMoveVec_ = {0.f, 0.f};
+            }
+            if (fid == touchLookId_) {
+                touchLookId_ = -1;
+            }
+            draggingSlider_ = false;
+        }
     }
 }
 
@@ -1062,10 +1185,12 @@ void Game::update(float dt) {
     windingMusicBox_ = false;
 
     if (!cameras_.isOpen()) {
-        bool crouch = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) ||
+        bool crouch = touchCrouch_ ||
+                      sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) ||
                       sf::Keyboard::isKeyPressed(sf::Keyboard::Key::C);
         playerCrouching = crouch;
-        bool sprint = !crouch && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) && stamina_ > 5.f;
+        float joyMag = std::hypot(touchMoveVec_.x, touchMoveVec_.y);
+        bool sprint = !crouch && (touchSprint_ || joyMag > 0.85f || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift)) && stamina_ > 5.f;
         playerSprinting = sprint;
         float targetEye = crouch ? 0.95f : 1.62f;
         eyeHeight_ += (targetEye - eyeHeight_) * std::min(1.f, dt * 10.f);
@@ -1079,6 +1204,10 @@ void Game::update(float dt) {
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::S)) { mx -= fx; mz -= fz; }
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::D)) { mx += rx; mz += rz; }
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A)) { mx -= rx; mz -= rz; }
+        if (std::abs(touchMoveVec_.x) > 0.12f || std::abs(touchMoveVec_.y) > 0.12f) {
+            mx += fx * touchMoveVec_.y + rx * touchMoveVec_.x;
+            mz += fz * touchMoveVec_.y + rz * touchMoveVec_.x;
+        }
 
         float mlen = std::hypot(mx, mz);
         if (mlen > 0.01f) {
@@ -1105,8 +1234,15 @@ void Game::update(float dt) {
         if (!powerOutage_ && cameras_.getCurrentCam() == CamId::CAM_6) {
             sf::Vector2f uiPos = window_.mapPixelToCoords(sf::Mouse::getPosition(window_), uiView_);
             bool mouseWind = sf::Mouse::isButtonPressed(sf::Mouse::Button::Left) && cameras_.isWindButtonHit(uiPos);
+            bool touchWind = false;
+            for (unsigned int ti = 0; ti < 5; ++ti) {
+                if (sf::Touch::isDown(ti)) {
+                    sf::Vector2f tp = window_.mapPixelToCoords(sf::Touch::getPosition(ti, window_), uiView_);
+                    if (cameras_.isWindButtonHit(tp)) { touchWind = true; break; }
+                }
+            }
             bool keyWind = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::R);
-            if (mouseWind || keyWind) {
+            if (mouseWind || touchWind || keyWind) {
                 windingMusicBox_ = true;
                 musicBox_ = std::min(100.f, musicBox_ + 36.f * dt);
             }
@@ -1490,7 +1626,7 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
         glFrontFace(GL_CW);
         applyWorldBounceLight();
         world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_, false);
-        animatronics_.renderAll3D();
+        animatronics_.renderAll3D({camPos.x, camPos.z}, camYaw);
         glFrontFace(GL_CCW);
         glPopMatrix();
         glDisable(GL_STENCIL_TEST);
@@ -1506,12 +1642,12 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
         // 4. Render normal upright scene above floor
         world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_, false);
         if (!s_loggedSteps) logStage("render3DWorld::animatronics");
-        animatronics_.renderAll3D();
+        animatronics_.renderAll3D({camPos.x, camPos.z}, camYaw);
     } else {
         applyWorldBounceLight();
         world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_, true);
         if (!s_loggedSteps) logStage("render3DWorld::animatronics");
-        animatronics_.renderAll3D();
+        animatronics_.renderAll3D({camPos.x, camPos.z}, camYaw);
     }
     glDisable(GL_LIGHT2);
     if (!s_loggedSteps) { logStage("render3DWorld::done"); s_loggedSteps = true; }
@@ -2087,6 +2223,18 @@ void Game::renderSettings() {
         window_.draw(fc);
     }
 
+    {
+        sf::RectangleShape b({btnBackRect_.size.x, btnBackRect_.size.y});
+        b.setPosition(btnBackRect_.position);
+        b.setFillColor(sf::Color(26, 22, 30, 220));
+        b.setOutlineThickness(1.5f);
+        b.setOutlineColor(sf::Color(150, 140, 160));
+        window_.draw(b);
+        sf::Text bt(monoFont_, "< BACK", 16);
+        bt.setFillColor(sf::Color(235, 230, 235));
+        bt.setPosition({btnBackRect_.position.x + 22.f, btnBackRect_.position.y + 10.f});
+        window_.draw(bt);
+    }
     sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or DRAG SLIDER] ADJUST   |   [ESC] SAVE & BACK", 16);
     hint.setFillColor(sf::Color(170, 160, 165));
     hint.setPosition({95.f, 660.f});
@@ -2100,6 +2248,18 @@ void Game::renderTutorial() {
     window_.draw(bg);
     if (!fontLoaded_) return;
 
+    {
+        sf::RectangleShape b({btnBackRect_.size.x, btnBackRect_.size.y});
+        b.setPosition(btnBackRect_.position);
+        b.setFillColor(sf::Color(26, 22, 30, 220));
+        b.setOutlineThickness(1.5f);
+        b.setOutlineColor(sf::Color(150, 140, 160));
+        window_.draw(b);
+        sf::Text bt(monoFont_, "< BACK", 16);
+        bt.setFillColor(sf::Color(235, 230, 235));
+        bt.setPosition({btnBackRect_.position.x + 22.f, btnBackRect_.position.y + 10.f});
+        window_.draw(bt);
+    }
     sf::Text title(font_, "SURVIVAL TUTORIAL  |  PAGE " + std::to_string(tutorialPage_ + 1) + "/3", 36);
     title.setFillColor(sf::Color(240, 220, 220));
     title.setPosition({95.f, 62.f});
@@ -2416,13 +2576,18 @@ void Game::renderHUD() {
             }
         }
 
+#ifndef __ANDROID__
         if (!mouseLocked_) {
             sf::Text ml(monoFont_, "CURSOR UNLOCKED - PRESS [L] OR [TAB] TO LOCK AIM", 14);
             ml.setFillColor(sf::Color(255, 185, 95));
             ml.setPosition({24.f, 22.f});
             window_.draw(ml);
         }
+#endif
     }
+#ifdef __ANDROID__
+    renderTouchHUD();
+#endif
 }
 
 std::string Game::getDeathTip() const {
@@ -2515,6 +2680,324 @@ void Game::renderEndScreen(const std::string& title, const std::string& sub, con
         it.setPosition({(1280.f - ib.size.x) * 0.5f, 385.f + static_cast<float>(i) * 40.f});
         window_.draw(it);
     }
+}
+
+
+void Game::triggerFlashlightAction() {
+    if (flashlightCooldown_ > 0.f) return;
+    if (cameras_.isOpen()) {
+        if (!powerOutage_ && battery_ > 0.5f) {
+            bool wasCamLight = cameras_.isFlashlightOn();
+            cameras_.toggleFlashlight();
+            bool nowCamLight = cameras_.isFlashlightOn();
+            if (wasCamLight != nowCamLight) {
+                flashlightCooldown_ = 0.22f;
+                audio_.playFlashlightToggle(nowCamLight, 80.f);
+            }
+        }
+    } else {
+        if (!flashlightOn_ && flashlightBattery_ <= 0.5f) {
+            flashlightCooldown_ = 0.22f;
+            audio_.playFlashlightToggle(false, 65.f);
+        } else if (!(flashlightOn_ && flashlightMalfunctionTimer_ > 0.f)) {
+            flashlightOn_ = !flashlightOn_;
+            flashlightCooldown_ = 0.22f;
+            audio_.playFlashlightToggle(flashlightOn_, 85.f);
+            if (flashlightOn_) {
+                std::uniform_real_distribution<float> dist(0.f, 1.f);
+                if (dist(rng_) < 0.12f) {
+                    flashlightMalfunctionTimer_ = 0.65f;
+                }
+            }
+        }
+    }
+}
+
+void Game::triggerCameraToggleAction() {
+    if (powerOutage_ || cameras_.isBlackedOut()) {
+        audio_.play("cam_switch", AudioBus::SFX, 45.f, 0.7f);
+    } else {
+        bool wasOpen = cameras_.isOpen();
+        bool wasCamLight = cameras_.isFlashlightOn();
+        cameras_.toggle();
+        if (wasOpen && wasCamLight && !cameras_.isFlashlightOn()) {
+            audio_.playFlashlightToggle(false, 75.f);
+        }
+        audio_.play(wasOpen ? "cam_close" : "cam_open", AudioBus::SFX, 82.f, 1.0f);
+        audio_.setCameraAmbienceActive(cameras_.isOpen());
+        touchJoyId_ = -1;
+        touchLookId_ = -1;
+        touchMoveVec_ = {0.f, 0.f};
+        setMouseLocked(!cameras_.isOpen());
+    }
+}
+
+void Game::triggerInteractAction() {
+    bool acted = false;
+    if (!cameras_.isOpen()) {
+        for (auto& fb : world_.getFlashlightBatteries()) {
+            if (!fb.collected && std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.z) < 2.5f) {
+                fb.collected = true;
+                int curBars = (flashlightBattery_ <= 0.1f) ? 0
+                            : std::clamp(static_cast<int>(std::ceil(flashlightBattery_ / 25.f)), 1, 4);
+                if (curBars >= 4) {
+                    ++reserveBatteries_;
+                    saveProgress();
+                } else {
+                    flashlightBattery_ = 100.f;
+                    flashlightPrevBars_ = 4;
+                    flashlightDropBarIdx_ = -1;
+                    flashlightDropAnimTimer_ = 0.f;
+                    batteryAutoPending_ = false;
+                    batteryRestoreBarIdx_ = std::clamp(curBars, 0, 3);
+                    batteryRestoreAnimTimer_ = 0.65f;
+                }
+                audio_.play("cam_switch", AudioBus::SFX, 78.f, 1.45f);
+                acted = true;
+                break;
+            }
+        }
+    }
+    if (!acted && powerOutage_) {
+        for (auto& b : world_.getBatteries()) {
+            if (!b.collected && heldBatteries_ < 3 && std::hypot(playerPos_.x - b.x, playerPos_.y - b.z) < 2.6f) {
+                b.collected = true;
+                ++heldBatteries_;
+                audio_.play("cam_switch", AudioBus::SFX, 75.f, 1.35f);
+                acted = true;
+                break;
+            }
+        }
+        if (!acted && heldBatteries_ >= 3 && installedBatteries_ < 3) {
+            sf::Vector2f fb = world_.getFuseBoxPos();
+            if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.9f) {
+                heldBatteries_ = 0;
+                installedBatteries_ = 3;
+                world_.clearBatteries();
+                powerOutage_ = false;
+                battery_ = 100.f;
+                audio_.setPowerOutageAudioMode(false);
+                animatronics_.setPowerOutage(false, currentNight_);
+                audio_.play("light_buzz", AudioBus::SFX, 95.f, 1.25f);
+                acted = true;
+            }
+        }
+    }
+    if (!acted && !powerOutage_ && !cameras_.isOpen()) {
+        float bestD = 1.85f;
+        int bestIdx = -1;
+        auto& doors = world_.getDoors();
+        for (size_t i = 0; i < doors.size(); ++i) {
+            sf::Vector3f ppos = world_.getDoorPanelPos(i);
+            float dist = std::hypot(playerPos_.x - ppos.x, playerPos_.y - ppos.z);
+            if (dist < bestD) {
+                bestD = dist;
+                bestIdx = static_cast<int>(i);
+            }
+        }
+        if (bestIdx >= 0) {
+            size_t dIdx = static_cast<size_t>(bestIdx);
+            auto& d = doors[dIdx];
+            if (d.state == DoorState::Open && battery_ > 1.f) {
+                d.state = DoorState::Closing;
+                d.closed = true;
+                audio_.startDoorCloseSound(dIdx, {d.x, 1.5f, d.z});
+            } else if (d.state == DoorState::Closed) {
+                d.state = DoorState::Opening;
+                audio_.startDoorOpenSound(dIdx, {d.x, 1.5f, d.z});
+            }
+        }
+    }
+}
+
+void Game::handlePrimaryPress(sf::Vector2f uiPos) {
+    if (screen_ == Screen::MainMenu) {
+        for (size_t i = 0; i < mainMenuRects_.size(); ++i) {
+            if (mainMenuRects_[i].contains(uiPos)) {
+                menuIdx_ = static_cast<int>(i);
+                if (i == 0) screen_ = Screen::PreNightIntro;
+                else if (i == 1) beginNightWithIntro(std::min(5, highestUnlockedNight_), false);
+                else if (i == 2 && highestUnlockedNight_ >= 6) beginNightWithIntro(6, false);
+                else if (i == 3 && night6Completed_) screen_ = Screen::CustomNight;
+                else if (i == 4) { tutorialPage_ = 0; screen_ = Screen::Tutorial; }
+                else if (i == 5) screen_ = Screen::Settings;
+                else if (i == 6) window_.close();
+                break;
+            }
+        }
+    } else if (screen_ == Screen::PreNightIntro) {
+        if (introGoRect_.contains(uiPos) || uiPos.y > 460.f) {
+            beginNightWithIntro(1, false);
+        } else if (btnBackRect_.contains(uiPos)) {
+            screen_ = Screen::MainMenu;
+        }
+    } else if (screen_ == Screen::Tutorial) {
+        if (btnBackRect_.contains(uiPos)) {
+            screen_ = Screen::MainMenu;
+        } else if (tutorialPage_ > 0 && tutorialPrevRect_.contains(uiPos)) {
+            --tutorialPage_;
+        } else if (tutorialPage_ < 2 && tutorialNextRect_.contains(uiPos)) {
+            ++tutorialPage_;
+        }
+    } else if (screen_ == Screen::CustomNight) {
+        if (btnBackRect_.contains(uiPos)) {
+            screen_ = Screen::MainMenu;
+            return;
+        }
+        int* vals[4] = {&customDiff_.freddy, &customDiff_.bonnie, &customDiff_.chica, &customDiff_.foxy};
+        for (size_t i = 0; i < 4; ++i) {
+            if (customMinusRects_[i].contains(uiPos)) {
+                customRow_ = static_cast<int>(i);
+                *vals[i] = std::max(0, *vals[i] - 1);
+            } else if (customPlusRects_[i].contains(uiPos)) {
+                customRow_ = static_cast<int>(i);
+                *vals[i] = std::min(20, *vals[i] + 1);
+            }
+        }
+        if (customStartRect_.contains(uiPos)) {
+            beginNightWithIntro(6, true);
+        }
+    } else if (screen_ == Screen::Settings) {
+        if (btnBackRect_.contains(uiPos)) {
+            saveGraphicsSettings();
+            screen_ = Screen::MainMenu;
+            return;
+        }
+        bool hitSlider = false;
+        for (size_t i = 0; i < sliderRects_.size(); ++i) {
+            sf::FloatRect hit({sliderRects_[i].position.x - 10.f, sliderRects_[i].position.y - 8.f},
+                              {sliderRects_[i].size.x + 20.f, sliderRects_[i].size.y + 16.f});
+            if (hit.contains(uiPos)) {
+                settingsRow_ = static_cast<int>(i);
+                draggingSlider_ = true;
+                updateSliderFromMouse(uiPos);
+                hitSlider = true;
+                break;
+            }
+        }
+        if (!hitSlider) {
+            if (uiPos.y >= 420.f && uiPos.y <= 454.f) {
+                settingsRow_ = 6;
+                applyDisplayMode(static_cast<DisplayMode>((static_cast<int>(displayMode_) + 1) % 3));
+            } else if (uiPos.y >= 494.f && uiPos.y <= 528.f) {
+                settingsRow_ = 8;
+                applyGraphicsPreset(static_cast<GraphicsQuality>((static_cast<int>(graphics_.quality) + 1) % 4));
+                saveGraphicsSettings();
+            } else if (uiPos.y >= 531.f && uiPos.y <= 565.f) {
+                settingsRow_ = 9;
+                graphics_.floorReflection = (graphics_.floorReflection + 1) % 3;
+                saveGraphicsSettings();
+            } else if (uiPos.y >= 568.f && uiPos.y <= 602.f) {
+                settingsRow_ = 10;
+                graphics_.bounceLighting = !graphics_.bounceLighting;
+                saveGraphicsSettings();
+            } else if (uiPos.y >= 575.f && uiPos.y <= 608.f) {
+                settingsRow_ = 11;
+                graphics_.vsync = !graphics_.vsync;
+                applySyncSettings();
+                saveGraphicsSettings();
+            } else if (uiPos.y >= 609.f && uiPos.y <= 645.f) {
+                settingsRow_ = 12;
+                graphics_.showFps = !graphics_.showFps;
+                saveGraphicsSettings();
+            }
+        }
+    } else if (screen_ == Screen::Paused) {
+        sf::FloatRect item0({360.f, 375.f}, {560.f, 38.f});
+        sf::FloatRect item1({360.f, 415.f}, {560.f, 38.f});
+        if (item0.contains(uiPos)) {
+            screen_ = Screen::Playing;
+            setMouseLocked(!cameras_.isOpen());
+        } else if (item1.contains(uiPos)) {
+            returnToMainMenu();
+        }
+    } else if (screen_ == Screen::GameOver) {
+        if (!gameOverVoiceActive_) {
+            sf::FloatRect item0({360.f, 375.f}, {560.f, 38.f});
+            sf::FloatRect item1({360.f, 415.f}, {560.f, 38.f});
+            if (item0.contains(uiPos)) {
+                beginNightWithIntro(currentNight_, isCustomNight_);
+            } else if (item1.contains(uiPos)) {
+                returnToMainMenu();
+            }
+        }
+    } else if (screen_ == Screen::NightCompleted) {
+        sf::FloatRect item0({360.f, 375.f}, {560.f, 38.f});
+        sf::FloatRect item1({360.f, 415.f}, {560.f, 38.f});
+        if (item0.contains(uiPos)) {
+            beginNightWithIntro(currentNight_ + 1, false);
+        } else if (item1.contains(uiPos)) {
+            returnToMainMenu();
+        }
+    } else if (screen_ == Screen::FinalVictory) {
+        returnToMainMenu();
+    }
+}
+
+void Game::renderTouchHUD() {
+    if (!fontLoaded_) return;
+    auto drawBtn = [&](const sf::FloatRect& r, const std::string& label, sf::Color fill, sf::Color outline) {
+        sf::RectangleShape box(r.size);
+        box.setPosition(r.position);
+        box.setFillColor(fill);
+        box.setOutlineThickness(2.f);
+        box.setOutlineColor(outline);
+        window_.draw(box);
+
+        sf::Text txt(monoFont_, label, 15);
+        txt.setFillColor(sf::Color(245, 245, 250));
+        sf::FloatRect b = txt.getLocalBounds();
+        txt.setPosition({
+            r.position.x + (r.size.x - b.size.x) * 0.5f - b.position.x,
+            r.position.y + (r.size.y - b.size.y) * 0.5f - b.position.y
+        });
+        window_.draw(txt);
+    };
+
+    drawBtn(btnPauseRect_, "PAUSE", sf::Color(15, 18, 24, 190), sf::Color(140, 150, 165, 200));
+
+    if (cameras_.isOpen()) {
+        drawBtn(btnCamLightRect_, cameras_.isFlashlightOn() ? "LIGHT ON" : "LIGHT",
+                cameras_.isFlashlightOn() ? sf::Color(145, 130, 35, 210) : sf::Color(18, 22, 28, 195),
+                sf::Color(220, 210, 130, 220));
+        drawBtn(btnCamCloseRect_, "CLOSE CAM", sf::Color(85, 24, 24, 215), sf::Color(235, 120, 120, 230));
+        return;
+    }
+
+    // Virtual Joystick
+    {
+        sf::Vector2f center = (touchJoyId_ >= 0) ? touchJoyOrigin_ : sf::Vector2f{145.f, 545.f};
+        sf::Vector2f knob = (touchJoyId_ >= 0) ? touchJoyPos_ : center;
+        sf::CircleShape ring(75.f);
+        ring.setOrigin({75.f, 75.f});
+        ring.setPosition(center);
+        ring.setFillColor(sf::Color(16, 20, 28, 110));
+        ring.setOutlineThickness(2.f);
+        ring.setOutlineColor(sf::Color(175, 185, 205, 150));
+        window_.draw(ring);
+
+        sf::CircleShape stick(30.f);
+        stick.setOrigin({30.f, 30.f});
+        stick.setPosition(knob);
+        stick.setFillColor(sf::Color(210, 220, 235, 165));
+        window_.draw(stick);
+    }
+
+    drawBtn(btnSprintRect_, touchSprint_ ? "RUN: ON" : "RUN",
+            touchSprint_ ? sf::Color(40, 105, 65, 205) : sf::Color(18, 22, 28, 180),
+            sf::Color(160, 180, 195, 190));
+    drawBtn(btnCrouchRect_, touchCrouch_ ? "CROUCH: ON" : "CROUCH",
+            touchCrouch_ ? sf::Color(130, 95, 30, 205) : sf::Color(18, 22, 28, 180),
+            sf::Color(185, 165, 125, 190));
+
+    bool canUse = !interactPrompt_.empty();
+    drawBtn(btnUseRect_, "USE / DOOR",
+            canUse ? sf::Color(30, 115, 140, 220) : sf::Color(18, 22, 28, 180),
+            canUse ? sf::Color(120, 235, 255, 240) : sf::Color(135, 145, 160, 180));
+    drawBtn(btnCamRect_, "CAMERAS", sf::Color(22, 28, 38, 195), sf::Color(165, 180, 210, 210));
+    drawBtn(btnLightRect_, flashlightOn_ ? "LIGHT ON" : "LIGHT",
+            flashlightOn_ ? sf::Color(150, 130, 35, 215) : sf::Color(18, 22, 28, 195),
+            flashlightOn_ ? sf::Color(255, 235, 120, 235) : sf::Color(165, 175, 190, 200));
 }
 
 } // namespace fnn

@@ -1,9 +1,6 @@
 #include "WorldMap.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-#include <GL/gl.h>
+#include "GLESCompat.h" 
 
 #include <algorithm>
 #include <cmath>
@@ -964,24 +961,158 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
     glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, matteSpec);
     glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 6.f);
 
-    for (const auto& b : boxes_) {
-        const sf::Texture& t = (b.texKind == 1) ? texCurtain_
-                             : (b.texKind == 2) ? texStage_
-                             : (b.texKind == 3) ? texDoor_
-                             : (b.texKind == 4) ? texTablecloth_
-                             : (b.texKind == 5) ? texPoster_
-                                                : texWall_;
-        if (b.texKind == 3) {
-            glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, metalSpec);
-            glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 56.f);
-        } else if (b.texKind == 2) {
-            glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, woodSpec);
-            glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 16.f);
-        } else {
-            glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, matteSpec);
-            glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 6.f);
+    // Batched static geometry by texKind for high FPS on mobile GPUs
+    {
+        struct WorldVert { float x, y, z, nx, ny, nz, u, v; };
+        struct KindBatch {
+            std::vector<WorldVert> verts;
+            GLuint vbo = 0;
+        };
+        static KindBatch kBatches[6];
+        static size_t kCachedBoxCount = 0;
+        static const Box3D* kCachedPtr = nullptr;
+
+        if (kCachedBoxCount != boxes_.size() || kCachedPtr != boxes_.data()) {
+            kCachedBoxCount = boxes_.size();
+            kCachedPtr = boxes_.data();
+            for (int k = 0; k < 6; ++k) {
+                kBatches[k].verts.clear();
+                if (kBatches[k].vbo != 0) {
+                    glDeleteBuffers(1, &kBatches[k].vbo);
+                    kBatches[k].vbo = 0;
+                }
+            }
+            auto appendBox = [&](int kind, const Box3D& b) {
+                auto& dst = kBatches[kind].verts;
+                const bool isWall = (kind == 0);
+                const bool isDoor = (kind == 3);
+                const float kStep = (isWall || isDoor) ? 0.24f : 0.36f;
+                int nx = std::max(1, static_cast<int>(std::ceil(b.sx / kStep)));
+                int ny = std::max(1, static_cast<int>(std::ceil(b.sy / kStep)));
+                int nz = std::max(1, static_cast<int>(std::ceil(b.sz / kStep)));
+                float dx = b.sx / static_cast<float>(nx);
+                float dy = b.sy / static_cast<float>(ny);
+                float dz = b.sz / static_cast<float>(nz);
+                float x = b.x, y = b.y, z = b.z;
+                float x1 = x + b.sx, y1 = y + b.sy, z1 = z + b.sz;
+                auto pushQuad = [&](const WorldVert& a, const WorldVert& c0, const WorldVert& c1, const WorldVert& d) {
+                    dst.push_back(a); dst.push_back(c0); dst.push_back(c1);
+                    dst.push_back(a); dst.push_back(c1); dst.push_back(d);
+                };
+                for (int iy = 0; iy < ny; ++iy) {
+                    float cy0 = y + iy * dy, cy1 = cy0 + dy;
+                    float v0 = isWall ? (1.f - cy0 / kCeilingH) : (1.f - static_cast<float>(iy) / ny);
+                    float v1 = isWall ? (1.f - cy1 / kCeilingH) : (1.f - static_cast<float>(iy + 1) / ny);
+                    for (int ix = 0; ix < nx; ++ix) {
+                        float cx0 = x + ix * dx, cx1 = cx0 + dx;
+                        float u0 = isWall ? (cx0 / kCeilingH) : (static_cast<float>(ix) / nx);
+                        float u1 = isWall ? (cx1 / kCeilingH) : (static_cast<float>(ix + 1) / nx);
+                        pushQuad({cx0, cy0, z1, 0,0,1, u0,v0}, {cx1, cy0, z1, 0,0,1, u1,v0},
+                                 {cx1, cy1, z1, 0,0,1, u1,v1}, {cx0, cy1, z1, 0,0,1, u0,v1});
+                    }
+                }
+                for (int iy = 0; iy < ny; ++iy) {
+                    float cy0 = y + iy * dy, cy1 = cy0 + dy;
+                    float v0 = isWall ? (1.f - cy0 / kCeilingH) : (1.f - static_cast<float>(iy) / ny);
+                    float v1 = isWall ? (1.f - cy1 / kCeilingH) : (1.f - static_cast<float>(iy + 1) / ny);
+                    for (int ix = 0; ix < nx; ++ix) {
+                        float cx0 = x + ix * dx, cx1 = cx0 + dx;
+                        float u0 = isWall ? (cx1 / kCeilingH) : (1.f - static_cast<float>(ix + 1) / nx);
+                        float u1 = isWall ? (cx0 / kCeilingH) : (1.f - static_cast<float>(ix) / nx);
+                        pushQuad({cx1, cy0, z, 0,0,-1, u0,v0}, {cx0, cy0, z, 0,0,-1, u1,v0},
+                                 {cx0, cy1, z, 0,0,-1, u1,v1}, {cx1, cy1, z, 0,0,-1, u0,v1});
+                    }
+                }
+                for (int iy = 0; iy < ny; ++iy) {
+                    float cy0 = y + iy * dy, cy1 = cy0 + dy;
+                    float v0 = isWall ? (1.f - cy0 / kCeilingH) : (1.f - static_cast<float>(iy) / ny);
+                    float v1 = isWall ? (1.f - cy1 / kCeilingH) : (1.f - static_cast<float>(iy + 1) / ny);
+                    for (int iz = 0; iz < nz; ++iz) {
+                        float cz0 = z + iz * dz, cz1 = cz0 + dz;
+                        float u0 = isWall ? (cz0 / kCeilingH) : (static_cast<float>(iz) / nz);
+                        float u1 = isWall ? (cz1 / kCeilingH) : (static_cast<float>(iz + 1) / nz);
+                        pushQuad({x, cy0, cz0, -1,0,0, u0,v0}, {x, cy0, cz1, -1,0,0, u1,v0},
+                                 {x, cy1, cz1, -1,0,0, u1,v1}, {x, cy1, cz0, -1,0,0, u0,v1});
+                    }
+                }
+                for (int iy = 0; iy < ny; ++iy) {
+                    float cy0 = y + iy * dy, cy1 = cy0 + dy;
+                    float v0 = isWall ? (1.f - cy0 / kCeilingH) : (1.f - static_cast<float>(iy) / ny);
+                    float v1 = isWall ? (1.f - cy1 / kCeilingH) : (1.f - static_cast<float>(iy + 1) / ny);
+                    for (int iz = 0; iz < nz; ++iz) {
+                        float cz0 = z + iz * dz, cz1 = cz0 + dz;
+                        float u0 = isWall ? (cz1 / kCeilingH) : (static_cast<float>(iz + 1) / nz);
+                        float u1 = isWall ? (cz0 / kCeilingH) : (static_cast<float>(iz) / nz);
+                        pushQuad({x1, cy0, cz1, 1,0,0, u0,v0}, {x1, cy0, cz0, 1,0,0, u1,v0},
+                                 {x1, cy1, cz0, 1,0,0, u1,v1}, {x1, cy1, cz1, 1,0,0, u0,v1});
+                    }
+                }
+                for (int iz = 0; iz < nz; ++iz) {
+                    float cz0 = z + iz * dz, cz1 = cz0 + dz;
+                    for (int ix = 0; ix < nx; ++ix) {
+                        float cx0 = x + ix * dx, cx1 = cx0 + dx;
+                        pushQuad({cx0, y1, cz1, 0,1,0, 0,1}, {cx1, y1, cz1, 0,1,0, 1,1},
+                                 {cx1, y1, cz0, 0,1,0, 1,0}, {cx0, y1, cz0, 0,1,0, 0,0});
+                    }
+                }
+            };
+            for (const auto& b : boxes_) {
+                int k = (b.texKind >= 0 && b.texKind < 6) ? b.texKind : 0;
+                appendBox(k, b);
+            }
+#if defined(__ANDROID__) || defined(FNN_USE_GLES)
+            for (int k = 0; k < 6; ++k) {
+                if (!kBatches[k].verts.empty()) {
+                    glGenBuffers(1, &kBatches[k].vbo);
+                    if (kBatches[k].vbo != 0) {
+                        glBindBuffer(GL_ARRAY_BUFFER, kBatches[k].vbo);
+                        glBufferData(GL_ARRAY_BUFFER,
+                                     static_cast<GLsizeiptr>(kBatches[k].verts.size() * sizeof(WorldVert)),
+                                     kBatches[k].verts.data(), GL_STATIC_DRAW);
+                        glBindBuffer(GL_ARRAY_BUFFER, 0);
+                    }
+                }
+            }
+#endif
         }
-        drawTexturedBox(b.x, b.y, b.z, b.sx, b.sy, b.sz, t);
+
+        const sf::Texture* textures[6] = {
+            &texWall_, &texCurtain_, &texStage_, &texDoor_, &texTablecloth_, &texPoster_
+        };
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_NORMAL_ARRAY);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        for (int k = 0; k < 6; ++k) {
+            if (kBatches[k].verts.empty()) continue;
+            if (k == 3) {
+                glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, metalSpec);
+                glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 56.f);
+            } else if (k == 2) {
+                glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, woodSpec);
+                glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 16.f);
+            } else {
+                glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, matteSpec);
+                glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 6.f);
+            }
+            sf::Texture::bind(textures[k]);
+            if (kBatches[k].vbo != 0) {
+                glBindBuffer(GL_ARRAY_BUFFER, kBatches[k].vbo);
+                glVertexPointer(3, GL_FLOAT, sizeof(WorldVert), reinterpret_cast<const void*>(0));
+                glNormalPointer(GL_FLOAT, sizeof(WorldVert), reinterpret_cast<const void*>(3 * sizeof(float)));
+                glTexCoordPointer(2, GL_FLOAT, sizeof(WorldVert), reinterpret_cast<const void*>(6 * sizeof(float)));
+                glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(kBatches[k].verts.size()));
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
+            } else {
+                const auto* base = kBatches[k].verts.data();
+                glVertexPointer(3, GL_FLOAT, sizeof(WorldVert), &base->x);
+                glNormalPointer(GL_FLOAT, sizeof(WorldVert), &base->nx);
+                glTexCoordPointer(2, GL_FLOAT, sizeof(WorldVert), &base->u);
+                glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(kBatches[k].verts.size()));
+            }
+        }
+        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        glDisableClientState(GL_NORMAL_ARRAY);
+        glDisableClientState(GL_VERTEX_ARRAY);
     }
 
     // Dynamic Pirate Cove Curtains (z=11.6..14.2 at x=5.82) + top header wall to ceiling

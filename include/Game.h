@@ -172,6 +172,31 @@ private:
     std::array<sf::FloatRect, 4> customPlusRects_;
     sf::FloatRect customStartRect_{{490.f, 560.f}, {300.f, 52.f}};
 
+    // Android / Touch controls
+    int touchJoyId_ = -1;
+    sf::Vector2f touchJoyOrigin_{145.f, 545.f};
+    sf::Vector2f touchJoyPos_{145.f, 545.f};
+    sf::Vector2f touchMoveVec_{0.f, 0.f};
+    int touchLookId_ = -1;
+    sf::Vector2f touchLookLast_{0.f, 0.f};
+    bool touchCrouch_ = false;
+    bool touchSprint_ = false;
+    sf::FloatRect btnPauseRect_{{965.f, 20.f}, {95.f, 42.f}};
+    sf::FloatRect btnCrouchRect_{{34.f, 382.f}, {104.f, 46.f}};
+    sf::FloatRect btnSprintRect_{{34.f, 326.f}, {104.f, 46.f}};
+    sf::FloatRect btnUseRect_{{1130.f, 394.f}, {118.f, 58.f}};
+    sf::FloatRect btnCamRect_{{1130.f, 468.f}, {118.f, 58.f}};
+    sf::FloatRect btnLightRect_{{1130.f, 542.f}, {118.f, 58.f}};
+    sf::FloatRect btnCamCloseRect_{{1130.f, 608.f}, {122.f, 52.f}};
+    sf::FloatRect btnCamLightRect_{{1130.f, 544.f}, {122.f, 52.f}};
+    sf::FloatRect btnBackRect_{{36.f, 24.f}, {116.f, 42.f}};
+
+    void triggerFlashlightAction();
+    void triggerCameraToggleAction();
+    void triggerInteractAction();
+    void handlePrimaryPress(sf::Vector2f uiPos);
+    void renderTouchHUD();
+
     void loadSave();
     void saveProgress() const;
     void loadGraphicsSettings();

@@ -135,7 +135,7 @@ public:
                                 std::string& outKillerName,
                                 int& outKillerIdx) const;
 
-    void renderAll3D() const;
+    void renderAll3D(sf::Vector2f camXZ = {-1e6f, -1e6f}, float camYawDeg = 0.f) const;
     void renderKillerJumpscare(int idx, float progress, float shakeX, float shakeY) const;
 
     BonnieStage getBonnieStage() const { return bonnieStage_; }

@@ -1,13 +1,14 @@
 #include "ObjModel.h"
+#include "GLESCompat.h"
+#include "Platform.h"
 
 #ifdef _WIN32
-#include <windows.h>
 #define FNN_GL_API APIENTRY
 #else
 #define FNN_GL_API
 #endif
-#include <GL/gl.h>
 #include <SFML/Window/Context.hpp>
+#include <cstring>
 
 #include <algorithm>
 #include <cmath>
@@ -48,6 +49,13 @@ const GLBufferProcs& getGLBufferProcs() {
     static GLBufferProcs procs;
     if (procs.epoch != g_glContextEpoch) {
         procs.epoch = g_glContextEpoch;
+#if defined(__ANDROID__) || defined(FNN_USE_GLES)
+        procs.genBuffers    = reinterpret_cast<PFN_GenBuffers>(&::glGenBuffers);
+        procs.bindBuffer    = reinterpret_cast<PFN_BindBuffer>(&::glBindBuffer);
+        procs.bufferData    = reinterpret_cast<PFN_BufferData>(&::glBufferData);
+        procs.deleteBuffers = reinterpret_cast<PFN_DeleteBuffers>(&::glDeleteBuffers);
+        procs.supported = true;
+#else
         auto fGen = sf::Context::getFunction("glGenBuffers");
         auto fBind = sf::Context::getFunction("glBindBuffer");
         auto fData = sf::Context::getFunction("glBufferData");
@@ -65,6 +73,7 @@ const GLBufferProcs& getGLBufferProcs() {
             procs.deleteBuffers = nullptr;
             procs.supported = false;
         }
+#endif
     }
     return procs;
 }
@@ -134,8 +143,9 @@ void ObjModel::ensureBatchVBO(const ObjMaterialBatch& batch) const {
 }
 
 void ObjModel::loadMtlFile(const std::string& mtlPath, const std::string& objDir) {
-    std::ifstream in(mtlPath);
-    if (!in.is_open()) return;
+    std::string mtlText;
+    if (!fnn::readAssetText(mtlPath, mtlText)) return;
+    std::istringstream in(mtlText);
 
     std::string line;
     std::string curMat;
@@ -173,8 +183,81 @@ void ObjModel::loadMtlFile(const std::string& mtlPath, const std::string& objDir
 bool ObjModel::loadFromFile(const std::string& path) {
     releaseVBOs();
 
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open()) return false;
+    // Fast path: pre-baked binary mesh (.fnnm) for instant mobile loading
+    if (path.size() > 4 && path.compare(path.size() - 4, 4, ".obj") == 0) {
+        std::string binPath = path.substr(0, path.size() - 4) + ".fnnm";
+        std::vector<char> bin;
+        if (fnn::readAssetBytes(binPath, bin) && bin.size() >= 64 &&
+            std::memcmp(bin.data(), "FNNM", 4) == 0) {
+            size_t off = 4;
+            auto readVal = [&](auto& v) -> bool {
+                if (off + sizeof(v) > bin.size()) return false;
+                std::memcpy(&v, bin.data() + off, sizeof(v));
+                off += sizeof(v);
+                return true;
+            };
+            auto readStr = [&](std::string& s) -> bool {
+                std::uint32_t len = 0;
+                if (!readVal(len) || off + len > bin.size()) return false;
+                s.assign(bin.data() + off, len);
+                off += len;
+                return true;
+            };
+
+            std::uint32_t version = 0, matCount = 0, batchCount = 0;
+            std::uint64_t triCnt64 = 0;
+            std::uint8_t tposeL = 0, tposeR = 0;
+            bool ok = readVal(version) && version == 1 &&
+                      readVal(triCnt64) &&
+                      readVal(height_) && readVal(standingWidth_) &&
+                      readVal(legPivotY_) && readVal(armPivotY_) &&
+                      readVal(armLPivotX_) && readVal(armLPivotY_) && readVal(armLPivotZ_) && readVal(armLSocketOffsetX_) &&
+                      readVal(armRPivotX_) && readVal(armRPivotY_) && readVal(armRPivotZ_) && readVal(armRSocketOffsetX_) &&
+                      readVal(tposeL) && readVal(tposeR) && readVal(headPivotY_) &&
+                      readVal(matCount) && readVal(batchCount);
+            if (ok) {
+                armLTpose_ = (tposeL != 0);
+                armRTpose_ = (tposeR != 0);
+                triCount_ = static_cast<size_t>(triCnt64);
+                materials_.clear();
+                batches_.clear();
+                for (std::uint32_t i = 0; i < matCount && ok; ++i) {
+                    std::string mname, texPath;
+                    std::uint8_t r = 200, g = 200, b = 200, hasTex = 0;
+                    ok = readStr(mname) && readVal(r) && readVal(g) && readVal(b) && readVal(hasTex) && readStr(texPath);
+                    if (!ok) break;
+                    auto& m = materials_[mname];
+                    m.diffuse = sf::Color(r, g, b);
+                    if (hasTex && !texPath.empty()) {
+                        if (m.texture.loadFromFile(texPath)) {
+                            m.texture.setSmooth(true);
+                            m.hasTexture = true;
+                        }
+                    }
+                }
+                batches_.reserve(batchCount);
+                for (std::uint32_t i = 0; i < batchCount && ok; ++i) {
+                    ObjMaterialBatch batch;
+                    std::uint32_t vcnt = 0;
+                    ok = readStr(batch.part) && readStr(batch.material) && readVal(vcnt);
+                    if (!ok) break;
+                    size_t bytesNeeded = static_cast<size_t>(vcnt) * sizeof(ObjVertex);
+                    if (off + bytesNeeded > bin.size()) { ok = false; break; }
+                    batch.vertices.resize(vcnt);
+                    if (bytesNeeded > 0) {
+                        std::memcpy(batch.vertices.data(), bin.data() + off, bytesNeeded);
+                        off += bytesNeeded;
+                    }
+                    batches_.push_back(std::move(batch));
+                }
+                if (ok && triCount_ > 0) return true;
+            }
+        }
+    }
+
+    std::string objText;
+    if (!fnn::readAssetText(path, objText)) return false;
+    std::istringstream in(objText);
 
     std::string objDir = dirOf(path);
 

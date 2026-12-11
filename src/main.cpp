@@ -1,4 +1,5 @@
 #include "Game.h"
+#include "Platform.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -12,7 +13,7 @@
 namespace {
 #ifdef _WIN32
 LONG WINAPI fnnUnhandledExceptionFilter(EXCEPTION_POINTERS* info) {
-    std::ofstream err("crash_log.txt", std::ios::app);
+    std::ofstream err(fnn::getWritablePath("crash_log.txt"), std::ios::app);
     DWORD code = (info && info->ExceptionRecord) ? info->ExceptionRecord->ExceptionCode : 0;
     void* addr = (info && info->ExceptionRecord) ? info->ExceptionRecord->ExceptionAddress : nullptr;
     err << "SEH Fatal Exception: code=0x" << std::hex << code << " addr=" << addr << std::dec << "\n";
@@ -38,7 +39,7 @@ int main() {
 #endif
 
     {
-        std::ofstream clr("crash_log.txt", std::ios::trunc);
+        std::ofstream clr(fnn::getWritablePath("crash_log.txt"), std::ios::trunc);
         clr << "[BOOT] Starting FIVE NIGHTS AT NIGHTMARES\n";
     }
 
@@ -46,14 +47,14 @@ int main() {
         fnn::Game game;
         game.run();
     } catch (const std::exception& ex) {
-        std::ofstream err("crash_log.txt", std::ios::app);
+        std::ofstream err(fnn::getWritablePath("crash_log.txt"), std::ios::app);
         err << "Unhandled exception: " << ex.what() << "\n";
 #ifdef _WIN32
         MessageBoxA(nullptr, ex.what(), "FIVE NIGHTS AT NIGHTMARES - Error", MB_ICONERROR | MB_OK);
 #endif
         return 1;
     } catch (...) {
-        std::ofstream err("crash_log.txt", std::ios::app);
+        std::ofstream err(fnn::getWritablePath("crash_log.txt"), std::ios::app);
         err << "Unknown fatal error.\n";
         return 1;
     }

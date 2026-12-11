@@ -1,4 +1,5 @@
 #include "AudioManager.h"
+#include "Platform.h"
 
 #include <algorithm>
 #include <array>
@@ -93,7 +94,7 @@ bool AudioManager::loadAll(const std::string& audioDir) {
 }
 
 void AudioManager::loadSettings(const std::string& path) {
-    std::ifstream in(path);
+    std::ifstream in(fnn::getWritablePath(path));
     if (!in.is_open()) return;
     float m, a, mu, sf, an, mb;
     if (in >> m >> a >> mu >> sf >> an >> mb) {
@@ -107,7 +108,7 @@ void AudioManager::loadSettings(const std::string& path) {
 }
 
 void AudioManager::saveSettings(const std::string& path) const {
-    std::ofstream out(path);
+    std::ofstream out(fnn::getWritablePath(path));
     out << settings_.master << " "
         << settings_.ambience << " "
         << settings_.music << " "
