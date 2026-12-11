@@ -1,6 +1,10 @@
 #include "Game.h"
 #include "Platform.h"
 
+#ifdef FNN_IOS
+#include <SFML/Main.hpp>
+#endif
+
 #ifdef _WIN32
 #include <windows.h>
 #endif
