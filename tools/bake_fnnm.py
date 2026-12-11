@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import math
 import os
 import posixpath
 import struct
@@ -36,6 +37,69 @@ def parse_mtl(mtl_path, obj_dir):
                 mats[cur_mat][4] = posixpath.normpath(f"{obj_dir}/{tex_rel}")
     return mats
 
+def decimate_batches(batches, batch_order, min_v, max_v, tri_count):
+    if tri_count <= 30000:
+        return batches, tri_count
+    grid_res = 48.0 if tri_count > 150000 else 84.0
+    uv_scale = 8.0 if tri_count > 150000 else 16.0
+    span = max(max_v[0] - min_v[0], max_v[1] - min_v[1], max_v[2] - min_v[2], 1e-4)
+    cell = span / grid_res
+
+    new_batches = {}
+    new_tri_count = 0
+    for key in batch_order:
+        verts = batches[key]
+        clusters = {}
+        accum = []
+        v_cid = []
+        for v in verts:
+            ix = int((v[0] - min_v[0]) / cell)
+            iy = int((v[1] - min_v[1]) / cell)
+            iz = int((v[2] - min_v[2]) / cell)
+            iu = int(v[3] * uv_scale)
+            iv = int(v[4] * uv_scale)
+            ck = (ix, iy, iz, iu, iv)
+            cid = clusters.get(ck)
+            if cid is None:
+                cid = len(accum)
+                clusters[ck] = cid
+                accum.append([v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], 1])
+            else:
+                a = accum[cid]
+                a[0] += v[0]; a[1] += v[1]; a[2] += v[2]
+                a[3] += v[3]; a[4] += v[4]
+                a[5] += v[5]; a[6] += v[6]; a[7] += v[7]
+                a[8] += 1
+            v_cid.append(cid)
+
+        avg_verts = []
+        for a in accum:
+            cnt = float(a[8])
+            nx, ny, nz = a[5] / cnt, a[6] / cnt, a[7] / cnt
+            nl = math.sqrt(nx * nx + ny * ny + nz * nz)
+            if nl > 1e-6:
+                nx /= nl; ny /= nl; nz /= nl
+            else:
+                nx, ny, nz = 0.0, 1.0, 0.0
+            avg_verts.append((a[0] / cnt, a[1] / cnt, a[2] / cnt, a[3] / cnt, a[4] / cnt, nx, ny, nz))
+
+        seen = set()
+        out_verts = []
+        for i in range(0, len(verts), 3):
+            c0, c1, c2 = v_cid[i], v_cid[i + 1], v_cid[i + 2]
+            if c0 == c1 or c1 == c2 or c0 == c2:
+                continue
+            tri_key = tuple(sorted((c0, c1, c2)))
+            if tri_key in seen:
+                continue
+            seen.add(tri_key)
+            out_verts.append(avg_verts[c0])
+            out_verts.append(avg_verts[c1])
+            out_verts.append(avg_verts[c2])
+            new_tri_count += 1
+        new_batches[key] = out_verts
+    return new_batches, new_tri_count
+
 def bake_obj(obj_path):
     obj_dir = dir_of(obj_path)
     pos = []
@@ -45,7 +109,9 @@ def bake_obj(obj_path):
     batches = {}
     batch_order = []
     tri_count = 0
+    min_x, max_x = 1e9, -1e9
     min_y, max_y = 1e9, -1e9
+    min_z, max_z = 1e9, -1e9
     min_head_y, max_head_y = 1e9, -1e9
     max_arm_y = -1e9
     max_leg_y = -1e9
@@ -65,8 +131,12 @@ def bake_obj(obj_path):
                 _, xs, ys, zs = p.split()[:4]
                 x, y, z = float(xs), float(ys), float(zs)
                 pos.append((x, y, z))
+                if x < min_x: min_x = x
+                if x > max_x: max_x = x
                 if y < min_y: min_y = y
                 if y > max_y: max_y = y
+                if z < min_z: min_z = z
+                if z > max_z: max_z = z
             elif p.startswith("vt "):
                 parts = p.split()
                 uvs.append((float(parts[1]), float(parts[2])))
@@ -179,6 +249,11 @@ def bake_obj(obj_path):
     core_w = (core_max_x - core_min_x) if core_max_x > core_min_x else 0.72
     standing_width = max(0.75, core_w + 0.24)
 
+    orig_tris = tri_count
+    batches, tri_count = decimate_batches(
+        batches, batch_order, (min_x, min_y, min_z), (max_x, max_y, max_z), tri_count
+    )
+
     out_path = obj_path[:-4] + ".fnnm"
     with open(out_path, "wb") as out:
         out.write(b"FNNM")
@@ -207,7 +282,7 @@ def bake_obj(obj_path):
             out.write(struct.pack("<I", len(verts)))
             for v in verts:
                 out.write(struct.pack("<8f", *v))
-    print(f"Baked {out_path} ({tri_count} tris, {len(batch_order)} batches)")
+    print(f"Baked {out_path} ({orig_tris} -> {tri_count} tris, {len(batch_order)} batches)")
 
 if __name__ == "__main__":
     model_dir = sys.argv[1] if len(sys.argv) > 1 else "assets/models"

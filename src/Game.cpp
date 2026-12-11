@@ -1101,18 +1101,7 @@ void Game::update(float dt) {
 
     if (screen_ == Screen::NightIntro) {
         nightIntroTimer_ -= dt;
-        if (nightIntroTimer_ <= 0.f) {
-            if (fontLoaded_) {
-                window_.clear(sf::Color(0, 0, 0));
-                window_.setView(uiView_);
-                int dots = (static_cast<int>(elapsed_ * 3.f) % 3) + 1;
-                sf::Text lt(monoFont_, "LOADING" + std::string(static_cast<size_t>(dots), '.'), 34);
-                lt.setFillColor(sf::Color(240, 240, 245));
-                sf::FloatRect lb = lt.getLocalBounds();
-                lt.setPosition({(1280.f - lb.size.x) * 0.5f, 340.f});
-                window_.draw(lt);
-                window_.display();
-            }
+        if (nightIntroTimer_ <= -0.10f) {
             startNight(pendingNight_, pendingCustom_);
         }
         return;

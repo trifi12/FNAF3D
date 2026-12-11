@@ -1840,7 +1840,11 @@ void AnimatronicManager::renderAll3D(sf::Vector2f camXZ, float camYawDeg) const 
         float dx = pos.x - camXZ.x;
         float dz = pos.y - camXZ.y;
         float distSq = dx * dx + dz * dz;
+        #if defined(__ANDROID__) || defined(FNN_USE_GLES)
+        if (distSq > 18.5f * 18.5f) return false;
+#else
         if (distSq > 26.0f * 26.0f) return false;
+#endif
         if (distSq < 3.2f * 3.2f) return true;
         float yr = camYawDeg * (kPi / 180.f);
         float fx = std::sin(yr);

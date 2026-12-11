@@ -791,7 +791,11 @@ void WorldMap::drawTexturedBox(float x, float y, float z, float sx, float sy, fl
     sf::Texture::bind(&tex);
     const bool isWall = (&tex == &texWall_);
     const bool isDoor = (&tex == &texDoor_);
-    const float kStep = (isWall || isDoor) ? 0.24f : 0.36f;
+    #if defined(__ANDROID__) || defined(FNN_USE_GLES)
+                const float kStep = (isWall || isDoor) ? 0.55f : 0.70f;
+#else
+                const float kStep = (isWall || isDoor) ? 0.24f : 0.36f;
+#endif
     int nx = std::max(1, static_cast<int>(std::ceil(sx / kStep)));
     int ny = std::max(1, static_cast<int>(std::ceil(sy / kStep)));
     int nz = std::max(1, static_cast<int>(std::ceil(sz / kStep)));
@@ -882,6 +886,58 @@ void WorldMap::renderFloorOnly(float alpha) const {
     const int maxZ = 39;
 
     sf::Texture::bind(&texFloor_);
+#if defined(__ANDROID__) || defined(FNN_USE_GLES)
+    struct FloorVert { float x, y, z, nx, ny, nz, u, v; };
+    static std::vector<FloorVert> s_floorVerts;
+    static GLuint s_floorVbo = 0;
+    if (s_floorVerts.empty()) {
+        s_floorVerts.reserve(static_cast<size_t>(maxX * maxZ * 4 * 6));
+        for (int gz = 0; gz < maxZ * 2; ++gz) {
+            for (int gx = 0; gx < maxX * 2; ++gx) {
+                float x = gx * 0.5f, z = gz * 0.5f;
+                float u0 = (gx % 2) * 0.5f, v0 = (gz % 2) * 0.5f;
+                FloorVert a{x, 0.f, z, 0,1,0, u0, v0};
+                FloorVert b{x, 0.f, z + 0.5f, 0,1,0, u0, v0 + 0.5f};
+                FloorVert c{x + 0.5f, 0.f, z + 0.5f, 0,1,0, u0 + 0.5f, v0 + 0.5f};
+                FloorVert d{x + 0.5f, 0.f, z, 0,1,0, u0 + 0.5f, v0};
+                s_floorVerts.push_back(a); s_floorVerts.push_back(b); s_floorVerts.push_back(c);
+                s_floorVerts.push_back(a); s_floorVerts.push_back(c); s_floorVerts.push_back(d);
+            }
+        }
+        glGenBuffers(1, &s_floorVbo);
+        if (s_floorVbo != 0) {
+            glBindBuffer(GL_ARRAY_BUFFER, s_floorVbo);
+            glBufferData(GL_ARRAY_BUFFER,
+                         static_cast<GLsizeiptr>(s_floorVerts.size() * sizeof(FloorVert)),
+                         s_floorVerts.data(), GL_STATIC_DRAW);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            if (glGetError() != GL_NO_ERROR) {
+                glDeleteBuffers(1, &s_floorVbo);
+                s_floorVbo = 0;
+            }
+        }
+    }
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_NORMAL_ARRAY);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    if (s_floorVbo != 0) {
+        glBindBuffer(GL_ARRAY_BUFFER, s_floorVbo);
+        glVertexPointer(3, GL_FLOAT, sizeof(FloorVert), reinterpret_cast<const void*>(0));
+        glNormalPointer(GL_FLOAT, sizeof(FloorVert), reinterpret_cast<const void*>(3 * sizeof(float)));
+        glTexCoordPointer(2, GL_FLOAT, sizeof(FloorVert), reinterpret_cast<const void*>(6 * sizeof(float)));
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(s_floorVerts.size()));
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    } else {
+        const auto* base = s_floorVerts.data();
+        glVertexPointer(3, GL_FLOAT, sizeof(FloorVert), &base->x);
+        glNormalPointer(GL_FLOAT, sizeof(FloorVert), &base->nx);
+        glTexCoordPointer(2, GL_FLOAT, sizeof(FloorVert), &base->u);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(s_floorVerts.size()));
+    }
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisableClientState(GL_NORMAL_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
+#else
     glBegin(GL_QUADS);
     glNormal3f(0.f, 1.f, 0.f);
     for (int gz = 0; gz < maxZ * 2; ++gz) {
@@ -895,6 +951,7 @@ void WorldMap::renderFloorOnly(float alpha) const {
         }
     }
     glEnd();
+#endif
     glColor4f(1.f, 1.f, 1.f, 1.f);
 }
 
@@ -941,6 +998,59 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
     }
 
     sf::Texture::bind(&texCeiling_);
+#if defined(__ANDROID__) || defined(FNN_USE_GLES)
+    {
+        struct CeilVert { float x, y, z, nx, ny, nz, u, v; };
+        static std::vector<CeilVert> s_ceilVerts;
+        static GLuint s_ceilVbo = 0;
+        if (s_ceilVerts.empty()) {
+            s_ceilVerts.reserve(static_cast<size_t>(maxX * maxZ * 6));
+            for (int gz = 0; gz < maxZ; ++gz) {
+                for (int gx = 0; gx < maxX; ++gx) {
+                    float x = static_cast<float>(gx), z = static_cast<float>(gz);
+                    CeilVert a{x, kCeilingH, z, 0,-1,0, 0.f, 0.f};
+                    CeilVert b{x + 1.f, kCeilingH, z, 0,-1,0, 1.f, 0.f};
+                    CeilVert c{x + 1.f, kCeilingH, z + 1.f, 0,-1,0, 1.f, 1.f};
+                    CeilVert d{x, kCeilingH, z + 1.f, 0,-1,0, 0.f, 1.f};
+                    s_ceilVerts.push_back(a); s_ceilVerts.push_back(b); s_ceilVerts.push_back(c);
+                    s_ceilVerts.push_back(a); s_ceilVerts.push_back(c); s_ceilVerts.push_back(d);
+                }
+            }
+            glGenBuffers(1, &s_ceilVbo);
+            if (s_ceilVbo != 0) {
+                glBindBuffer(GL_ARRAY_BUFFER, s_ceilVbo);
+                glBufferData(GL_ARRAY_BUFFER,
+                             static_cast<GLsizeiptr>(s_ceilVerts.size() * sizeof(CeilVert)),
+                             s_ceilVerts.data(), GL_STATIC_DRAW);
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
+                if (glGetError() != GL_NO_ERROR) {
+                    glDeleteBuffers(1, &s_ceilVbo);
+                    s_ceilVbo = 0;
+                }
+            }
+        }
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_NORMAL_ARRAY);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        if (s_ceilVbo != 0) {
+            glBindBuffer(GL_ARRAY_BUFFER, s_ceilVbo);
+            glVertexPointer(3, GL_FLOAT, sizeof(CeilVert), reinterpret_cast<const void*>(0));
+            glNormalPointer(GL_FLOAT, sizeof(CeilVert), reinterpret_cast<const void*>(3 * sizeof(float)));
+            glTexCoordPointer(2, GL_FLOAT, sizeof(CeilVert), reinterpret_cast<const void*>(6 * sizeof(float)));
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(s_ceilVerts.size()));
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+        } else {
+            const auto* base = s_ceilVerts.data();
+            glVertexPointer(3, GL_FLOAT, sizeof(CeilVert), &base->x);
+            glNormalPointer(GL_FLOAT, sizeof(CeilVert), &base->nx);
+            glTexCoordPointer(2, GL_FLOAT, sizeof(CeilVert), &base->u);
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(s_ceilVerts.size()));
+        }
+        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        glDisableClientState(GL_NORMAL_ARRAY);
+        glDisableClientState(GL_VERTEX_ARRAY);
+    }
+#else
     glBegin(GL_QUADS);
     glNormal3f(0.f, -1.f, 0.f);
     for (int gz = 0; gz < maxZ; ++gz) {
@@ -953,6 +1063,7 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
         }
     }
     glEnd();
+#endif
 
     const float matteSpec[4] = {0.04f, 0.04f, 0.04f, 1.f};
     const float woodSpec[4]  = {0.14f, 0.13f, 0.12f, 1.f};
