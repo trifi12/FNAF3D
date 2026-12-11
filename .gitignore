@@ -10,3 +10,7 @@ savegame.dat
 .DS_Store
 save_progress.dat
 save_settings.dat
+
+pwa/assets/
+assets/models/*.fnnm
+__pycache__/

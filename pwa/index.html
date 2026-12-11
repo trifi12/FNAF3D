@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Nightmares 3D" />
+  <meta name="theme-color" content="#050508" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="assets/textures/app_icon.png" />
+  <title>Five Nights at Nightmares 3D</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #050508; color: #eceef2; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+      touch-action: none;
+    }
+    #gl-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; }
+    .screen {
+      position: fixed; inset: 0; z-index: 10; display: none;
+      flex-direction: column; align-items: center; justify-content: center;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    .screen.active { display: flex; }
+
+    /* Loading */
+    #screen-boot { background: #040407; z-index: 50; }
+    .bar-track { width: min(440px, 80vw); height: 20px; border: 2px solid #9aa4b4; background: #101218; margin: 14px 0; padding: 3px; }
+    .bar-fill { height: 100%; width: 0%; background: #d23030; transition: width 0.15s ease; }
+
+    /* Menu */
+    #screen-menu {
+      background: linear-gradient(90deg, rgba(4,4,8,0.88) 0%, rgba(4,4,8,0.55) 60%, rgba(4,4,8,0.85) 100%),
+                  url('assets/textures/menu_bg.png') center/cover no-repeat;
+      align-items: flex-start; padding-left: max(6vw, env(safe-area-inset-left));
+    }
+    .title { font-size: clamp(24px, 4.4vw, 44px); font-weight: 800; letter-spacing: 2px; color: #f2f4f8; text-shadow: 0 3px 14px #000; margin-bottom: 4px; }
+    .subtitle { font-size: 13px; color: #b64040; letter-spacing: 3px; margin-bottom: 18px; }
+    .menu-list { display: flex; flex-direction: column; gap: 8px; width: min(320px, 75vw); }
+    .btn {
+      background: rgba(16, 18, 26, 0.85); color: #e4e8f0; border: 1px solid #485060;
+      padding: 10px 16px; font-size: 15px; font-weight: 700; letter-spacing: 1px;
+      text-align: left; border-radius: 6px; cursor: pointer;
+    }
+    .btn:active { background: #38181c; border-color: #d64545; }
+    .btn.green { background: #266b1e; border-color: #82e078; text-align: center; font-size: 20px; }
+    .btn.danger { border-color: #8a2c2c; color: #ff8e8e; }
+    .btn.small { padding: 7px 12px; font-size: 13px; text-align: center; }
+
+    /* Panels */
+    .panel {
+      background: rgba(8, 10, 14, 0.94); border: 1px solid #465062; border-radius: 10px;
+      padding: 18px 22px; width: min(760px, 92vw); max-height: 88vh; overflow-y: auto;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; font-size: 13px; line-height: 1.5; }
+    .row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; gap: 12px; }
+    input[type=range] { flex: 1; accent-color: #d23030; }
+
+    /* HUD */
+    #screen-hud { pointer-events: none; justify-content: space-between; align-items: stretch; }
+    .hud-top { display: flex; justify-content: space-between; align-items: flex-start; padding: 12px 16px; }
+    .bat-box { display: flex; flex-direction: column; gap: 4px; }
+    .bat-shell { display: flex; align-items: center; gap: 3px; }
+    .bat-body { width: 84px; height: 32px; border: 2px solid #f0f2f6; background: rgba(8,10,14,0.78); padding: 3px; display: flex; gap: 3px; }
+    .bat-seg { flex: 1; background: #f2f4f8; border-radius: 1px; }
+    .bat-seg.low { background: #e12626; }
+    .bat-seg.off { background: transparent; }
+    .bat-cap { width: 6px; height: 14px; border: 2px solid #f0f2f6; border-left: none; }
+    .clock-box {
+      background: rgba(8,10,14,0.78); border: 1px solid #5a6473; padding: 6px 12px;
+      text-align: right; border-radius: 6px;
+    }
+    .clock-hr { font-size: 24px; font-weight: 800; }
+    .clock-night { font-size: 12px; color: #cdd4de; }
+
+    .crosshair {
+      position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+      border-radius: 50%; background: rgba(255,255,255,0.65); pointer-events: none; z-index: 9;
+    }
+    .interact-pill {
+      position: fixed; left: 50%; top: 58%; transform: translateX(-50%);
+      background: rgba(10,12,16,0.86); border: 1px solid #8c9aa8; border-radius: 6px;
+      padding: 6px 14px; font-size: 13px; font-weight: 700; display: none; z-index: 11; pointer-events: none;
+    }
+
+    /* Touch Controls */
+    #touch-layer { position: fixed; inset: 0; z-index: 12; pointer-events: none; display: none; }
+    #touch-layer.active { display: block; }
+    #look-zone { position: fixed; right: 0; top: 0; width: 52%; height: 100%; pointer-events: auto; }
+    #joy-zone { position: fixed; left: 0; bottom: 0; width: 42%; height: 62%; pointer-events: auto; }
+    #joy-ring {
+      position: fixed; left: 95px; bottom: 72px; width: 116px; height: 116px; margin: -58px;
+      border-radius: 50%; border: 2px solid rgba(175,185,205,0.58); background: rgba(16,20,28,0.42);
+      pointer-events: none;
+    }
+    #joy-knob {
+      position: fixed; left: 95px; bottom: 72px; width: 46px; height: 46px; margin: -23px;
+      border-radius: 50%; background: rgba(210,220,235,0.68); pointer-events: none;
+    }
+    .tbtn {
+      position: fixed; pointer-events: auto; border-radius: 8px;
+      background: rgba(18,22,28,0.78); border: 2px solid rgba(160,175,195,0.75);
+      color: #f5f5fa; font-weight: 800; font-size: 12px; display: flex; align-items: center; justify-content: center;
+      text-align: center;
+    }
+    .tbtn.on { background: rgba(40,115,65,0.85); border-color: #a6f0be; }
+    .tbtn.warn { background: rgba(30,115,140,0.88); border-color: #78ebff; }
+    .tbtn.red { background: rgba(110,28,28,0.88); border-color: #f08080; }
+    #btn-pause { left: 50%; top: 12px; transform: translateX(-50%); width: 88px; height: 34px; }
+    #btn-run { left: 192px; bottom: 88px; width: 78px; height: 44px; }
+    #btn-crouch { left: 192px; bottom: 34px; width: 78px; height: 44px; }
+    #btn-use { right: 20px; bottom: 138px; width: 116px; height: 50px; }
+    #btn-cam { right: 20px; bottom: 78px; width: 116px; height: 50px; }
+    #btn-light { right: 146px; bottom: 78px; width: 92px; height: 50px; }
+
+    .hud-bottom-bar {
+      position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%);
+      background: rgba(8,10,14,0.82); border: 1px solid #3c4452; border-radius: 6px;
+      padding: 5px 12px; font-size: 12px; white-space: nowrap; z-index: 11; pointer-events: none;
+    }
+
+    /* Camera Overlay */
+    #cam-overlay {
+      position: fixed; inset: 0; z-index: 15; display: none; pointer-events: none;
+      border: 4px solid rgba(180,200,210,0.35);
+    }
+    #cam-overlay.active { display: block; }
+    #cam-static {
+      position: fixed; inset: 0; opacity: 0.14; pointer-events: none;
+      background: url('assets/textures/static_noise.png') repeat;
+    }
+    .cam-header { position: fixed; left: 22px; top: 18px; font-size: 18px; font-weight: 800; text-shadow: 0 2px 6px #000; }
+    .cam-rec { color: #ff3838; margin-right: 10px; }
+    .cam-map {
+      position: fixed; right: 14px; bottom: 14px; width: 280px; background: rgba(8,10,14,0.88);
+      border: 1px solid #607080; border-radius: 8px; padding: 8px; pointer-events: auto;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    }
+    .cam-btn {
+      background: #182028; color: #d8e2ec; border: 1px solid #4c5a68; border-radius: 4px;
+      padding: 6px 2px; font-size: 10px; font-weight: 700; text-align: center;
+    }
+    .cam-btn.sel { background: #36682e; border-color: #96f088; color: #fff; }
+    .cam-actions { position: fixed; left: 18px; bottom: 54px; display: flex; gap: 8px; pointer-events: auto; flex-wrap: wrap; max-width: 55vw; }
+    .cam-act-btn {
+      padding: 10px 14px; border-radius: 6px; font-size: 12px; font-weight: 800;
+      background: rgba(18,22,28,0.88); border: 2px solid #8ea0b8; color: #fff;
+    }
+    .cam-act-btn.red { background: rgba(110,24,24,0.9); border-color: #f08080; }
+    .cam-act-btn.blue { background: rgba(24,78,120,0.9); border-color: #7cd4ff; }
+
+    #portrait-warn {
+      position: fixed; inset: 0; z-index: 100; background: rgba(4,4,8,0.96);
+      display: none; align-items: center; justify-content: center; text-align: center; padding: 24px;
+    }
+    @media (orientation: portrait) and (max-width: 760px) {
+      #portrait-warn { display: flex; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+  <div class="crosshair" id="crosshair" style="display:none"></div>
+  <div class="interact-pill" id="interact-pill"></div>
+
+  <div id="portrait-warn">
+    <div>
+      <h2 style="margin-bottom:8px;">ROTATE PHONE TO LANDSCAPE</h2>
+      <p style="color:#aeb8c6;font-size:14px;">Xoay ngang điện thoại để chơi mượt nhất.<br/>(Sau đó bấm Chia sẻ → Thêm vào MH chính để mở toàn màn hình)</p>
+    </div>
+  </div>
+
+  <!-- Boot / Asset Loader -->
+  <div id="screen-boot" class="screen active">
+    <div style="font-size:26px;font-weight:800;letter-spacing:2px;" id="boot-pct">LOADING 0%...</div>
+    <div class="bar-track"><div class="bar-fill" id="boot-bar"></div></div>
+    <div style="font-size:13px;color:#9ea8b8;" id="boot-stage">INITIALIZING...</div>
+    <button class="btn green" id="btn-tap-start" style="display:none;margin-top:18px;">TAP TO START</button>
+  </div>
+
+  <!-- Main Menu -->
+  <div id="screen-menu" class="screen">
+    <div class="title">FIVE NIGHTS AT NIGHTMARES</div>
+    <div class="subtitle">MOBILE WEBGL EDITION</div>
+    <div class="menu-list">
+      <button class="btn" id="m-new">NEW GAME (NIGHT 1)</button>
+      <button class="btn" id="m-cont">CONTINUE</button>
+      <button class="btn" id="m-custom">CUSTOM NIGHT</button>
+      <button class="btn" id="m-tut">HOW TO PLAY</button>
+      <button class="btn" id="m-set">SETTINGS</button>
+      <button class="btn danger" id="m-reset">RESET SAVE</button>
+    </div>
+  </div>
+
+  <!-- Pre-Night Touch Guide -->
+  <div id="screen-prenight" class="screen">
+    <div class="panel">
+      <h2 style="margin:0 0 12px 0;">TOUCH CONTROLS</h2>
+      <div class="grid-2">
+        <div>
+          <b>LEFT JOYSTICK:</b> Move (Drag outer ring to Sprint)<br/>
+          <b>RIGHT SCREEN SWIPE:</b> Look Around<br/>
+          <b>RUN / CROUCH:</b> Toggle Sprint or Crouch<br/>
+          <b>USE / DOOR:</b> Doors, Fuse Box &amp; Pickups
+        </div>
+        <div>
+          <b>LIGHT:</b> Flashlight ON / OFF<br/>
+          <b>CAMERAS:</b> Open Security Monitor<br/>
+          <b>CAM 5:</b> Shock Bonnie (Stage 4 only!)<br/>
+          <b>CAM 6:</b> Wind / Reverse Music Box
+        </div>
+      </div>
+      <div style="margin-top:16px;display:flex;justify-content:space-between;">
+        <button class="btn small" id="pn-back">&lt; BACK</button>
+        <button class="btn green" id="pn-go" style="width:160px;">GO !</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Night Intro -->
+  <div id="screen-intro" class="screen" style="background:#000;">
+    <div style="font-size:34px;font-weight:800;" id="intro-time">12:00 AM</div>
+    <div style="font-size:38px;font-weight:800;margin-top:6px;" id="intro-night">NIGHT 1</div>
+  </div>
+
+  <!-- Custom Night -->
+  <div id="screen-custom" class="screen">
+    <div class="panel">
+      <h2 style="margin:0 0 10px 0;">CUSTOM NIGHT (0 - 20)</h2>
+      <div id="cn-rows"></div>
+      <div style="margin-top:14px;display:flex;justify-content:space-between;">
+        <button class="btn small" id="cn-back">&lt; BACK</button>
+        <button class="btn green" id="cn-start" style="width:180px;">START NIGHT</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tutorial -->
+  <div id="screen-tut" class="screen">
+    <div class="panel">
+      <h2 style="margin:0 0 10px 0;">SURVIVAL GUIDE</h2>
+      <p style="font-size:13px;line-height:1.55;color:#d6dce6;">
+        <b>FREDDY:</b> Hunts every 85s. Shine your flashlight directly in his face for 3s to repel him (+1 Hour).<br/>
+        <b>WITHERED BONNIE:</b> Watch Stage 1–4 on CAM 5. Shock him ONLY at Stage 4 when lights flicker.<br/>
+        <b>CHICA:</b> Roams &amp; enters Kitchen. Turn OFF flashlight within 2s if spotted, or use Reverse Music Box on CAM 6.<br/>
+        <b>FOXY:</b> Watch Pirate Cove (CAM 1C). Close Left Door when he sprints, or flash him for 3s.
+      </p>
+      <button class="btn small" id="tut-back">&lt; BACK</button>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div id="screen-set" class="screen">
+    <div class="panel">
+      <h2 style="margin:0 0 10px 0;">AUDIO SETTINGS</h2>
+      <div class="row"><span>MASTER</span><input type="range" min="0" max="100" id="s-master" /><span id="sv-master">100%</span></div>
+      <div class="row"><span>AMBIENCE</span><input type="range" min="0" max="100" id="s-ambience" /><span id="sv-ambience">85%</span></div>
+      <div class="row"><span>MUSIC</span><input type="range" min="0" max="100" id="s-music" /><span id="sv-music">80%</span></div>
+      <div class="row"><span>SFX</span><input type="range" min="0" max="100" id="s-sfx" /><span id="sv-sfx">90%</span></div>
+      <div class="row"><span>ANIMATRONIC</span><input type="range" min="0" max="100" id="s-animatronic" /><span id="sv-animatronic">95%</span></div>
+      <div class="row"><span>MUSIC BOX</span><input type="range" min="0" max="100" id="s-musicBox" /><span id="sv-musicBox">85%</span></div>
+      <div style="margin-top:12px;"><button class="btn small" id="set-back">&lt; BACK</button></div>
+    </div>
+  </div>
+
+  <!-- Playing HUD -->
+  <div id="screen-hud" class="screen">
+    <div class="hud-top">
+      <div class="bat-box">
+        <div class="bat-shell">
+          <div class="bat-body" id="bat-segs">
+            <div class="bat-seg"></div><div class="bat-seg"></div><div class="bat-seg"></div><div class="bat-seg"></div>
+          </div>
+          <div class="bat-cap"></div>
+        </div>
+        <div style="font-size:11px;color:#b8c4d4;" id="hud-reserve">RESERVE: 0</div>
+      </div>
+      <div class="clock-box">
+        <div class="clock-hr" id="hud-clock">12 AM</div>
+        <div class="clock-night" id="hud-night">NIGHT 1</div>
+      </div>
+    </div>
+  </div>
+  <div class="hud-bottom-bar" id="hud-bottom" style="display:none;">POWER: 100% | STAMINA: 100%</div>
+
+  <!-- Touch Layer -->
+  <div id="touch-layer">
+    <div id="joy-zone"></div>
+    <div id="look-zone"></div>
+    <div id="joy-ring"></div>
+    <div id="joy-knob"></div>
+    <div class="tbtn" id="btn-pause">PAUSE</div>
+    <div class="tbtn" id="btn-run">RUN</div>
+    <div class="tbtn" id="btn-crouch">CROUCH</div>
+    <div class="tbtn" id="btn-use">USE / DOOR</div>
+    <div class="tbtn" id="btn-cam">CAMERAS</div>
+    <div class="tbtn" id="btn-light">LIGHT</div>
+  </div>
+
+  <!-- Camera Monitor -->
+  <div id="cam-overlay">
+    <div id="cam-static"></div>
+    <div class="cam-header"><span class="cam-rec">● REC</span><span id="cam-label">CAM 1A - SHOW STAGE</span></div>
+    <div style="position:fixed;left:22px;top:46px;font-size:13px;color:#d6e2ef;" id="cam-status"></div>
+    <div class="cam-actions">
+      <button class="cam-act-btn" id="cam-light">CAM LIGHT</button>
+      <button class="cam-act-btn red" id="cam-shock" style="display:none;">SHOCK BONNIE</button>
+      <button class="cam-act-btn blue" id="cam-wind" style="display:none;">WIND MUSIC BOX</button>
+      <button class="cam-act-btn blue" id="cam-rev" style="display:none;">REVERSE BOX</button>
+      <button class="cam-act-btn red" id="cam-close">CLOSE CAM</button>
+    </div>
+    <div class="cam-map" id="cam-map"></div>
+  </div>
+
+  <!-- Pause -->
+  <div id="screen-pause" class="screen" style="background:rgba(4,4,8,0.82);z-index:25;">
+    <div class="panel" style="width:min(340px,84vw);text-align:center;">
+      <h2 style="margin:0 0 14px 0;">PAUSED</h2>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <button class="btn green" id="p-resume">RESUME</button>
+        <button class="btn" id="p-menu" style="text-align:center;">MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- End Screen (Game Over / 6 AM) -->
+  <div id="screen-end" class="screen" style="background:#070507;z-index:30;">
+    <div class="panel" style="text-align:center;width:min(540px,88vw);">
+      <h1 id="end-title" style="margin:0 0 8px 0;color:#e03838;">GAME OVER</h1>
+      <div id="end-sub" style="font-size:15px;color:#cdd4de;margin-bottom:14px;"></div>
+      <div id="end-tip" style="font-size:13px;color:#f0c475;margin-bottom:18px;line-height:1.45;"></div>
+      <div style="display:flex;gap:12px;justify-content:center;">
+        <button class="btn green" id="end-primary" style="width:180px;">RETRY</button>
+        <button class="btn" id="end-menu" style="width:150px;text-align:center;">MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script src="js/fnnmLoader.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  </script>
+</body>
+</html>
