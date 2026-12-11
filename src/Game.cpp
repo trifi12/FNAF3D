@@ -374,6 +374,11 @@ void Game::startNight(int night, bool custom) {
     world_.clearFlashlightBatteries();
     cameras_.reset();
     animatronics_.reset(currentNight_, isCustomNight_ ? &customDiff_ : nullptr);
+    finishNightSetup();
+}
+
+void Game::finishNightSetup() {
+    logStage("Game::finishNightSetup");
 
     playerPos_ = world_.getPlayerSpawn();
     playerYaw_ = 0.f;
@@ -1101,9 +1106,82 @@ void Game::update(float dt) {
 
     if (screen_ == Screen::NightIntro) {
         nightIntroTimer_ -= dt;
-        if (nightIntroTimer_ <= -0.10f) {
-            startNight(pendingNight_, pendingCustom_);
+        if (nightIntroTimer_ <= 0.f) {
+            loadingStep_ = 0;
+            loadingPercent_ = 5;
+            loadingStageText_ = "PREPARING NIGHT...";
+            screen_ = Screen::LoadingNight;
         }
+        return;
+    }
+
+    if (screen_ == Screen::LoadingNight) {
+        (void)window_.setActive(true);
+        switch (loadingStep_) {
+            case 0:
+                logStage("LoadingStep 0: buildFNAF1Pizzeria");
+                isCustomNight_ = pendingCustom_;
+                currentNight_ = std::clamp(pendingNight_, 1, 6);
+                world_.buildFNAF1Pizzeria();
+                world_.clearBatteries();
+                world_.clearFlashlightBatteries();
+                loadingPercent_ = 15;
+                loadingStageText_ = "BUILDING MAP...";
+                break;
+            case 1:
+                logStage("LoadingStep 1: reset AI & cameras");
+                cameras_.reset();
+                animatronics_.reset(currentNight_, isCustomNight_ ? &customDiff_ : nullptr);
+                loadingPercent_ = 28;
+                loadingStageText_ = "INITIALIZING AI...";
+                break;
+            case 2:
+                logStage("LoadingStep 2: prewarmFloorCeilingGpu");
+                world_.prewarmFloorCeilingGpu();
+                loadingPercent_ = 42;
+                loadingStageText_ = "PREPARING FLOOR & CEILING...";
+                break;
+            case 3:
+                logStage("LoadingStep 3: prewarmBoxesGpu");
+                world_.prewarmBoxesGpu();
+                loadingPercent_ = 56;
+                loadingStageText_ = "PREPARING WALLS...";
+                break;
+            case 4:
+                logStage("LoadingStep 4: prewarmPropsGpu");
+                world_.prewarmPropsGpu();
+                if (flashlightModelLoaded_) flashlightModel_.prewarmGpu();
+                loadingPercent_ = 66;
+                loadingStageText_ = "LOADING PROPS...";
+                break;
+            case 5:
+                logStage("LoadingStep 5: prewarm Freddy");
+                animatronics_.prewarmModelGpu(0);
+                loadingPercent_ = 75;
+                loadingStageText_ = "LOADING FREDDY...";
+                break;
+            case 6:
+                logStage("LoadingStep 6: prewarm Bonnie");
+                animatronics_.prewarmModelGpu(1);
+                loadingPercent_ = 84;
+                loadingStageText_ = "LOADING BONNIE...";
+                break;
+            case 7:
+                logStage("LoadingStep 7: prewarm Chica & Foxy");
+                animatronics_.prewarmModelGpu(2);
+                animatronics_.prewarmModelGpu(3);
+                animatronics_.prewarmModelGpu(4);
+                loadingPercent_ = 93;
+                loadingStageText_ = "LOADING CHICA & FOXY...";
+                break;
+            case 8:
+                logStage("LoadingStep 8: finishNightSetup");
+                finishNightSetup();
+                loadingPercent_ = 100;
+                loadingStageText_ = "READY!";
+                return;
+        }
+        ++loadingStep_;
         return;
     }
 
@@ -1700,6 +1778,8 @@ void Game::render() {
         renderPreNightIntro();
     } else if (screen_ == Screen::NightIntro) {
         renderNightIntro();
+    } else if (screen_ == Screen::LoadingNight) {
+        renderLoadingNight();
     } else if (screen_ == Screen::Settings) {
         renderSettings();
     } else if (screen_ == Screen::Tutorial) {
@@ -1898,6 +1978,49 @@ void Game::renderNightIntro() {
     loadTxt.setFillColor(sf::Color(195, 200, 210));
     loadTxt.setPosition({1090.f, 665.f});
     window_.draw(loadTxt);
+}
+
+void Game::renderLoadingNight() {
+    window_.setView(uiView_);
+    sf::RectangleShape bg({1280.f, 720.f});
+    bg.setFillColor(sf::Color(0, 0, 0));
+    window_.draw(bg);
+    if (!fontLoaded_) return;
+
+    int dots = (static_cast<int>(elapsed_ * 3.f) % 3) + 1;
+    std::string pctStr = "LOADING " + std::to_string(loadingPercent_) + "%" + std::string(static_cast<size_t>(dots), '.');
+    sf::Text pctTxt(monoFont_, pctStr, 32);
+    pctTxt.setFillColor(sf::Color(242, 244, 248));
+    sf::FloatRect pb = pctTxt.getLocalBounds();
+    pctTxt.setPosition({(1280.f - pb.size.x) * 0.5f, 300.f});
+    window_.draw(pctTxt);
+
+    const float barW = 460.f;
+    const float barH = 22.f;
+    const float barX = (1280.f - barW) * 0.5f;
+    const float barY = 360.f;
+    sf::RectangleShape track({barW, barH});
+    track.setPosition({barX, barY});
+    track.setFillColor(sf::Color(18, 20, 26));
+    track.setOutlineThickness(2.f);
+    track.setOutlineColor(sf::Color(160, 170, 185));
+    window_.draw(track);
+
+    float frac = std::clamp(static_cast<float>(loadingPercent_) / 100.f, 0.f, 1.f);
+    if (frac > 0.f) {
+        sf::RectangleShape fill({(barW - 6.f) * frac, barH - 6.f});
+        fill.setPosition({barX + 3.f, barY + 3.f});
+        fill.setFillColor(sf::Color(210, 48, 48));
+        window_.draw(fill);
+    }
+
+    if (!loadingStageText_.empty()) {
+        sf::Text stTxt(monoFont_, loadingStageText_, 16);
+        stTxt.setFillColor(sf::Color(170, 178, 190));
+        sf::FloatRect sb = stTxt.getLocalBounds();
+        stTxt.setPosition({(1280.f - sb.size.x) * 0.5f, 402.f});
+        window_.draw(stTxt);
+    }
 }
 
 void Game::renderSixAMSequence() {
@@ -2778,6 +2901,7 @@ void Game::syncDiscordPresence() {
             break;
         case Screen::PreNightIntro:
         case Screen::NightIntro:
+        case Screen::LoadingNight:
         case Screen::Playing:
         case Screen::Jumpscare:
             state = isCustomNight_ ? "Playing Custom Night" : ("Playing Night " + std::to_string(currentNight_));

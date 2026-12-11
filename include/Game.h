@@ -41,6 +41,7 @@ enum class Screen {
     MainMenu,
     PreNightIntro,
     NightIntro,
+    LoadingNight,
     Settings,
     Tutorial,
     CustomNight,
@@ -144,6 +145,9 @@ private:
     int pendingNight_ = 1;
     bool pendingCustom_ = false;
     float nightIntroTimer_ = 0.f;
+    int loadingStep_ = 0;
+    int loadingPercent_ = 0;
+    std::string loadingStageText_;
     static constexpr float kNightIntroDuration = 3.0f;
 
     float elapsed_ = 0.f;
@@ -223,6 +227,8 @@ private:
     void syncDiscordPresence();
     void renderPreNightIntro();
     void renderNightIntro();
+    void renderLoadingNight();
+    void finishNightSetup();
     void renderSettings();
     void renderTutorial();
     void renderCustomNight();

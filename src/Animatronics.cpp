@@ -1834,6 +1834,17 @@ bool AnimatronicManager::resolvePlayerCollision(sf::Vector2f& playerPos,
     return touched;
 }
 
+void AnimatronicManager::prewarmModelGpu(int idx) const {
+    switch (idx) {
+        case 0: freddyModel_.prewarmGpu(); break;
+        case 1: bonnieModel_.prewarmGpu(); break;
+        case 2: chicaModel_.prewarmGpu(); break;
+        case 3: foxyModel_.prewarmGpu(); break;
+        case 4: if (cupcakeModelLoaded_) cupcakeModel_.prewarmGpu(); break;
+        default: break;
+    }
+}
+
 void AnimatronicManager::renderAll3D(sf::Vector2f camXZ, float camYawDeg) const {
     auto isVisible = [&](sf::Vector2f pos) -> bool {
         if (camXZ.x < -1e5f) return true;

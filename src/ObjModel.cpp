@@ -117,6 +117,12 @@ void ObjModel::releaseVBOs() {
     }
 }
 
+void ObjModel::prewarmGpu() const {
+    for (const auto& batch : batches_) {
+        ensureBatchVBO(batch);
+    }
+}
+
 void ObjModel::ensureBatchVBO(const ObjMaterialBatch& batch) const {
     if (batch.vboEpoch == g_glContextEpoch || batch.vertices.empty()) return;
     batch.vboEpoch = g_glContextEpoch;

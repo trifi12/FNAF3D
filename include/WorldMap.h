@@ -50,6 +50,9 @@ public:
     bool loadTextures(const std::string& texDir);
     bool loadPropModels(const std::string& modelDir);
     void buildFNAF1Pizzeria();
+    void prewarmFloorCeilingGpu() const;
+    void prewarmBoxesGpu() const;
+    void prewarmPropsGpu() const;
 
     void resolveCollision(float& x, float& z, float radius) const;
     bool hasLineOfSight(float x1, float z1, float x2, float z2) const;

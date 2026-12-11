@@ -156,6 +156,7 @@ public:
     bool isFreddyBeingFlashed() const { return freddyTwitching_ && freddyState_ == FreddyState::Hunting; }
     float getFoxyFlashProgress() const { return foxyFlashTimer_ / kFlashRepelDuration; }
     float getChicaAlertTimer() const { return chicaAlertTimer_; }
+    void prewarmModelGpu(int idx) const;
 
 private:
     ObjModel freddyModel_, bonnieModel_, chicaModel_, foxyModel_, cupcakeModel_;

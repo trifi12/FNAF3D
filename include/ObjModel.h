@@ -62,6 +62,7 @@ public:
                 float scaleXZ = 1.0f,
                 float scaleY = 1.0f) const;
     void renderProp(float uniformScale = 1.0f) const;
+    void prewarmGpu() const;
     size_t getTriangleCount() const { return triCount_; }
     float getHeight() const { return height_; }
     float getStandingWidth() const { return standingWidth_; }
