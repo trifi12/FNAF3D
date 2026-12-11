@@ -29,8 +29,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg python3-pip
-          pip3 install pillow
+          sudo apt-get install -y ffmpeg python3-pil
 
       - name: Bake PWA assets
         run: python3 tools/bake_pwa.py
