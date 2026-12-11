@@ -379,7 +379,7 @@ void AnimatronicManager::setPowerOutage(bool out, int night) {
         cupcakeActive_ = false;
         cupcakeTriggered_ = false;
 
-        if (validateSingleFoxyInstance() && isVisible(foxyPos_)) {
+        if (validateSingleFoxyInstance()) {
             transitionFoxyStage(FoxyStage::ReturningToCove);
             foxyFlashTimer_ = 0.f;
             foxyBlockedOnce_ = false;
@@ -1916,7 +1916,7 @@ void AnimatronicManager::renderAll3D(sf::Vector2f camXZ, float camYawDeg) const 
         glPopMatrix();
     }
 
-    if (validateSingleFoxyInstance()) {
+    if (validateSingleFoxyInstance() && isVisible(foxyPos_)) {
         AnimPose p;
         p.walkCycle = foxyWalkCycle_;
         p.walkBlend = foxyWalkBlend_;
