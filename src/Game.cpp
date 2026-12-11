@@ -1102,6 +1102,17 @@ void Game::update(float dt) {
     if (screen_ == Screen::NightIntro) {
         nightIntroTimer_ -= dt;
         if (nightIntroTimer_ <= 0.f) {
+            if (fontLoaded_) {
+                window_.clear(sf::Color(0, 0, 0));
+                window_.setView(uiView_);
+                int dots = (static_cast<int>(elapsed_ * 3.f) % 3) + 1;
+                sf::Text lt(monoFont_, "LOADING" + std::string(static_cast<size_t>(dots), '.'), 34);
+                lt.setFillColor(sf::Color(240, 240, 245));
+                sf::FloatRect lb = lt.getLocalBounds();
+                lt.setPosition({(1280.f - lb.size.x) * 0.5f, 340.f});
+                window_.draw(lt);
+                window_.display();
+            }
             startNight(pendingNight_, pendingCustom_);
         }
         return;
@@ -1761,7 +1772,19 @@ void Game::render() {
             pTitle.setPosition({540.f, 240.f});
             window_.draw(pTitle);
 
+            #ifdef __ANDROID__
+            sf::Text pResume(monoFont_, "RESUME", 22);
+            pResume.setFillColor(sf::Color(160, 235, 165));
+            pResume.setPosition({585.f, 380.f});
+            window_.draw(pResume);
+            sf::Text pMenu(monoFont_, "MAIN MENU", 22);
+            pMenu.setFillColor(sf::Color(235, 150, 150));
+            pMenu.setPosition({565.f, 420.f});
+            window_.draw(pMenu);
+            sf::Text pSub(monoFont_, "TAP AN OPTION TO CONTINUE", 16);
+#else
             sf::Text pSub(monoFont_, "[ESC] RESUME    |    [Q] RETURN TO MAIN MENU    |    [F11] DISPLAY MODE", 18);
+#endif
             pSub.setFillColor(sf::Color(190, 195, 205));
             pSub.setPosition({260.f, 330.f});
             window_.draw(pSub);
@@ -1811,21 +1834,41 @@ void Game::render() {
         std::vector<std::string> goItems = {getDeathTip()};
         if (!gameOverVoiceActive_) {
             goItems.push_back("");
-            goItems.push_back("[ENTER / R]  RETRY");
-            goItems.push_back("[ESC]        MAIN MENU");
+            goItems.push_back(#ifdef __ANDROID__
+            "TAP HERE: RETRY"
+#else
+            "[ENTER / R]  RETRY"
+#endif);
+            goItems.push_back(#ifdef __ANDROID__
+            "TAP HERE: MAIN MENU"
+#else
+            "[ESC]        MAIN MENU"
+#endif);
         }
         renderEndScreen("GAME OVER",
                         "KILLED BY " + killerName_ + (isCustomNight_ ? " (CUSTOM NIGHT)" : (" ON NIGHT " + std::to_string(currentNight_))),
                         goItems);
     } else if (screen_ == Screen::NightCompleted) {
         renderEndScreen("6:00 AM", "NIGHT " + std::to_string(currentNight_) + " SURVIVED",
-                        {"[ENTER / SPACE]  PROCEED TO NIGHT " + std::to_string(currentNight_ + 1), "[ESC]            MAIN MENU"});
+                        {#ifdef __ANDROID__
+            "TAP HERE: PROCEED TO NIGHT "
+#else
+            "[ENTER / SPACE]  PROCEED TO NIGHT "
+#endif + std::to_string(currentNight_ + 1), #ifdef __ANDROID__
+            "TAP HERE: MAIN MENU"
+#else
+            "[ESC]            MAIN MENU"
+#endif});
     } else if (screen_ == Screen::FinalVictory) {
         std::string title = isCustomNight_ ? "6:00 AM - CUSTOM NIGHT CLEARED!" :
                             (currentNight_ == 6 ? "6:00 AM - NIGHT 6 CLEARED!" : "6:00 AM - ALL 5 NIGHTS CLEARED!");
         std::string sub = (currentNight_ == 5 && !isCustomNight_) ? "NIGHT 6 UNLOCKED!" :
                           (currentNight_ == 6 && !isCustomNight_ ? "CUSTOM NIGHT UNLOCKED!" : "YOU SURVIVED FIVE NIGHTS AT NIGHTMARES");
-        renderEndScreen(title, sub, {"PUBLISHED BY TREETIFY", "[ENTER / ESC]  RETURN TO MAIN MENU"});
+        renderEndScreen(title, sub, {"PUBLISHED BY TREETIFY", #ifdef __ANDROID__
+            "TAP ANYWHERE: RETURN TO MAIN MENU"
+#else
+            "[ENTER / ESC]  RETURN TO MAIN MENU"
+#endif});
     }
 
     if (graphics_.showFps && monoLoaded_) {
@@ -1866,6 +1909,12 @@ void Game::renderNightIntro() {
     sf::FloatRect nb = nightTxt.getLocalBounds();
     nightTxt.setPosition({(1280.f - nb.size.x) * 0.5f, 345.f});
     window_.draw(nightTxt);
+
+    int dots = (static_cast<int>(elapsed_ * 3.f) % 3) + 1;
+    sf::Text loadTxt(monoFont_, "LOADING" + std::string(static_cast<size_t>(dots), '.'), 20);
+    loadTxt.setFillColor(sf::Color(195, 200, 210));
+    loadTxt.setPosition({1090.f, 665.f});
+    window_.draw(loadTxt);
 }
 
 void Game::renderSixAMSequence() {
@@ -1994,6 +2043,7 @@ void Game::renderMainMenu() {
     ver.setPosition({28.f, 682.f});
     window_.draw(ver);
 
+#ifndef __ANDROID__
     sf::Text dispTag(monoFont_, "[F11] " + getDisplayModeLabel(), 14);
     dispTag.setFillColor(sf::Color(165, 165, 175, 190));
     sf::FloatRect dtb = dispTag.getLocalBounds();
@@ -2005,6 +2055,7 @@ void Game::renderMainMenu() {
     sf::FloatRect db = delHint.getLocalBounds();
     delHint.setPosition({(1280.f - db.size.x) * 0.5f, 684.f});
     window_.draw(delHint);
+#endif
 
     sf::Text pub(monoFont_, "Copyright (c) 2015-2026 treetify", 14);
     pub.setFillColor(sf::Color(205, 205, 212));
@@ -2022,30 +2073,30 @@ void Game::renderPreNightIntro() {
 
 #ifdef __ANDROID__
     const std::array<std::string, 5> leftCol = {
-        "LEFT JOYSTICK - Move (Push outer edge to Sprint)",
+        "LEFT JOYSTICK - Move (Push edge to Sprint)",
         "RUN / CROUCH - Toggle Sprint or Crouch",
         "RIGHT SWIPE - Look Around",
-        "USE / DOOR - Open/Close Doors, Pick Up Battery & Fuse",
+        "USE / DOOR - Doors, Pick Up Battery & Fuse",
         "LIGHT - Flashlight ON / OFF"
     };
     const std::array<std::string, 5> rightCol = {
         "CAMERAS - Open / Close Monitor",
         "TAP CAM MAP - Switch Cameras",
         "CAM 5: SHOCK - Shock Bonnie",
-        "CAM 6: WIND / REVERSE - Music Box Control",
+        "CAM 6: WIND / REVERSE - Music Box",
         "PAUSE - Pause / Return to Menu"
     };
 
     for (size_t i = 0; i < leftCol.size(); ++i) {
-        sf::Text t(font_, leftCol[i], 20);
+        sf::Text t(font_, leftCol[i], 17);
         t.setFillColor(sf::Color(245, 245, 245));
-        t.setPosition({75.f, 70.f + static_cast<float>(i) * 44.f});
+        t.setPosition({65.f, 70.f + static_cast<float>(i) * 44.f});
         window_.draw(t);
     }
     for (size_t i = 0; i < rightCol.size(); ++i) {
-        sf::Text t(font_, rightCol[i], 20);
+        sf::Text t(font_, rightCol[i], 17);
         t.setFillColor(sf::Color(245, 245, 245));
-        t.setPosition({695.f, 70.f + static_cast<float>(i) * 44.f});
+        t.setPosition({685.f, 70.f + static_cast<float>(i) * 44.f});
         window_.draw(t);
     }
 
@@ -2267,6 +2318,7 @@ void Game::renderSettings() {
         window_.draw(pct);
     }
 
+#ifndef __ANDROID__
     {
         bool sel = (settingsRow_ == 6);
         sf::Text dm(monoFont_, std::string(sel ? "> " : "  ") + "DISPLAY MODE [F11]  :  " + getDisplayModeLabel(), 17);
@@ -2274,6 +2326,7 @@ void Game::renderSettings() {
         dm.setPosition({95.f, 408.f});
         window_.draw(dm);
     }
+#endif
     {
         bool sel = (settingsRow_ == 7);
         std::ostringstream ss;
@@ -2331,7 +2384,11 @@ void Game::renderSettings() {
         bt.setPosition({btnBackRect_.position.x + 22.f, btnBackRect_.position.y + 10.f});
         window_.draw(bt);
     }
+    #ifdef __ANDROID__
+    sf::Text hint(monoFont_, "DRAG SLIDERS OR TAP OPTIONS TO ADJUST   |   TAP < BACK TO SAVE", 16);
+#else
     sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or DRAG SLIDER] ADJUST   |   [ESC] SAVE & BACK", 16);
+#endif
     hint.setFillColor(sf::Color(170, 160, 165));
     hint.setPosition({95.f, 660.f});
     window_.draw(hint);
@@ -2435,7 +2492,11 @@ void Game::renderTutorial() {
     drawTutorialBtn(tutorialPrevRect_, "<  PREV", tutorialPage_ > 0);
     drawTutorialBtn(tutorialNextRect_, "NEXT  >", tutorialPage_ < 2);
 
+    #ifdef __ANDROID__
+    sf::Text nav(monoFont_, "TAP PREV / NEXT TO SWITCH PAGE   |   TAP < BACK FOR MENU", 16);
+#else
     sf::Text nav(monoFont_, "[LEFT / RIGHT] SWITCH PAGE   |   [ESC] BACK TO MAIN MENU", 16);
+#endif
     nav.setFillColor(sf::Color(180, 170, 175));
     sf::FloatRect nb = nav.getLocalBounds();
     nav.setPosition({(1280.f - nb.size.x) * 0.5f - nb.position.x, 610.f});
@@ -2972,9 +3033,13 @@ void Game::handlePrimaryPress(sf::Vector2f uiPos) {
             }
         }
         if (!hitSlider) {
+#ifndef __ANDROID__
             if (uiPos.y >= 420.f && uiPos.y <= 454.f) {
                 settingsRow_ = 6;
                 applyDisplayMode(static_cast<DisplayMode>((static_cast<int>(displayMode_) + 1) % 3));
+#else
+            if (false) {
+#endif
             } else if (uiPos.y >= 494.f && uiPos.y <= 528.f) {
                 settingsRow_ = 8;
                 applyGraphicsPreset(static_cast<GraphicsQuality>((static_cast<int>(graphics_.quality) + 1) % 4));
