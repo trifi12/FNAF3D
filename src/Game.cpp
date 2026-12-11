@@ -1187,7 +1187,7 @@ void Game::update(float dt) {
                 loadingStageText_ = "ENTERING OFFICE...";
                 break;
             case 10:
-                logStage("LoadingStep 10: warmup 3D world");
+                logStage("LoadingStep 10: GL states");
                 window_.pushGLStates();
                 unbindSfmlGLState();
                 glViewport(0, 0, static_cast<GLsizei>(window_.getSize().x), static_cast<GLsizei>(window_.getSize().y));
@@ -1197,12 +1197,57 @@ void Game::update(float dt) {
                 setPerspective(70.f, static_cast<float>(window_.getSize().x) / std::max(1u, window_.getSize().y), 0.1f, 55.f);
                 glMatrixMode(GL_MODELVIEW);
                 glLoadIdentity();
+                unbindSfmlGLState();
+                window_.popGLStates();
+                window_.resetGLStates();
+                window_.setView(uiView_);
+                loadingStageText_ = "GL STATES OK...";
+                break;
+            case 11:
+                logStage("LoadingStep 11: flashlight");
+                window_.pushGLStates();
+                unbindSfmlGLState();
                 glEnable(GL_DEPTH_TEST);
                 glEnable(GL_TEXTURE_2D);
                 glEnable(GL_LIGHTING);
                 glEnable(GL_LIGHT0);
                 if (flashlightModelLoaded_) flashlightModel_.renderProp(1.0f);
-                world_.render3D(0.f, 100.f, true, false, 0, true);
+                glDisable(GL_LIGHTING);
+                glDisable(GL_LIGHT0);
+                glDisable(GL_DEPTH_TEST);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
+                unbindSfmlGLState();
+                window_.popGLStates();
+                window_.resetGLStates();
+                window_.setView(uiView_);
+                loadingStageText_ = "FLASHLIGHT OK...";
+                break;
+            case 12:
+                logStage("LoadingStep 12: floor");
+                window_.pushGLStates();
+                unbindSfmlGLState();
+                glEnable(GL_DEPTH_TEST);
+                glEnable(GL_TEXTURE_2D);
+                world_.renderFloorOnly(1.0f);
+                glDisable(GL_DEPTH_TEST);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
+                unbindSfmlGLState();
+                window_.popGLStates();
+                window_.resetGLStates();
+                window_.setView(uiView_);
+                loadingStageText_ = "FLOOR OK...";
+                break;
+            case 13:
+                logStage("LoadingStep 13: 3D world");
+                window_.pushGLStates();
+                unbindSfmlGLState();
+                glEnable(GL_DEPTH_TEST);
+                glEnable(GL_TEXTURE_2D);
+                glEnable(GL_LIGHTING);
+                glEnable(GL_LIGHT0);
+                world_.render3D(0.f, 100.f, true, false, 0, false);
                 glDisable(GL_LIGHTING);
                 glDisable(GL_LIGHT0);
                 glDisable(GL_DEPTH_TEST);
@@ -1214,8 +1259,8 @@ void Game::update(float dt) {
                 window_.setView(uiView_);
                 loadingStageText_ = "3D WORLD OK...";
                 break;
-            case 11:
-                logStage("LoadingStep 11: warmup animatronics");
+            case 14:
+                logStage("LoadingStep 14: animatronics");
                 window_.pushGLStates();
                 unbindSfmlGLState();
                 glEnable(GL_DEPTH_TEST);
@@ -1234,8 +1279,8 @@ void Game::update(float dt) {
                 window_.setView(uiView_);
                 loadingStageText_ = "ANIMATRONICS OK...";
                 break;
-            case 12:
-                logStage("LoadingStep 12: Screen::Playing");
+            case 15:
+                logStage("LoadingStep 15: Screen::Playing");
                 screen_ = Screen::Playing;
                 return;
         }
