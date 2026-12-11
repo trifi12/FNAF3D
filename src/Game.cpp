@@ -1177,8 +1177,18 @@ void Game::update(float dt) {
             case 8:
                 logStage("LoadingStep 8: finishNightSetup");
                 finishNightSetup();
+                screen_ = Screen::LoadingNight;
+                loadingPercent_ = 97;
+                loadingStageText_ = "STARTING AUDIO...";
+                break;
+            case 9:
+                logStage("LoadingStep 9: ready");
                 loadingPercent_ = 100;
-                loadingStageText_ = "READY!";
+                loadingStageText_ = "ENTERING OFFICE...";
+                break;
+            case 10:
+                logStage("LoadingStep 10: Screen::Playing");
+                screen_ = Screen::Playing;
                 return;
         }
         ++loadingStep_;
