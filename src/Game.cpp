@@ -2073,30 +2073,30 @@ void Game::renderPreNightIntro() {
 
 #ifdef __ANDROID__
     const std::array<std::string, 5> leftCol = {
-        "LEFT JOYSTICK - Move (Push edge to Sprint)",
-        "RUN / CROUCH - Toggle Sprint or Crouch",
-        "RIGHT SWIPE - Look Around",
-        "USE / DOOR - Doors, Pick Up Battery & Fuse",
+        "JOYSTICK (LEFT) - Move (Edge = Sprint)",
+        "RUN / CROUCH - Toggle Sprint / Crouch",
+        "SWIPE (RIGHT) - Look Around",
+        "USE / DOOR - Doors, Battery & Fuse",
         "LIGHT - Flashlight ON / OFF"
     };
     const std::array<std::string, 5> rightCol = {
         "CAMERAS - Open / Close Monitor",
         "TAP CAM MAP - Switch Cameras",
         "CAM 5: SHOCK - Shock Bonnie",
-        "CAM 6: WIND / REVERSE - Music Box",
-        "PAUSE - Pause / Return to Menu"
+        "CAM 6: WIND / REV - Music Box",
+        "PAUSE - Pause / Main Menu"
     };
 
     for (size_t i = 0; i < leftCol.size(); ++i) {
-        sf::Text t(font_, leftCol[i], 17);
+        sf::Text t(font_, leftCol[i], 16);
         t.setFillColor(sf::Color(245, 245, 245));
-        t.setPosition({65.f, 70.f + static_cast<float>(i) * 44.f});
+        t.setPosition({60.f, 72.f + static_cast<float>(i) * 44.f});
         window_.draw(t);
     }
     for (size_t i = 0; i < rightCol.size(); ++i) {
-        sf::Text t(font_, rightCol[i], 17);
+        sf::Text t(font_, rightCol[i], 16);
         t.setFillColor(sf::Color(245, 245, 245));
-        t.setPosition({685.f, 70.f + static_cast<float>(i) * 44.f});
+        t.setPosition({680.f, 72.f + static_cast<float>(i) * 44.f});
         window_.draw(t);
     }
 
