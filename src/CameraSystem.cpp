@@ -30,8 +30,26 @@ CamNode CameraSystem::makeCam(const std::string& code,
 void CameraSystem::init(const std::string& textureDir) {
     if (staticTex_.loadFromFile(textureDir + "/static_noise.png")) {
         staticTex_.setRepeated(true);
+        staticTex_.setSmooth(true);
     }
 
+#ifdef FNN_MOBILE
+    nodes_[static_cast<size_t>(CamId::CAM_1A)] = makeCam("CAM 1A", "SHOW STAGE",       {16.0f, 3.65f, 6.6f},  {16.0f, 1.3f, 2.0f},  {{950.f,  294.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_1B)] = makeCam("CAM 1B", "DINING AREA",      {6.8f,  3.75f, 4.4f},  {16.5f, 1.0f, 10.5f}, {{950.f,  352.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_1C)] = makeCam("CAM 1C", "PIRATE COVE",      {7.4f,  3.35f, 12.9f}, {3.6f,  1.4f, 12.9f}, {{854.f,  410.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_2A)] = makeCam("CAM 2A", "WEST HALL",        {10.3f, 3.55f, 17.4f}, {10.3f, 1.1f, 25.0f}, {{896.f,  526.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_2B)] = makeCam("CAM 2B", "WEST HALL CORNER", {10.3f, 3.45f, 31.8f}, {10.3f, 1.2f, 24.5f}, {{896.f,  584.f}, {86.f, 44.f}}, false);
+    nodes_[static_cast<size_t>(CamId::CAM_3)]  = makeCam("CAM 3",  "SUPPLY CLOSET",    {7.8f,  3.45f, 25.2f}, {5.4f,  1.0f, 28.0f}, {{758.f,  526.f}, {86.f, 44.f}}, false);
+    nodes_[static_cast<size_t>(CamId::CAM_4A)] = makeCam("CAM 4A", "EAST HALL",        {19.7f, 3.55f, 17.4f}, {19.7f, 1.1f, 25.0f}, {{1014.f, 526.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_4B)] = makeCam("CAM 4B", "EAST HALL CORNER", {19.7f, 3.45f, 31.8f}, {19.7f, 1.2f, 24.5f}, {{1014.f, 584.f}, {86.f, 44.f}}, false);
+    nodes_[static_cast<size_t>(CamId::CAM_5)]  = makeCam("CAM 5",  "BACKSTAGE",        {5.2f,  3.25f, 6.8f},  {2.9f,  1.5f, 5.8f},  {{758.f,  352.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_6)]  = makeCam("CAM 6",  "KITCHEN",          {28.8f, 3.60f, 17.5f}, {24.8f, 1.2f, 21.0f}, {{1146.f, 410.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_7)]  = makeCam("CAM 7",  "RESTROOMS",        {27.2f, 3.65f, 16.5f}, {32.5f, 1.1f, 11.8f}, {{1146.f, 352.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_8)]  = makeCam("CAM 8",  "ARCADE ROOM",      {27.2f, 3.65f, 7.8f},  {32.5f, 1.2f, 2.5f},  {{1146.f, 294.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_9)]  = makeCam("CAM 9",  "PLAYROOM",         {5.5f,  3.65f, 24.0f}, {2.4f,  1.0f, 19.5f}, {{758.f,  468.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_10)] = makeCam("CAM 10", "WAREHOUSE",        {30.5f, 3.65f, 26.8f}, {36.0f, 1.2f, 21.0f}, {{1146.f, 468.f}, {86.f, 44.f}}, true);
+    nodes_[static_cast<size_t>(CamId::CAM_11)] = makeCam("CAM 11", "PARTY & MAINT.",   {22.2f, 3.65f, 31.8f}, {26.2f, 1.1f, 27.5f}, {{1146.f, 584.f}, {86.f, 44.f}}, true);
+#else
     nodes_[static_cast<size_t>(CamId::CAM_1A)] = makeCam("CAM 1A", "SHOW STAGE",       {16.0f, 3.65f, 6.6f},  {16.0f, 1.3f, 2.0f},  {{1035.f, 412.f}, {54.f, 24.f}}, true);
     nodes_[static_cast<size_t>(CamId::CAM_1B)] = makeCam("CAM 1B", "DINING AREA",      {6.8f,  3.75f, 4.4f},  {16.5f, 1.0f, 10.5f}, {{1020.f, 442.f}, {54.f, 24.f}}, true);
     nodes_[static_cast<size_t>(CamId::CAM_1C)] = makeCam("CAM 1C", "PIRATE COVE",      {7.4f,  3.35f, 12.9f}, {3.6f,  1.4f, 12.9f}, {{962.f,  474.f}, {54.f, 24.f}}, true);
@@ -47,6 +65,7 @@ void CameraSystem::init(const std::string& textureDir) {
     nodes_[static_cast<size_t>(CamId::CAM_9)]  = makeCam("CAM 9",  "PLAYROOM",         {5.5f,  3.65f, 24.0f}, {2.4f,  1.0f, 19.5f}, {{928.f,  506.f}, {50.f, 24.f}}, true);
     nodes_[static_cast<size_t>(CamId::CAM_10)] = makeCam("CAM 10", "WAREHOUSE",        {30.5f, 3.65f, 26.8f}, {36.0f, 1.2f, 21.0f}, {{1188.f, 552.f}, {56.f, 24.f}}, true);
     nodes_[static_cast<size_t>(CamId::CAM_11)] = makeCam("CAM 11", "PARTY & MAINT.",   {22.2f, 3.65f, 31.8f}, {26.2f, 1.1f, 27.5f}, {{1152.f, 586.f}, {56.f, 24.f}}, true);
+#endif
 }
 
 void CameraSystem::reset() {
@@ -303,12 +322,16 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         target.draw(sbtn);
 
         #ifdef FNN_MOBILE
-        sf::Text slbl(font, "SHOCK BONNIE", 15);
+        sf::Text slbl(font, "SHOCK BONNIE", 22);
+        sf::FloatRect slb = slbl.getLocalBounds();
+        slbl.setFillColor(sf::Color::White);
+        slbl.setPosition({shockBtnRect_.position.x + (shockBtnRect_.size.x - slb.size.x) * 0.5f - slb.position.x,
+                          shockBtnRect_.position.y + (shockBtnRect_.size.y - slb.size.y) * 0.5f - slb.position.y});
 #else
         sf::Text slbl(font, "[X] SHOCK BONNIE", 15);
-#endif
         slbl.setFillColor(sf::Color::White);
         slbl.setPosition({shockBtnRect_.position.x + 28.f, shockBtnRect_.position.y + 9.f});
+#endif
         target.draw(slbl);
     }
 
@@ -339,10 +362,19 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         target.draw(wPanel);
 
         // Circular progress gauge on the left
+#ifdef FNN_MOBILE
+        float cx = windBtnRect_.position.x + 52.f;
+        float cy = windBtnRect_.position.y + windBtnRect_.size.y * 0.5f;
+        float rOuter = 34.f;
+        float rInner = 28.f;
+#else
         float cx = windBtnRect_.position.x + 38.f;
         float cy = windBtnRect_.position.y + 38.f;
-        sf::CircleShape ringBg(24.f);
-        ringBg.setOrigin({24.f, 24.f});
+        float rOuter = 24.f;
+        float rInner = 20.f;
+#endif
+        sf::CircleShape ringBg(rOuter);
+        ringBg.setOrigin({rOuter, rOuter});
         ringBg.setPosition({cx, cy});
         ringBg.setFillColor(sf::Color(15, 18, 24));
         ringBg.setOutlineThickness(3.f);
@@ -358,25 +390,31 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
             fan[0].color = fillCol;
             for (int i = 0; i <= segs; ++i) {
                 float a = -kPi * 0.5f + (static_cast<float>(i) / 24.f) * (2.f * kPi);
-                fan[static_cast<size_t>(i + 1)].position = {cx + std::cos(a) * 20.f, cy + std::sin(a) * 20.f};
+                fan[static_cast<size_t>(i + 1)].position = {cx + std::cos(a) * rInner, cy + std::sin(a) * rInner};
                 fan[static_cast<size_t>(i + 1)].color = fillCol;
             }
             target.draw(fan);
         }
 
+#ifdef FNN_MOBILE
+        sf::Text wTitle(font, "Wind Up\nMusic Box", 22);
+        wTitle.setFillColor(sf::Color::White);
+        wTitle.setPosition({windBtnRect_.position.x + 104.f, windBtnRect_.position.y + 14.f});
+        target.draw(wTitle);
+        sf::Text wSub(font, "TAP & HOLD TO WIND", 14);
+        wSub.setFillColor(windingActive ? sf::Color(160, 255, 175) : sf::Color(215, 225, 235));
+        wSub.setPosition({windBtnRect_.position.x + 104.f, windBtnRect_.position.y + 82.f});
+        target.draw(wSub);
+#else
         sf::Text wTitle(font, "Wind Up\nMusic Box", 17);
         wTitle.setFillColor(sf::Color::White);
         wTitle.setPosition({windBtnRect_.position.x + 76.f, windBtnRect_.position.y + 10.f});
         target.draw(wTitle);
-
-        #ifdef FNN_MOBILE
-        sf::Text wSub(font, "tap & hold to wind", 12);
-#else
         sf::Text wSub(font, "click & hold  [or hold R]", 12);
-#endif
         wSub.setFillColor(windingActive ? sf::Color(160, 255, 175) : sf::Color(215, 225, 235));
         wSub.setPosition({windBtnRect_.position.x + 76.f, windBtnRect_.position.y + 58.f});
         target.draw(wSub);
+#endif
 
         // Linear Progress Bar below
         sf::RectangleShape barBg({windBtnRect_.size.x, 12.f});
@@ -414,6 +452,17 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
 #endif
         std::string rSubStr = reverseBoxActive ? "Reversed audio active - returning to Kitchen"
                             : (chicaInKitchen ? "Chica is inside the Kitchen" : "Recall Chica back to Kitchen");
+#ifdef FNN_MOBILE
+        sf::Text rTitle(font, rTitleStr, 20);
+        rTitle.setFillColor(chicaInKitchen && !reverseBoxActive ? sf::Color(150, 155, 165) : sf::Color::White);
+        rTitle.setPosition({reverseBtnRect_.position.x + 18.f, reverseBtnRect_.position.y + 12.f});
+        target.draw(rTitle);
+
+        sf::Text rSub(font, rSubStr, 14);
+        rSub.setFillColor(reverseBoxActive ? sf::Color(235, 195, 255) : sf::Color(190, 195, 210));
+        rSub.setPosition({reverseBtnRect_.position.x + 18.f, reverseBtnRect_.position.y + 46.f});
+        target.draw(rSub);
+#else
         sf::Text rTitle(font, rTitleStr, 15);
         rTitle.setFillColor(chicaInKitchen && !reverseBoxActive ? sf::Color(150, 155, 165) : sf::Color::White);
         rTitle.setPosition({reverseBtnRect_.position.x + 14.f, reverseBtnRect_.position.y + 7.f});
@@ -423,11 +472,17 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         rSub.setFillColor(reverseBoxActive ? sf::Color(235, 195, 255) : sf::Color(190, 195, 210));
         rSub.setPosition({reverseBtnRect_.position.x + 14.f, reverseBtnRect_.position.y + 31.f});
         target.draw(rSub);
+#endif
     }
 
-    // Compact Camera Map
+    // Camera Map
+#ifdef FNN_MOBILE
+    sf::RectangleShape mapBg({506.f, 368.f});
+    mapBg.setPosition({742.f, 278.f});
+#else
     sf::RectangleShape mapBg({335.f, 240.f});
     mapBg.setPosition({915.f, 402.f});
+#endif
     mapBg.setFillColor(sf::Color(10, 12, 16, 198));
     mapBg.setOutlineThickness(1.5f);
     mapBg.setOutlineColor(sf::Color(120, 135, 145));
@@ -443,10 +498,18 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         btn.setOutlineColor(sel ? sf::Color(210, 255, 195) : sf::Color(150, 160, 170));
         target.draw(btn);
 
+#ifdef FNN_MOBILE
+        sf::Text lbl(font, nodes_[i].code, 14);
+        lbl.setFillColor(sf::Color::White);
+        sf::FloatRect lb = lbl.getLocalBounds();
+        lbl.setPosition({r.position.x + (r.size.x - lb.size.x) * 0.5f - lb.position.x,
+                         r.position.y + (r.size.y - lb.size.y) * 0.5f - lb.position.y});
+#else
         sf::Text lbl(font, nodes_[i].code, 10);
         lbl.setFillColor(sf::Color::White);
         sf::FloatRect lb = lbl.getLocalBounds();
         lbl.setPosition({r.position.x + (r.size.x - lb.size.x) * 0.5f, r.position.y + 5.f});
+#endif
         target.draw(lbl);
     }
 

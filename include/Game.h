@@ -206,8 +206,8 @@ private:
     sf::FloatRect btnUseRect_{{1094.f, 344.f}, {132.f, 60.f}};
     sf::FloatRect btnCamRect_{{1094.f, 422.f}, {132.f, 60.f}};
     sf::FloatRect btnLightRect_{{1094.f, 500.f}, {132.f, 60.f}};
-    sf::FloatRect btnCamLightRect_{{762.f, 514.f}, {136.f, 54.f}};
-    sf::FloatRect btnCamCloseRect_{{762.f, 582.f}, {136.f, 54.f}};
+    sf::FloatRect btnCamLightRect_{{534.f, 474.f}, {184.f, 74.f}};
+    sf::FloatRect btnCamCloseRect_{{534.f, 566.f}, {184.f, 74.f}};
     sf::FloatRect btnBackRect_{{36.f, 24.f}, {116.f, 42.f}};
 
     void triggerFlashlightAction();

@@ -82,9 +82,15 @@ private:
 
     sf::Texture staticTex_;
     sf::FloatRect flashBtnRect_{{44.f, 92.f}, {226.f, 36.f}};
+#ifdef FNN_MOBILE
+    sf::FloatRect shockBtnRect_{{44.f, 112.f}, {320.f, 74.f}};
+    sf::FloatRect windBtnRect_{{44.f, 404.f}, {390.f, 116.f}};
+    sf::FloatRect reverseBtnRect_{{44.f, 556.f}, {390.f, 84.f}};
+#else
     sf::FloatRect shockBtnRect_{{44.f, 136.f}, {226.f, 38.f}};
     sf::FloatRect windBtnRect_{{44.f, 472.f}, {280.f, 84.f}};
     sf::FloatRect reverseBtnRect_{{44.f, 586.f}, {280.f, 54.f}};
+#endif
     std::array<CamNode, static_cast<size_t>(CamId::Count)> nodes_;
 
     static CamNode makeCam(const std::string& code, const std::string& name, sf::Vector3f pos, sf::Vector3f target, sf::FloatRect btn, bool hasLight);
