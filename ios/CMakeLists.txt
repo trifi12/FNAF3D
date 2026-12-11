@@ -39,8 +39,11 @@ target_compile_options(FiveNightsAtNightmares PRIVATE
     -O3
     -ffast-math
     -fstack-protector-strong
-    -fvisibility=hidden
     -Wno-deprecated-declarations
+)
+
+target_link_options(FiveNightsAtNightmares PRIVATE
+    "-ObjC"
 )
 
 target_link_libraries(FiveNightsAtNightmares PRIVATE
@@ -68,10 +71,6 @@ set_target_properties(FiveNightsAtNightmares PROPERTIES
     XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
     XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "14.0"
     XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH "NO"
-    XCODE_ATTRIBUTE_DEAD_CODE_STRIPPING "YES"
-    XCODE_ATTRIBUTE_GCC_SYMBOLS_PRIVATE_EXTERN "YES"
-    XCODE_ATTRIBUTE_DEPLOYMENT_POSTPROCESSING "YES"
-    XCODE_ATTRIBUTE_STRIP_INSTALLED_PRODUCT "YES"
     XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO"
     XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED "NO"
     XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY ""

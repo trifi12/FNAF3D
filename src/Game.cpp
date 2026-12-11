@@ -58,6 +58,11 @@ Game::Game()
     loadGraphicsSettings();
     logStage("Game::applyDisplayMode");
     applyDisplayMode(DisplayMode::Windowed);
+#ifdef FNN_IOS
+    window_.clear(sf::Color::Black);
+    window_.display();
+    while (const auto ev = window_.pollEvent()) {}
+#endif
 
     fontLoaded_ = font_.openFromFile("assets/fonts/DejaVuSans-Bold.ttf");
     if (!fontLoaded_) fontLoaded_ = font_.openFromFile("assets/fonts/DejaVuSans.ttf");
@@ -71,10 +76,12 @@ Game::Game()
         fontLoaded_ = true;
     }
 
+#ifndef FNN_MOBILE
     {
         sf::Image appIcon;
         if (appIcon.loadFromFile("assets/textures/app_icon.png")) window_.setIcon(appIcon);
     }
+#endif
     (void)menuBgTex_.loadFromFile("assets/textures/menu_bg.png");
     discordRpc_.init();
     if (staticTex_.loadFromFile("assets/textures/static_noise.png")) {
@@ -247,7 +254,11 @@ void Game::applyDisplayMode(DisplayMode mode) {
     displayMode_ = mode;
     sf::ContextSettings ctx;
     ctx.depthBits = 24;
+#ifdef FNN_IOS
+    ctx.stencilBits = 0;
+#else
     ctx.stencilBits = 8;
+#endif
 #ifdef FNN_MOBILE
     ctx.antiAliasingLevel = 0;
     window_.create(sf::VideoMode::getDesktopMode(), "FIVE NIGHTS AT NIGHTMARES", sf::Style::Default, sf::State::Fullscreen, ctx);
