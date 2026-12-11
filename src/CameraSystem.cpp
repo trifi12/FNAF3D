@@ -1,4 +1,5 @@
 #include "CameraSystem.h"
+#include "Platform.h"
 
 #include <algorithm>
 #include <cmath>
@@ -301,7 +302,7 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         sbtn.setOutlineColor(sf::Color(185, 115, 115));
         target.draw(sbtn);
 
-        #ifdef __ANDROID__
+        #ifdef FNN_MOBILE
         sf::Text slbl(font, "SHOCK BONNIE", 15);
 #else
         sf::Text slbl(font, "[X] SHOCK BONNIE", 15);
@@ -311,7 +312,7 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         target.draw(slbl);
     }
 
-#ifndef __ANDROID__
+#ifndef FNN_MOBILE
     if (cur.hasFlashlight) {
         bool fl = isFlashlightOn();
         sf::RectangleShape fbtn(flashBtnRect_.size);
@@ -368,7 +369,7 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         wTitle.setPosition({windBtnRect_.position.x + 76.f, windBtnRect_.position.y + 10.f});
         target.draw(wTitle);
 
-        #ifdef __ANDROID__
+        #ifdef FNN_MOBILE
         sf::Text wSub(font, "tap & hold to wind", 12);
 #else
         sf::Text wSub(font, "click & hold  [or hold R]", 12);
@@ -406,7 +407,7 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         rBtn.setOutlineThickness(2.f);
         target.draw(rBtn);
 
-        #ifdef __ANDROID__
+        #ifdef FNN_MOBILE
         std::string rTitleStr = reverseBoxActive ? "RECALLING CHICA..." : "REVERSE MUSIC BOX";
 #else
         std::string rTitleStr = reverseBoxActive ? "RECALLING CHICA..." : "[V] REVERSE MUSIC BOX";

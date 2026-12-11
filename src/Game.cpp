@@ -158,7 +158,7 @@ void Game::saveProgress() const {
 }
 
 void Game::loadGraphicsSettings() {
-    #ifdef __ANDROID__
+    #ifdef FNN_MOBILE
     applyGraphicsPreset(GraphicsQuality::Low);
 #else
     applyGraphicsPreset(GraphicsQuality::High);
@@ -248,7 +248,7 @@ void Game::applyDisplayMode(DisplayMode mode) {
     sf::ContextSettings ctx;
     ctx.depthBits = 24;
     ctx.stencilBits = 8;
-#ifdef __ANDROID__
+#ifdef FNN_MOBILE
     ctx.antiAliasingLevel = 0;
     window_.create(sf::VideoMode::getDesktopMode(), "FIVE NIGHTS AT NIGHTMARES", sf::Style::Default, sf::State::Fullscreen, ctx);
 #else
@@ -293,7 +293,7 @@ void Game::setupViewport() {
 
 void Game::setMouseLocked(bool locked) {
     mouseLocked_ = locked;
-#ifndef __ANDROID__
+#ifndef FNN_MOBILE
     window_.setMouseCursorGrabbed(locked);
     window_.setMouseCursorVisible(!locked);
     if (locked) {
@@ -857,7 +857,7 @@ void Game::processEvents() {
             }
         }
 
-#ifndef __ANDROID__
+#ifndef FNN_MOBILE
         if (const auto* mb = event->getIf<sf::Event::MouseButtonPressed>()) {
             if (mb->button == sf::Mouse::Button::Left) {
                 sf::Vector2f uiPos = window_.mapPixelToCoords(mb->position, uiView_);
@@ -1131,7 +1131,7 @@ void Game::update(float dt) {
     }
 
     if (screen_ == Screen::MainMenu) {
-#ifndef __ANDROID__
+#ifndef FNN_MOBILE
         sf::Vector2f uiPos = window_.mapPixelToCoords(sf::Mouse::getPosition(window_), uiView_);
         for (size_t i = 0; i < mainMenuRects_.size(); ++i) {
             if (mainMenuRects_[i].contains(uiPos)) {
@@ -1434,7 +1434,7 @@ void Game::update(float dt) {
         if (m.y > 3.8f) m.y = 0.3f;
     }
 
-#ifndef __ANDROID__
+#ifndef FNN_MOBILE
     if (mouseLocked_ && !cameras_.isOpen() && window_.hasFocus()) {
         sf::Vector2i center(static_cast<int>(window_.getSize().x / 2), static_cast<int>(window_.getSize().y / 2));
         sf::Vector2i mpos = sf::Mouse::getPosition(window_);
@@ -1468,7 +1468,7 @@ void Game::update(float dt) {
                       sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) ||
                       sf::Keyboard::isKeyPressed(sf::Keyboard::Key::C);
         playerCrouching = crouch;
-#ifdef __ANDROID__
+#ifdef FNN_MOBILE
         bool sprint = !crouch && touchSprint_ && stamina_ > 5.f;
 #else
         bool sprint = !crouch && (touchSprint_ || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift)) && stamina_ > 5.f;
@@ -1514,7 +1514,7 @@ void Game::update(float dt) {
     } else {
         walkBlend_ = 0.f;
         if (!powerOutage_ && cameras_.getCurrentCam() == CamId::CAM_6) {
-#ifndef __ANDROID__
+#ifndef FNN_MOBILE
             sf::Vector2f uiPos = window_.mapPixelToCoords(sf::Mouse::getPosition(window_), uiView_);
             bool mouseWind = sf::Mouse::isButtonPressed(sf::Mouse::Button::Left) && cameras_.isWindButtonHit(uiPos);
 #else
@@ -1542,7 +1542,7 @@ void Game::update(float dt) {
     if (!cameras_.isOpen()) {
         for (const auto& fb : world_.getFlashlightBatteries()) {
             if (!fb.collected && std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.z) < 2.5f) {
-                #ifdef __ANDROID__
+                #ifdef FNN_MOBILE
                 interactPrompt_ = "TAP USE: PICK UP BATTERY (" + fb.roomName + ")";
 #else
                 interactPrompt_ = "[E] PICK UP FLASHLIGHT BATTERY (" + fb.roomName + ")";
@@ -1555,7 +1555,7 @@ void Game::update(float dt) {
         for (const auto& b : world_.getBatteries()) {
             if (!b.collected && heldBatteries_ < 3 &&
                 std::hypot(playerPos_.x - b.x, playerPos_.y - b.z) < 2.6f) {
-                #ifdef __ANDROID__
+                #ifdef FNN_MOBILE
                 interactPrompt_ = "TAP USE: PICK UP FUSE (" + b.roomName + ")";
 #else
                 interactPrompt_ = "[E] PICK UP FUSE (" + b.roomName + ")";
@@ -1567,7 +1567,7 @@ void Game::update(float dt) {
             sf::Vector2f fb = world_.getFuseBoxPos();
             if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.9f) {
                 if (heldBatteries_ >= 3) {
-                    #ifdef __ANDROID__
+                    #ifdef FNN_MOBILE
                     interactPrompt_ = "TAP USE: INSTALL 3 FUSES & RESTORE POWER";
 #else
                     interactPrompt_ = "[E] INSTALL ALL 3 FUSES & RESTORE POWER";
@@ -1587,7 +1587,7 @@ void Game::update(float dt) {
                 } else if (doors[i].state == DoorState::Opening) {
                     interactPrompt_ = doors[i].sideName + " OPENING...";
                 } else {
-                    #ifdef __ANDROID__
+                    #ifdef FNN_MOBILE
                     interactPrompt_ = std::string("TAP USE: ") + (doors[i].state == DoorState::Closed ? "OPEN " : "CLOSE ") + doors[i].sideName;
 #else
                     interactPrompt_ = std::string("[E] ") + (doors[i].state == DoorState::Closed ? "OPEN " : "CLOSE ") + doors[i].sideName;
@@ -2065,7 +2065,7 @@ void Game::render() {
             pTitle.setPosition({540.f, 240.f});
             window_.draw(pTitle);
 
-            #ifdef __ANDROID__
+            #ifdef FNN_MOBILE
             sf::Text pResume(monoFont_, "RESUME", 22);
             pResume.setFillColor(sf::Color(160, 235, 165));
             pResume.setPosition({585.f, 380.f});
@@ -2127,7 +2127,7 @@ void Game::render() {
         std::vector<std::string> goItems = {getDeathTip()};
         if (!gameOverVoiceActive_) {
             goItems.push_back("");
-#ifdef __ANDROID__
+#ifdef FNN_MOBILE
             goItems.push_back("TAP HERE: RETRY");
             goItems.push_back("TAP HERE: MAIN MENU");
 #else
@@ -2139,7 +2139,7 @@ void Game::render() {
                         "KILLED BY " + killerName_ + (isCustomNight_ ? " (CUSTOM NIGHT)" : (" ON NIGHT " + std::to_string(currentNight_))),
                         goItems);
     } else if (screen_ == Screen::NightCompleted) {
-#ifdef __ANDROID__
+#ifdef FNN_MOBILE
         renderEndScreen("6:00 AM", "NIGHT " + std::to_string(currentNight_) + " SURVIVED",
                         {"TAP HERE: PROCEED TO NIGHT " + std::to_string(currentNight_ + 1), "TAP HERE: MAIN MENU"});
 #else
@@ -2151,7 +2151,7 @@ void Game::render() {
                             (currentNight_ == 6 ? "6:00 AM - NIGHT 6 CLEARED!" : "6:00 AM - ALL 5 NIGHTS CLEARED!");
         std::string sub = (currentNight_ == 5 && !isCustomNight_) ? "NIGHT 6 UNLOCKED!" :
                           (currentNight_ == 6 && !isCustomNight_ ? "CUSTOM NIGHT UNLOCKED!" : "YOU SURVIVED FIVE NIGHTS AT NIGHTMARES");
-#ifdef __ANDROID__
+#ifdef FNN_MOBILE
         renderEndScreen(title, sub, {"PUBLISHED BY TREETIFY", "TAP ANYWHERE: RETURN TO MAIN MENU"});
 #else
         renderEndScreen(title, sub, {"PUBLISHED BY TREETIFY", "[ENTER / ESC]  RETURN TO MAIN MENU"});
@@ -2373,7 +2373,7 @@ void Game::renderMainMenu() {
     ver.setPosition({28.f, 682.f});
     window_.draw(ver);
 
-#ifndef __ANDROID__
+#ifndef FNN_MOBILE
     sf::Text dispTag(monoFont_, "[F11] " + getDisplayModeLabel(), 14);
     dispTag.setFillColor(sf::Color(165, 165, 175, 190));
     sf::FloatRect dtb = dispTag.getLocalBounds();
@@ -2401,8 +2401,12 @@ void Game::renderPreNightIntro() {
     window_.draw(bg);
     if (!fontLoaded_) return;
 
-#ifdef __ANDROID__
+#ifdef FNN_MOBILE
+    #ifdef FNN_IOS
+    sf::Text hdr(font_, "IPHONE / IPAD TOUCH CONTROLS", 28);
+#else
     sf::Text hdr(font_, "ANDROID TOUCH CONTROLS", 28);
+#endif
     hdr.setFillColor(sf::Color(245, 225, 225));
     hdr.setPosition({60.f, 28.f});
     window_.draw(hdr);
@@ -2648,7 +2652,7 @@ void Game::renderSettings() {
         window_.draw(pct);
     }
 
-#ifndef __ANDROID__
+#ifndef FNN_MOBILE
     {
         bool sel = (settingsRow_ == 6);
         sf::Text dm(monoFont_, std::string(sel ? "> " : "  ") + "DISPLAY MODE [F11]  :  " + getDisplayModeLabel(), 17);
@@ -2661,7 +2665,7 @@ void Game::renderSettings() {
         bool sel = (settingsRow_ == 7);
         std::ostringstream ss;
         ss << std::fixed << std::setprecision(2) << mouseSens_;
-        #ifdef __ANDROID__
+        #ifdef FNN_MOBILE
         sf::Text ms(monoFont_, std::string(sel ? "> " : "  ") + "TOUCH SENSITIVITY   :  " + ss.str(), 17);
 #else
         sf::Text ms(monoFont_, std::string(sel ? "> " : "  ") + "MOUSE SENSITIVITY   :  " + ss.str(), 17);
@@ -2718,7 +2722,7 @@ void Game::renderSettings() {
         bt.setPosition({btnBackRect_.position.x + 22.f, btnBackRect_.position.y + 10.f});
         window_.draw(bt);
     }
-    #ifdef __ANDROID__
+    #ifdef FNN_MOBILE
     sf::Text hint(monoFont_, "DRAG SLIDERS OR TAP OPTIONS TO ADJUST   |   TAP < BACK TO SAVE", 16);
 #else
     sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or DRAG SLIDER] ADJUST   |   [ESC] SAVE & BACK", 16);
@@ -2763,7 +2767,7 @@ void Game::renderTutorial() {
     std::string body;
     if (tutorialPage_ == 0) {
         heading = "POWER, FLASHLIGHT & BLACKOUT RECOVERY";
-#ifdef __ANDROID__
+#ifdef FNN_MOBILE
         body =
             "- Doors (tap USE / DOOR near a door button) and CAMERAS consume Power.\n"
             "- Flashlight (LIGHT button) uses a 4-bar battery. Spare batteries spawn every 3m.\n"
@@ -2786,7 +2790,7 @@ void Game::renderTutorial() {
 #endif
     } else if (tutorialPage_ == 1) {
         heading = "NIGHTMARE FREDDY  &  WITHERED BONNIE";
-#ifdef __ANDROID__
+#ifdef FNN_MOBILE
         body =
             "- NIGHTMARE FREDDY:\n"
             "  Hunts every 85 seconds and may lurk behind you. Listen for Freddles audio.\n"
@@ -2809,7 +2813,7 @@ void Game::renderTutorial() {
 #endif
     } else {
         heading = "NIGHTMARE CHICA  &  NIGHTMARE FOXY";
-#ifdef __ANDROID__
+#ifdef FNN_MOBILE
         body =
             "- NIGHTMARE CHICA:\n"
             "  Tap & hold Wind Up Music Box on CAM 6 or tap REVERSE MUSIC BOX to recall her.\n"
@@ -2862,7 +2866,7 @@ void Game::renderTutorial() {
     drawTutorialBtn(tutorialPrevRect_, "<  PREV", tutorialPage_ > 0);
     drawTutorialBtn(tutorialNextRect_, "NEXT  >", tutorialPage_ < 2);
 
-    #ifdef __ANDROID__
+    #ifdef FNN_MOBILE
     sf::Text nav(monoFont_, "TAP PREV / NEXT TO SWITCH PAGE   |   TAP < BACK FOR MENU", 16);
 #else
     sf::Text nav(monoFont_, "[LEFT / RIGHT] SWITCH PAGE   |   [ESC] BACK TO MAIN MENU", 16);
@@ -2956,7 +2960,7 @@ void Game::renderCustomNight() {
                       customStartRect_.position.y + 10.f});
     window_.draw(sTxt);
 
-    #ifdef __ANDROID__
+    #ifdef FNN_MOBILE
     sf::Text hint(monoFont_, "TAP - / + TO ADJUST DIFFICULTY   |   TAP START NIGHT   |   TAP < BACK", 15);
 #else
     sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or +/-] ADJUST   |   [ENTER] START   |   [ESC] BACK", 15);
@@ -3107,7 +3111,7 @@ void Game::renderHUD() {
             }
         }
 
-#ifndef __ANDROID__
+#ifndef FNN_MOBILE
         if (!mouseLocked_) {
             sf::Text ml(monoFont_, "CURSOR UNLOCKED - PRESS [L] OR [TAB] TO LOCK AIM", 14);
             ml.setFillColor(sf::Color(255, 185, 95));
@@ -3116,7 +3120,7 @@ void Game::renderHUD() {
         }
 #endif
     }
-#ifdef __ANDROID__
+#ifdef FNN_MOBILE
     renderTouchHUD();
 #endif
 }
@@ -3130,7 +3134,7 @@ std::string Game::getDeathTip() const {
         }},
         {{
             "TIP: Monitor Bonnie's Stage Indicator on the security camera feed (Stage 1 to 4).",
-            #ifdef __ANDROID__
+            #ifdef FNN_MOBILE
             "TIP: Shock Bonnie on CAM 5 only when he reaches Stage 4 and your light flickers.",
 #else
             "TIP: Shock Bonnie on CAM 5 [X] only when he reaches Stage 4 and your light flickers.",
@@ -3139,7 +3143,7 @@ std::string Game::getDeathTip() const {
         }},
         {{
             "TIP: Turn OFF your flashlight within 2.0s if you shine it on Chica while she roams.",
-            #ifdef __ANDROID__
+            #ifdef FNN_MOBILE
             "TIP: Use REVERSE MUSIC BOX on CAM 6 to recall Chica back to the Kitchen.",
 #else
             "TIP: Use REVERSE MUSIC BOX [V] on CAM 6 to recall Chica back to the Kitchen.",
@@ -3148,7 +3152,7 @@ std::string Game::getDeathTip() const {
         }},
         {{
             "TIP: Watch Pirate Cove (CAM 1C) - when curtains open fully, Foxy is about to sprint.",
-            #ifdef __ANDROID__
+            #ifdef FNN_MOBILE
             "TIP: Close the Left Door at the door panel before Nightmare Foxy reaches the Office.",
 #else
             "TIP: Shut the Left Door [E] at the door panel before Nightmare Foxy reaches the Office.",
@@ -3157,7 +3161,7 @@ std::string Game::getDeathTip() const {
         }}
     }};
     if (killerIdx_ == 4) {
-        #ifdef __ANDROID__
+        #ifdef FNN_MOBILE
         return "TIP: Close the Left Door if Nightmare Cupcake slips out of the Dining Area!";
 #else
         return "TIP: Close the Left Door [E] if Nightmare Cupcake slips out of the Dining Area!";
@@ -3424,7 +3428,7 @@ void Game::handlePrimaryPress(sf::Vector2f uiPos) {
             }
         }
         if (!hitSlider) {
-#ifndef __ANDROID__
+#ifndef FNN_MOBILE
             if (uiPos.y >= 420.f && uiPos.y <= 454.f) {
                 settingsRow_ = 6;
                 applyDisplayMode(static_cast<DisplayMode>((static_cast<int>(displayMode_) + 1) % 3));

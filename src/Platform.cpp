@@ -1,6 +1,8 @@
 #include "Platform.h"
 
 #include <SFML/System/FileInputStream.hpp>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 
 #ifdef __ANDROID__
@@ -9,7 +11,29 @@
 #include <android/native_activity.h>
 #endif
 
+#ifdef FNN_IOS
+#include <CoreFoundation/CoreFoundation.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#endif
+
 namespace fnn {
+
+void initPlatformPaths() {
+#ifdef FNN_IOS
+    CFBundleRef mainBundle = CFBundleGetMainBundle();
+    if (mainBundle) {
+        CFURLRef resourcesURL = CFBundleCopyResourcesDirectoryURL(mainBundle);
+        if (resourcesURL) {
+            char path[4096] = {};
+            if (CFURLGetFileSystemRepresentation(resourcesURL, TRUE, reinterpret_cast<UInt8*>(path), sizeof(path))) {
+                chdir(path);
+            }
+            CFRelease(resourcesURL);
+        }
+    }
+#endif
+}
 
 std::string getWritablePath(const std::string& filename) {
 #ifdef __ANDROID__
@@ -20,6 +44,16 @@ std::string getWritablePath(const std::string& filename) {
         return base + filename;
     }
     return "/data/local/tmp/" + filename;
+#elif defined(FNN_IOS)
+    const char* home = std::getenv("HOME");
+    if (home && home[0] != '\0') {
+        std::string docs(home);
+        if (docs.back() != '/') docs.push_back('/');
+        docs += "Documents/";
+        mkdir(docs.c_str(), 0755);
+        return docs + filename;
+    }
+    return filename;
 #else
     return filename;
 #endif
@@ -28,6 +62,8 @@ std::string getWritablePath(const std::string& filename) {
 void logLine(const std::string& msg) {
 #ifdef __ANDROID__
     __android_log_print(ANDROID_LOG_INFO, "FNAF3D", "%s", msg.c_str());
+#elif defined(FNN_IOS)
+    std::fprintf(stderr, "[FNAF3D] %s\n", msg.c_str());
 #endif
     std::ofstream out(getWritablePath("crash_log.txt"), std::ios::app);
     if (out.is_open()) {

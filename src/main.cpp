@@ -28,6 +28,7 @@ LONG WINAPI fnnUnhandledExceptionFilter(EXCEPTION_POINTERS* info) {
 } // namespace
 
 int main() {
+    fnn::initPlatformPaths();
 #ifdef _WIN32
     char exePath[MAX_PATH] = {};
     if (GetModuleFileNameA(nullptr, exePath, MAX_PATH) > 0) {

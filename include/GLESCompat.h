@@ -1,9 +1,24 @@
 #pragma once
 
-#if defined(__ANDROID__) || defined(FNN_USE_GLES)
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE && !defined(FNN_IOS)
+#define FNN_IOS 1
+#endif
+#endif
 
+#if defined(__ANDROID__) || defined(FNN_IOS) || defined(FNN_USE_GLES)
+
+#if defined(FNN_IOS)
+#include <OpenGLES/ES1/gl.h>
+#include <OpenGLES/ES1/glext.h>
+#ifndef glBindBuffer
+// OpenGLES/ES1/gl.h already declares glBindBuffer, glDeleteBuffers, glBufferData
+#endif
+#else
 #include <GLES/gl.h>
 #include <GLES/glext.h>
+#endif
 
 #ifndef GL_QUADS
 #define GL_QUADS 0x0007

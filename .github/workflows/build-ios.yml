@@ -1,0 +1,69 @@
+name: Build FiveNightsAtNightmares (iOS IPA)
+
+on:
+  push:
+    branches: [ main, master, android ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache SFML 3.0.2 for iOS (arm64)
+        id: cache-sfml-ios
+        uses: actions/cache@v4
+        with:
+          path: /tmp/sfml-ios-install
+          key: sfml-3.0.2-ios-arm64-min14
+
+      - name: Build and Install SFML 3.0.2 for iOS (arm64)
+        if: steps.cache-sfml-ios.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch 3.0.2 https://github.com/SFML/SFML.git /tmp/sfml-src
+          cmake -S /tmp/sfml-src -B /tmp/sfml-ios-build -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+            -DCMAKE_INSTALL_PREFIX=/tmp/sfml-ios-install \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DSFML_BUILD_NETWORK=OFF \
+            -DSFML_BUILD_EXAMPLES=OFF \
+            -DSFML_BUILD_TEST_SUITE=OFF
+          cmake --build /tmp/sfml-ios-build --config Release --target install -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO
+
+      - name: Bake Binary .fnnm Meshes
+        run: |
+          python3 tools/bake_fnnm.py assets/models
+
+      - name: Configure & Build FiveNightsAtNightmares (.app)
+        run: |
+          cmake -S ios -B build-ios -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+            -DCMAKE_PREFIX_PATH=/tmp/sfml-ios-install
+          cmake --build build-ios --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Package Unsigned .ipa
+        run: |
+          APP_PATH="build-ios/Release-iphoneos/FiveNightsAtNightmares.app"
+          test -d "$APP_PATH"
+          rm -rf "$APP_PATH/assets"
+          cp -R assets "$APP_PATH/assets"
+          rm -f "$APP_PATH/assets/models/"*.obj
+          if [ -f assets/icon.ico ]; then
+            sips -s format png assets/icon.ico --out "$APP_PATH/AppIcon.png" -z 180 180 || true
+          fi
+          mkdir -p Payload dist-ios
+          cp -R "$APP_PATH" Payload/FiveNightsAtNightmares.app
+          zip -r -y dist-ios/FiveNightsAtNightmares-iOS.ipa Payload
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FiveNightsAtNightmares-iOS-IPA
+          path: dist-ios/FiveNightsAtNightmares-iOS.ipa
