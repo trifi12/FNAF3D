@@ -181,6 +181,7 @@ void ObjModel::loadMtlFile(const std::string& mtlPath, const std::string& objDir
             std::string fullPath = objDir + "/" + texRel;
             if (materials_[curMat].texture.loadFromFile(fullPath)) {
                 materials_[curMat].texture.setSmooth(true);
+                (void)materials_[curMat].texture.generateMipmap();
                 materials_[curMat].hasTexture = true;
             }
         }
@@ -238,6 +239,7 @@ bool ObjModel::loadFromFile(const std::string& path) {
                     if (hasTex && !texPath.empty()) {
                         if (m.texture.loadFromFile(texPath)) {
                             m.texture.setSmooth(true);
+                            (void)m.texture.generateMipmap();
                             m.hasTexture = true;
                         }
                     }

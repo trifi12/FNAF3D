@@ -68,6 +68,8 @@ Game::Game()
     if (!fontLoaded_) fontLoaded_ = font_.openFromFile("assets/fonts/DejaVuSans.ttf");
     monoLoaded_ = monoFont_.openFromFile("assets/fonts/DejaVuSansMono-Bold.ttf");
     if (!monoLoaded_) monoLoaded_ = monoFont_.openFromFile("assets/fonts/DejaVuSansMono.ttf");
+    if (fontLoaded_) font_.setSmooth(true);
+    if (monoLoaded_) monoFont_.setSmooth(true);
     if (fontLoaded_ && !monoLoaded_) {
         monoFont_ = font_;
         monoLoaded_ = true;
@@ -82,10 +84,13 @@ Game::Game()
         if (appIcon.loadFromFile("assets/textures/app_icon.png")) window_.setIcon(appIcon);
     }
 #endif
-    (void)menuBgTex_.loadFromFile("assets/textures/menu_bg.png");
+    if (menuBgTex_.loadFromFile("assets/textures/menu_bg.png")) {
+        menuBgTex_.setSmooth(true);
+    }
     discordRpc_.init();
     if (staticTex_.loadFromFile("assets/textures/static_noise.png")) {
         staticTex_.setRepeated(true);
+        staticTex_.setSmooth(true);
     }
 
     logStage("Game::loadAudio");
@@ -115,8 +120,9 @@ Game::Game()
         customPlusRects_[i] = sf::FloatRect({820.f, y}, {44.f, 38.f});
     }
 
-    logStage("Game::ready");
-    audio_.startMenuMusic();
+    logStage("Game::ready (Splash)");
+    splashTimer_ = 0.f;
+    screen_ = Screen::Splash;
 }
 
 void Game::loadSave() {
@@ -164,43 +170,49 @@ void Game::saveProgress() const {
         << (custom2020Completed_ ? 1 : 0) << "\n";
 }
 
+bool Game::isUltraSupported() const {
+    auto dm = sf::VideoMode::getDesktopMode();
+    return dm.size.x >= 1920u || dm.size.y >= 1080u;
+}
+
 void Game::loadGraphicsSettings() {
-    #ifdef FNN_MOBILE
-    applyGraphicsPreset(GraphicsQuality::Low);
-#else
     applyGraphicsPreset(GraphicsQuality::High);
-#endif
     std::ifstream in(fnn::getWritablePath("save_graphics.dat"));
     if (!in.is_open()) return;
-    int q = 2, refl = 1, bounce = 1, spec = 1, vs = 1, sf = 0;
-    if (in >> q) {
-        graphics_.quality = static_cast<GraphicsQuality>(std::clamp(q, 0, 3));
-    }
-    if (in >> refl) {
-        graphics_.floorReflection = std::clamp(refl, 0, 2);
-    }
-    if (in >> bounce) {
-        graphics_.bounceLighting = (bounce == 1);
-    }
-    if (in >> spec) {
-        graphics_.specularSheen = (spec == 1);
-    }
-    if (in >> vs) {
-        graphics_.vsync = (vs == 1);
-    }
-    if (in >> sf) {
-        graphics_.showFps = (sf == 1);
+    std::string first;
+    if (!(in >> first)) return;
+    if (first == "V2") {
+        int q = 2, refl = 1, bounce = 1, spec = 1, vs = 1, sf = 0, rs = 100;
+        if (in >> q) {
+            int maxQ = isUltraSupported() ? 3 : 2;
+            graphics_.quality = static_cast<GraphicsQuality>(std::clamp(q, 0, maxQ));
+        }
+        if (in >> refl) graphics_.floorReflection = std::clamp(refl, 0, 2);
+        if (in >> bounce) graphics_.bounceLighting = (bounce == 1);
+        if (in >> spec) graphics_.specularSheen = (spec == 1);
+        if (in >> vs) graphics_.vsync = (vs == 1);
+        if (in >> sf) graphics_.showFps = (sf == 1);
+        if (in >> rs) {
+            if (rs <= 60) graphics_.renderScalePct = 50;
+            else if (rs <= 85) graphics_.renderScalePct = 75;
+            else graphics_.renderScalePct = 100;
+        }
+    } else {
+        // Upgrade old V1 defaults to HD High/100% once
+        saveGraphicsSettings();
     }
 }
 
 void Game::saveGraphicsSettings() const {
     std::ofstream out(fnn::getWritablePath("save_graphics.dat"));
-    out << static_cast<int>(graphics_.quality) << " "
+    out << "V2 "
+        << static_cast<int>(graphics_.quality) << " "
         << std::clamp(graphics_.floorReflection, 0, 2) << " "
         << (graphics_.bounceLighting ? 1 : 0) << " "
         << (graphics_.specularSheen ? 1 : 0) << " "
         << (graphics_.vsync ? 1 : 0) << " "
-        << (graphics_.showFps ? 1 : 0) << "\n";
+        << (graphics_.showFps ? 1 : 0) << " "
+        << graphics_.renderScalePct << "\n";
 }
 
 void Game::applySyncSettings() {
@@ -209,39 +221,52 @@ void Game::applySyncSettings() {
 }
 
 void Game::applyGraphicsPreset(GraphicsQuality q) {
+    if (q == GraphicsQuality::Ultra && !isUltraSupported()) {
+        q = GraphicsQuality::High;
+    }
     graphics_.quality = q;
     switch (q) {
         case GraphicsQuality::Low:
             graphics_.floorReflection = 0;
             graphics_.bounceLighting = false;
             graphics_.specularSheen = false;
+            graphics_.renderScalePct = 50;
             break;
         case GraphicsQuality::Medium:
             graphics_.floorReflection = 1;
             graphics_.bounceLighting = false;
             graphics_.specularSheen = true;
+            graphics_.renderScalePct = 75;
             break;
         case GraphicsQuality::High:
             graphics_.floorReflection = 1;
             graphics_.bounceLighting = true;
             graphics_.specularSheen = true;
+            graphics_.renderScalePct = 100;
             break;
         case GraphicsQuality::Ultra:
             graphics_.floorReflection = 2;
             graphics_.bounceLighting = true;
             graphics_.specularSheen = true;
+            graphics_.renderScalePct = 100;
             break;
     }
 }
 
 std::string Game::getGraphicsQualityLabel() const {
     switch (graphics_.quality) {
-        case GraphicsQuality::Low: return "LOW";
-        case GraphicsQuality::Medium: return "MEDIUM";
-        case GraphicsQuality::High: return "HIGH (RT-STYLE)";
-        case GraphicsQuality::Ultra: return "ULTRA (RT-STYLE)";
+        case GraphicsQuality::Low: return "PERFORMANCE";
+        case GraphicsQuality::Medium: return "BALANCED";
+        case GraphicsQuality::High: return "HIGH (HD)";
+        case GraphicsQuality::Ultra: return "ULTRA (RETINA)";
     }
-    return "HIGH";
+    return "HIGH (HD)";
+}
+
+std::string Game::getRenderScaleLabel() const {
+    if (graphics_.renderScalePct == 50) return "50% (PERFORMANCE)";
+    if (graphics_.renderScalePct == 75) return "75% (BALANCED)";
+    return "100% (NATIVE HD)";
 }
 
 std::string Game::getReflectionLabel() const {
@@ -355,6 +380,25 @@ std::string Game::getDisplayModeLabel() const {
     return "FULLSCREEN";
 }
 
+void Game::enterPause() {
+    if (screen_ != Screen::Playing) return;
+    screen_ = Screen::Paused;
+    touchJoyId_ = -1;
+    touchLookId_ = -1;
+    touchSprintId_ = -1;
+    touchMoveVec_ = {0.f, 0.f};
+    touchSprint_ = false;
+    audio_.pauseGameplayAudio();
+    setMouseLocked(false);
+}
+
+void Game::resumeFromPause() {
+    if (screen_ != Screen::Paused) return;
+    screen_ = Screen::Playing;
+    audio_.resumeGameplayAudio();
+    setMouseLocked(!cameras_.isOpen());
+}
+
 void Game::returnToMainMenu() {
     freddyRedOverlayAlpha_ = 0.f;
     audio_.stopLoopingEntitySounds();
@@ -363,6 +407,8 @@ void Game::returnToMainMenu() {
     audio_.stopJumpscare();
     audio_.stopVoiceLine();
     gameOverVoiceActive_ = false;
+    gameOverPressedBtn_ = -1;
+    gameOverActionLocked_ = false;
     audio_.stopMusicBox();
     audio_.stopAmbient();
     audio_.setPowerOutageAudioMode(false);
@@ -615,9 +661,9 @@ void Game::processEvents() {
                     saveGraphicsSettings();
                     screen_ = Screen::MainMenu;
                 } else if (kp->code == sf::Keyboard::Key::Up || kp->code == sf::Keyboard::Key::W) {
-                    settingsRow_ = (settingsRow_ + 12) % 13;
+                    settingsRow_ = (settingsRow_ + 13) % 14;
                 } else if (kp->code == sf::Keyboard::Key::Down || kp->code == sf::Keyboard::Key::S) {
-                    settingsRow_ = (settingsRow_ + 1) % 13;
+                    settingsRow_ = (settingsRow_ + 1) % 14;
                 } else if (kp->code == sf::Keyboard::Key::Left || kp->code == sf::Keyboard::Key::A) {
                     if (settingsRow_ < 6) {
                         *ptrs[settingsRow_] = std::max(0.f, *ptrs[settingsRow_] - 5.f);
@@ -629,20 +675,24 @@ void Game::processEvents() {
                     } else if (settingsRow_ == 7) {
                         mouseSens_ = std::max(0.05f, mouseSens_ - 0.02f);
                     } else if (settingsRow_ == 8) {
-                        int nextQ = (static_cast<int>(graphics_.quality) + 3) % 4;
+                        int maxQ = isUltraSupported() ? 4 : 3;
+                        int nextQ = (static_cast<int>(graphics_.quality) + maxQ - 1) % maxQ;
                         applyGraphicsPreset(static_cast<GraphicsQuality>(nextQ));
                         saveGraphicsSettings();
                     } else if (settingsRow_ == 9) {
-                        graphics_.floorReflection = (graphics_.floorReflection + 2) % 3;
+                        graphics_.renderScalePct = (graphics_.renderScalePct == 100) ? 75 : (graphics_.renderScalePct == 75 ? 50 : 100);
                         saveGraphicsSettings();
                     } else if (settingsRow_ == 10) {
-                        graphics_.bounceLighting = !graphics_.bounceLighting;
+                        graphics_.floorReflection = (graphics_.floorReflection + 2) % 3;
                         saveGraphicsSettings();
                     } else if (settingsRow_ == 11) {
+                        graphics_.bounceLighting = !graphics_.bounceLighting;
+                        saveGraphicsSettings();
+                    } else if (settingsRow_ == 12) {
                         graphics_.vsync = !graphics_.vsync;
                         applySyncSettings();
                         saveGraphicsSettings();
-                    } else if (settingsRow_ == 12) {
+                    } else if (settingsRow_ == 13) {
                         graphics_.showFps = !graphics_.showFps;
                         saveGraphicsSettings();
                     }
@@ -657,20 +707,24 @@ void Game::processEvents() {
                     } else if (settingsRow_ == 7 && kp->code != sf::Keyboard::Key::Enter) {
                         mouseSens_ = std::min(0.40f, mouseSens_ + 0.02f);
                     } else if (settingsRow_ == 8) {
-                        int nextQ = (static_cast<int>(graphics_.quality) + 1) % 4;
+                        int maxQ = isUltraSupported() ? 4 : 3;
+                        int nextQ = (static_cast<int>(graphics_.quality) + 1) % maxQ;
                         applyGraphicsPreset(static_cast<GraphicsQuality>(nextQ));
                         saveGraphicsSettings();
                     } else if (settingsRow_ == 9) {
-                        graphics_.floorReflection = (graphics_.floorReflection + 1) % 3;
+                        graphics_.renderScalePct = (graphics_.renderScalePct == 50) ? 75 : (graphics_.renderScalePct == 75 ? 100 : 50);
                         saveGraphicsSettings();
                     } else if (settingsRow_ == 10) {
-                        graphics_.bounceLighting = !graphics_.bounceLighting;
+                        graphics_.floorReflection = (graphics_.floorReflection + 1) % 3;
                         saveGraphicsSettings();
                     } else if (settingsRow_ == 11) {
+                        graphics_.bounceLighting = !graphics_.bounceLighting;
+                        saveGraphicsSettings();
+                    } else if (settingsRow_ == 12) {
                         graphics_.vsync = !graphics_.vsync;
                         applySyncSettings();
                         saveGraphicsSettings();
-                    } else if (settingsRow_ == 12) {
+                    } else if (settingsRow_ == 13) {
                         graphics_.showFps = !graphics_.showFps;
                         saveGraphicsSettings();
                     }
@@ -685,8 +739,7 @@ void Game::processEvents() {
                 }
             } else if (screen_ == Screen::Playing) {
                 if (kp->code == sf::Keyboard::Key::Escape) {
-                    screen_ = Screen::Paused;
-                    setMouseLocked(false);
+                    enterPause();
                 } else if (kp->code == sf::Keyboard::Key::L || kp->code == sf::Keyboard::Key::Tab) {
                     setMouseLocked(!mouseLocked_);
                 } else if (kp->code == sf::Keyboard::Key::F) {
@@ -842,16 +895,19 @@ void Game::processEvents() {
                 }
             } else if (screen_ == Screen::Paused) {
                 if (kp->code == sf::Keyboard::Key::Escape) {
-                    screen_ = Screen::Playing;
-                    setMouseLocked(!cameras_.isOpen());
+                    resumeFromPause();
                 } else if (kp->code == sf::Keyboard::Key::Q) {
                     returnToMainMenu();
                 }
             } else if (screen_ == Screen::GameOver) {
-                if (!gameOverVoiceActive_) {
+                if (!gameOverActionLocked_) {
                     if (kp->code == sf::Keyboard::Key::Enter || kp->code == sf::Keyboard::Key::R) {
+                        gameOverActionLocked_ = true;
+                        audio_.stopVoiceLine();
+                        audio_.stopJumpscare();
                         beginNightWithIntro(currentNight_, isCustomNight_);
                     } else if (kp->code == sf::Keyboard::Key::Escape) {
+                        gameOverActionLocked_ = true;
                         returnToMainMenu();
                     }
                 }
@@ -974,6 +1030,10 @@ void Game::processEvents() {
         if (const auto* mr = event->getIf<sf::Event::MouseButtonReleased>()) {
             if (mr->button == sf::Mouse::Button::Left) {
                 draggingSlider_ = false;
+                sf::Vector2f uiPos = window_.mapPixelToCoords(mr->position, uiView_);
+                if (screen_ != Screen::Playing) {
+                    handlePrimaryRelease(uiPos);
+                }
             }
         }
 
@@ -993,8 +1053,7 @@ void Game::processEvents() {
             touchSprint_ = false;
             draggingSlider_ = false;
             if (screen_ == Screen::Playing) {
-                screen_ = Screen::Paused;
-                setMouseLocked(false);
+                enterPause();
             }
         }
         if (event->is<sf::Event::FocusGained>()) {
@@ -1008,13 +1067,7 @@ void Game::processEvents() {
             sf::Vector2f uiPos = window_.mapPixelToCoords(tb->position, uiView_);
             if (screen_ == Screen::Playing) {
                 if (btnPauseRect_.contains(uiPos)) {
-                    screen_ = Screen::Paused;
-                    touchJoyId_ = -1;
-                    touchLookId_ = -1;
-                    touchSprintId_ = -1;
-                    touchMoveVec_ = {0.f, 0.f};
-                    touchSprint_ = false;
-                    setMouseLocked(false);
+                    enterPause();
                 } else if (cameras_.isOpen()) {
                     if (btnCamCloseRect_.contains(uiPos)) {
                         triggerCameraToggleAction();
@@ -1112,6 +1165,10 @@ void Game::processEvents() {
         }
 
         if (const auto* te = event->getIf<sf::Event::TouchEnded>()) {
+            sf::Vector2f uiPos = window_.mapPixelToCoords(te->position, uiView_);
+            if (screen_ != Screen::Playing) {
+                handlePrimaryRelease(uiPos);
+            }
             int fid = static_cast<int>(te->finger);
             if (fid == touchJoyId_) {
                 touchJoyId_ = -1;
@@ -1130,10 +1187,21 @@ void Game::processEvents() {
 }
 
 void Game::update(float dt) {
-    elapsed_ += dt;
-    audio_.update(dt);
-    flashlightCooldown_ = std::max(0.f, flashlightCooldown_ - dt);
-    flashlightMalfunctionTimer_ = std::max(0.f, flashlightMalfunctionTimer_ - dt);
+    if (screen_ != Screen::Paused) {
+        elapsed_ += dt;
+        audio_.update(dt);
+        flashlightCooldown_ = std::max(0.f, flashlightCooldown_ - dt);
+        flashlightMalfunctionTimer_ = std::max(0.f, flashlightMalfunctionTimer_ - dt);
+    }
+
+    if (screen_ == Screen::Splash) {
+        splashTimer_ += dt;
+        if (splashTimer_ >= kSplashDuration) {
+            screen_ = Screen::MainMenu;
+            audio_.startMenuMusic();
+        }
+        return;
+    }
 
     if (screen_ == Screen::MainMenu || screen_ == Screen::PreNightIntro ||
         screen_ == Screen::Settings || screen_ == Screen::Tutorial ||
@@ -1399,15 +1467,18 @@ void Game::update(float dt) {
         audio_.updatePlayerFootsteps(false, false, false, false);
         jumpscareTimer_ -= dt;
         if (jumpscareTimer_ <= 0.f) {
-            audio_.startJumpscareFadeOut(1.35f);
+            audio_.stopLoopingEntitySounds();
+            audio_.stopCameraAmbience();
+            audio_.stopDoorSounds();
+            audio_.stopMusicBox();
+            audio_.stopAmbient();
+            audio_.setPowerOutageAudioMode(false);
+            audio_.startJumpscareFadeOut(0.95f);
+            gameOverPressedBtn_ = -1;
+            gameOverActionLocked_ = false;
             screen_ = Screen::GameOver;
             setMouseLocked(false);
-            std::uniform_real_distribution<float> voiceRoll(0.f, 1.f);
-            if (voiceRoll(rng_) < 0.20f) {
-                gameOverVoiceActive_ = audio_.playVoiceLine(killerIdx_);
-            } else {
-                gameOverVoiceActive_ = false;
-            }
+            gameOverVoiceActive_ = audio_.playVoiceLine(killerIdx_);
         }
         return;
     }
@@ -1791,10 +1862,48 @@ void Game::update(float dt) {
 void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode) {
     static bool s_logged3D = false;
     if (!s_logged3D) { logStage("Game::render3DWorld(first)"); s_logged3D = true; }
+
+    auto winSz = window_.getSize();
+    bool useScaledRT = (graphics_.renderScalePct < 100);
+    if (useScaledRT) {
+        unsigned int rtW = std::max(320u, (winSz.x * static_cast<unsigned int>(graphics_.renderScalePct)) / 100u);
+        unsigned int rtH = std::max(180u, (winSz.y * static_cast<unsigned int>(graphics_.renderScalePct)) / 100u);
+        if (worldRT_.getSize().x != rtW || worldRT_.getSize().y != rtH) {
+            sf::ContextSettings rtCtx;
+            rtCtx.depthBits = 24;
+            rtCtx.stencilBits = 0;
+            rtCtx.antiAliasingLevel = 0;
+            if (!worldRT_.resize({rtW, rtH}, rtCtx)) {
+                useScaledRT = false;
+            } else {
+                worldRT_.setSmooth(true);
+            }
+        }
+        if (useScaledRT && worldRT_.setActive(true)) {
+            render3DSceneBody(rtW, rtH, camPos, camYaw, camPitch, fovDeg, useFlashlight, cameraLightMode);
+            worldRT_.display();
+            (void)window_.setActive(true);
+            window_.resetGLStates();
+            window_.setView(uiView_);
+            sf::Sprite rtSprite(worldRT_.getTexture());
+            rtSprite.setScale({1280.f / static_cast<float>(rtW), 720.f / static_cast<float>(rtH)});
+            window_.draw(rtSprite);
+            return;
+        }
+        (void)window_.setActive(true);
+    }
+
     window_.pushGLStates();
     unbindSfmlGLState();
+    render3DSceneBody(winSz.x, winSz.y, camPos, camYaw, camPitch, fovDeg, useFlashlight, cameraLightMode);
+    unbindSfmlGLState();
+    window_.popGLStates();
+    window_.resetGLStates();
+    window_.setView(uiView_);
+}
 
-    auto sz = window_.getSize();
+void Game::render3DSceneBody(unsigned int targetW, unsigned int targetH, sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode) {
+    sf::Vector2u sz{targetW, targetH};
     glViewport(0, 0, static_cast<GLsizei>(sz.x), static_cast<GLsizei>(sz.y));
     if (powerOutage_) {
         glClearColor(0.001f, 0.001f, 0.002f, 1.f);
@@ -1926,7 +2035,9 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     };
 
     if (!s_loggedSteps) logStage("render3DWorld::world");
-    if (graphics_.floorReflection > 0) {
+    GLint stencilBits = 0;
+    glGetIntegerv(GL_STENCIL_BITS, &stencilBits);
+    if (graphics_.floorReflection > 0 && stencilBits > 0) {
         // 1. Mark floor pixels in stencil buffer
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glDepthMask(GL_FALSE);
@@ -1998,16 +2109,14 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
-    unbindSfmlGLState();
-    window_.popGLStates();
-    window_.resetGLStates();
-    window_.setView(uiView_);
 }
 
 void Game::render() {
     window_.clear(sf::Color(5, 5, 8));
 
-    if (screen_ == Screen::MainMenu) {
+    if (screen_ == Screen::Splash) {
+        renderSplash();
+    } else if (screen_ == Screen::MainMenu) {
         renderMainMenu();
     } else if (screen_ == Screen::PreNightIntro) {
         renderPreNightIntro();
@@ -2077,20 +2186,30 @@ void Game::render() {
             window_.draw(pTitle);
 
             #ifdef FNN_MOBILE
-            sf::Text pResume(monoFont_, "RESUME", 22);
-            pResume.setFillColor(sf::Color(160, 235, 165));
-            pResume.setPosition({585.f, 380.f});
-            window_.draw(pResume);
-            sf::Text pMenu(monoFont_, "MAIN MENU", 22);
-            pMenu.setFillColor(sf::Color(235, 150, 150));
-            pMenu.setPosition({565.f, 420.f});
-            window_.draw(pMenu);
-            sf::Text pSub(monoFont_, "TAP AN OPTION TO CONTINUE", 16);
+            auto drawPauseBtn = [&](const sf::FloatRect& r, const std::string& lbl, sf::Color fill, sf::Color border, sf::Color txtCol) {
+                sf::RectangleShape box(r.size);
+                box.setPosition(r.position);
+                box.setFillColor(fill);
+                box.setOutlineThickness(2.f);
+                box.setOutlineColor(border);
+                window_.draw(box);
+                sf::Text tx(font_, lbl, 22);
+                tx.setFillColor(txtCol);
+                sf::FloatRect tb = tx.getLocalBounds();
+                tx.setPosition({r.position.x + (r.size.x - tb.size.x) * 0.5f - tb.position.x,
+                                r.position.y + (r.size.y - tb.size.y) * 0.5f - tb.position.y});
+                window_.draw(tx);
+            };
+            drawPauseBtn(btnPauseResumeRect_, "RESUME", sf::Color(24, 62, 34, 235), sf::Color(125, 235, 145), sf::Color(230, 255, 235));
+            drawPauseBtn(btnPauseMenuRect_, "MAIN MENU", sf::Color(68, 22, 26, 235), sf::Color(235, 125, 130), sf::Color(255, 230, 230));
+            sf::Text pSub(monoFont_, "GAME & AUDIO PAUSED  |  TAP AN OPTION", 17);
+            sf::FloatRect psb = pSub.getLocalBounds();
+            pSub.setPosition({(1280.f - psb.size.x) * 0.5f - psb.position.x, 325.f});
 #else
             sf::Text pSub(monoFont_, "[ESC] RESUME    |    [Q] RETURN TO MAIN MENU    |    [F11] DISPLAY MODE", 18);
+            pSub.setPosition({260.f, 330.f});
 #endif
             pSub.setFillColor(sf::Color(190, 195, 205));
-            pSub.setPosition({260.f, 330.f});
             window_.draw(pSub);
         }
     } else if (screen_ == Screen::Jumpscare) {
@@ -2135,20 +2254,7 @@ void Game::render() {
     } else if (screen_ == Screen::SixAMSequence) {
         renderSixAMSequence();
     } else if (screen_ == Screen::GameOver) {
-        std::vector<std::string> goItems = {getDeathTip()};
-        if (!gameOverVoiceActive_) {
-            goItems.push_back("");
-#ifdef FNN_MOBILE
-            goItems.push_back("TAP HERE: RETRY");
-            goItems.push_back("TAP HERE: MAIN MENU");
-#else
-            goItems.push_back("[ENTER / R]  RETRY");
-            goItems.push_back("[ESC]        MAIN MENU");
-#endif
-        }
-        renderEndScreen("GAME OVER",
-                        "KILLED BY " + killerName_ + (isCustomNight_ ? " (CUSTOM NIGHT)" : (" ON NIGHT " + std::to_string(currentNight_))),
-                        goItems);
+        renderGameOverScreen();
     } else if (screen_ == Screen::NightCompleted) {
 #ifdef FNN_MOBILE
         renderEndScreen("6:00 AM", "NIGHT " + std::to_string(currentNight_) + " SURVIVED",
@@ -2180,6 +2286,53 @@ void Game::render() {
     }
 
     window_.display();
+}
+
+void Game::renderSplash() {
+    window_.setView(uiView_);
+    sf::RectangleShape bg({1280.f, 720.f});
+    bg.setFillColor(sf::Color(0, 0, 0));
+    window_.draw(bg);
+    if (!fontLoaded_) return;
+
+    float alphaStudio = 0.f;
+    float alphaCopy = 0.f;
+    if (splashTimer_ >= 0.35f && splashTimer_ < 1.05f) {
+        alphaStudio = (splashTimer_ - 0.35f) / 0.70f;
+    } else if (splashTimer_ >= 1.05f && splashTimer_ < 2.70f) {
+        alphaStudio = 1.f;
+    } else if (splashTimer_ >= 2.70f && splashTimer_ < kSplashDuration) {
+        alphaStudio = 1.f - (splashTimer_ - 2.70f) / (kSplashDuration - 2.70f);
+    }
+
+    if (splashTimer_ >= 0.75f && splashTimer_ < 1.35f) {
+        alphaCopy = (splashTimer_ - 0.75f) / 0.60f;
+    } else if (splashTimer_ >= 1.35f && splashTimer_ < 2.70f) {
+        alphaCopy = 1.f;
+    } else if (splashTimer_ >= 2.70f && splashTimer_ < kSplashDuration) {
+        alphaCopy = 1.f - (splashTimer_ - 2.70f) / (kSplashDuration - 2.70f);
+    }
+
+    auto aByte = [](float a) -> std::uint8_t {
+        return static_cast<std::uint8_t>(std::clamp(a, 0.f, 1.f) * 255.f);
+    };
+
+    if (alphaStudio > 0.005f) {
+        sf::Text studioTxt(font_, "TREETIFY STUDIOS", 52);
+        studioTxt.setFillColor(sf::Color(255, 255, 255, aByte(alphaStudio)));
+        sf::FloatRect sb = studioTxt.getLocalBounds();
+        studioTxt.setPosition({(1280.f - sb.size.x) * 0.5f - sb.position.x,
+                               315.f - sb.size.y * 0.5f - sb.position.y});
+        window_.draw(studioTxt);
+    }
+    if (alphaCopy > 0.005f) {
+        sf::Text copyTxt(monoLoaded_ ? monoFont_ : font_, "(c) 2026 TREETIFY STUDIOS. ALL RIGHTS RESERVED.", 16);
+        copyTxt.setFillColor(sf::Color(215, 215, 215, aByte(alphaCopy)));
+        sf::FloatRect cb = copyTxt.getLocalBounds();
+        copyTxt.setPosition({(1280.f - cb.size.x) * 0.5f - cb.position.x,
+                             384.f - cb.position.y * 0.5f - cb.position.y});
+        window_.draw(copyTxt);
+    }
 }
 
 void Game::renderNightIntro() {
@@ -2414,89 +2567,180 @@ void Game::renderPreNightIntro() {
 
 #ifdef FNN_MOBILE
     #ifdef FNN_IOS
-    sf::Text hdr(font_, "IPHONE / IPAD TOUCH CONTROLS", 28);
+    sf::Text hdr(font_, "IPHONE / IPAD TOUCH CONTROLS", 26);
 #else
-    sf::Text hdr(font_, "ANDROID TOUCH CONTROLS", 28);
+    sf::Text hdr(font_, "MOBILE TOUCH CONTROLS", 26);
 #endif
     hdr.setFillColor(sf::Color(245, 225, 225));
-    hdr.setPosition({60.f, 28.f});
+    hdr.setPosition({180.f, 24.f});
     window_.draw(hdr);
 
-    const std::array<std::pair<std::string, std::string>, 5> sections = {{
-        {"MOVEMENT", "Left Joystick: Walk  |  Hold Running Icon beside joystick: Sprint"},
-        {"LOOK AROUND", "Swipe right half of screen (left/right/up/down) to look around"},
-        {"FLASHLIGHT", "Tap LIGHT to toggle flashlight ON / OFF"},
-        {"CAMERAS", "Tap CAMERAS to open  |  Tap Map to switch  |  Tap CLOSE CAM to exit"},
-        {"INTERACTION", "Walk near Doors, Fuses or Batteries and tap USE / DOOR"}
+    // Back button in top-left safe area
+    {
+        sf::RectangleShape b(btnBackRect_.size);
+        b.setPosition(btnBackRect_.position);
+        b.setFillColor(sf::Color(26, 22, 30, 220));
+        b.setOutlineThickness(1.5f);
+        b.setOutlineColor(sf::Color(150, 140, 160));
+        window_.draw(b);
+        sf::Text bt(monoFont_, "< BACK", 16);
+        bt.setFillColor(sf::Color(235, 230, 235));
+        bt.setPosition({btnBackRect_.position.x + 22.f, btnBackRect_.position.y + 10.f});
+        window_.draw(bt);
+    }
+
+    struct ControlGuideItem {
+        std::string title;
+        std::string desc;
+        sf::Color accent;
+        int iconType; // 0=Joy, 1=Swipe, 2=Run, 3=Crouch, 4=Light, 5=Door, 6=Cam, 7=Pause
+    };
+    const std::array<ControlGuideItem, 8> items = {{
+        {"MOVEMENT", "Left Joystick: Move around", sf::Color(235, 190, 55), 0},
+        {"LOOK AROUND", "Swipe right side to look", sf::Color(175, 195, 230), 1},
+        {"RUN", "Hold Joystick + Hold RUN (Right)", sf::Color(85, 215, 125), 2},
+        {"CROUCH", "Tap CROUCH (Bottom-Left) to stealth", sf::Color(220, 165, 65), 3},
+        {"FLASHLIGHT", "Tap LIGHT to toggle ON / OFF", sf::Color(240, 215, 75), 4},
+        {"USE / DOOR", "Near Door/Item: Tap USE / DOOR", sf::Color(75, 195, 225), 5},
+        {"CAMERAS", "Tap CAMERAS -> Map -> CLOSE CAM", sf::Color(135, 165, 230), 6},
+        {"PAUSE", "Tap PAUSE to freeze game & audio", sf::Color(215, 125, 130), 7}
     }};
 
-    for (size_t i = 0; i < sections.size(); ++i) {
-        float y = 76.f + static_cast<float>(i) * 52.f;
-        sf::Text secT(font_, sections[i].first, 15);
-        secT.setFillColor(sf::Color(245, 95, 95));
-        secT.setPosition({60.f, y});
+    for (size_t i = 0; i < items.size(); ++i) {
+        size_t col = i / 4;
+        size_t row = i % 4;
+        float cx = (col == 0) ? 68.f : 660.f;
+        float cy = 78.f + static_cast<float>(row) * 72.f;
+
+        sf::RectangleShape card({556.f, 62.f});
+        card.setPosition({cx, cy});
+        card.setFillColor(sf::Color(16, 14, 20, 230));
+        card.setOutlineThickness(1.5f);
+        card.setOutlineColor(sf::Color(65, 55, 70));
+        window_.draw(card);
+
+        // Mini icon badge
+        sf::RectangleShape badge({44.f, 44.f});
+        badge.setPosition({cx + 10.f, cy + 9.f});
+        badge.setFillColor(sf::Color(26, 26, 36));
+        badge.setOutlineThickness(1.5f);
+        badge.setOutlineColor(items[i].accent);
+        window_.draw(badge);
+
+        float ix = cx + 32.f;
+        float iy = cy + 31.f;
+        sf::Color ic = items[i].accent;
+        if (items[i].iconType == 0) {
+            sf::CircleShape r(13.f); r.setOrigin({13.f, 13.f}); r.setPosition({ix, iy});
+            r.setFillColor(sf::Color::Transparent); r.setOutlineThickness(2.f); r.setOutlineColor(ic);
+            window_.draw(r);
+            sf::CircleShape k(5.f); k.setOrigin({5.f, 5.f}); k.setPosition({ix, iy}); k.setFillColor(ic);
+            window_.draw(k);
+        } else if (items[i].iconType == 1) {
+            sf::RectangleShape line({22.f, 3.f}); line.setOrigin({11.f, 1.5f}); line.setPosition({ix, iy});
+            line.setFillColor(ic); window_.draw(line);
+            sf::CircleShape d1(4.f); d1.setOrigin({4.f, 4.f}); d1.setPosition({ix - 10.f, iy}); d1.setFillColor(ic); window_.draw(d1);
+            sf::CircleShape d2(4.f); d2.setOrigin({4.f, 4.f}); d2.setPosition({ix + 10.f, iy}); d2.setFillColor(ic); window_.draw(d2);
+        } else if (items[i].iconType == 2) {
+            sf::CircleShape h(4.f); h.setOrigin({4.f, 4.f}); h.setPosition({ix + 4.f, iy - 11.f}); h.setFillColor(ic); window_.draw(h);
+            sf::RectangleShape b({3.f, 14.f}); b.setOrigin({1.5f, 0.f}); b.setPosition({ix + 2.f, iy - 7.f});
+            b.setRotation(sf::degrees(20.f)); b.setFillColor(ic); window_.draw(b);
+            sf::RectangleShape l({14.f, 3.f}); l.setOrigin({7.f, 1.5f}); l.setPosition({ix, iy + 9.f});
+            l.setRotation(sf::degrees(-18.f)); l.setFillColor(ic); window_.draw(l);
+        } else if (items[i].iconType == 3) {
+            sf::CircleShape h(4.f); h.setOrigin({4.f, 4.f}); h.setPosition({ix + 2.f, iy - 5.f}); h.setFillColor(ic); window_.draw(h);
+            sf::RectangleShape b({12.f, 4.f}); b.setOrigin({6.f, 2.f}); b.setPosition({ix - 1.f, iy + 3.f});
+            b.setRotation(sf::degrees(22.f)); b.setFillColor(ic); window_.draw(b);
+            sf::RectangleShape l({14.f, 3.f}); l.setOrigin({7.f, 1.5f}); l.setPosition({ix, iy + 11.f});
+            l.setFillColor(ic); window_.draw(l);
+        } else if (items[i].iconType == 4) {
+            sf::CircleShape bulb(7.f); bulb.setOrigin({7.f, 7.f}); bulb.setPosition({ix, iy - 3.f}); bulb.setFillColor(ic); window_.draw(bulb);
+            sf::RectangleShape base({8.f, 8.f}); base.setPosition({ix - 4.f, iy + 4.f}); base.setFillColor(ic); window_.draw(base);
+        } else if (items[i].iconType == 5) {
+            sf::RectangleShape dr({16.f, 24.f}); dr.setOrigin({8.f, 12.f}); dr.setPosition({ix, iy});
+            dr.setFillColor(sf::Color::Transparent); dr.setOutlineThickness(2.f); dr.setOutlineColor(ic); window_.draw(dr);
+            sf::CircleShape knob(2.5f); knob.setOrigin({2.5f, 2.5f}); knob.setPosition({ix + 4.f, iy}); knob.setFillColor(ic); window_.draw(knob);
+        } else if (items[i].iconType == 6) {
+            sf::RectangleShape cam({20.f, 14.f}); cam.setOrigin({10.f, 7.f}); cam.setPosition({ix - 2.f, iy});
+            cam.setFillColor(sf::Color::Transparent); cam.setOutlineThickness(2.f); cam.setOutlineColor(ic); window_.draw(cam);
+            sf::CircleShape rec(3.f); rec.setOrigin({3.f, 3.f}); rec.setPosition({ix + 4.f, iy - 2.f}); rec.setFillColor(sf::Color(235, 70, 70)); window_.draw(rec);
+        } else {
+            sf::RectangleShape p1({5.f, 18.f}); p1.setPosition({ix - 7.f, iy - 9.f}); p1.setFillColor(ic); window_.draw(p1);
+            sf::RectangleShape p2({5.f, 18.f}); p2.setPosition({ix + 2.f, iy - 9.f}); p2.setFillColor(ic); window_.draw(p2);
+        }
+
+        sf::Text secT(font_, items[i].title, 15);
+        secT.setFillColor(items[i].accent);
+        secT.setPosition({cx + 66.f, cy + 8.f});
         window_.draw(secT);
 
-        sf::Text descT(monoFont_, sections[i].second, 15);
+        sf::Text descT(monoFont_, items[i].desc, 14);
         descT.setFillColor(sf::Color(235, 238, 245));
-        descT.setPosition({60.f, y + 20.f});
+        descT.setPosition({cx + 66.f, cy + 31.f});
         window_.draw(descT);
     }
 
-    // Landscape phone touch layout diagram
-    const float px = 280.f, py = 356.f, pw = 640.f, ph = 310.f;
+    // Synchronized landscape phone touch layout diagram (1:1 mapped from actual HUD rects)
+    const float px = 210.f, py = 382.f, pw = 576.f, ph = 306.f;
     sf::RectangleShape phone({pw, ph});
     phone.setPosition({px, py});
-    phone.setFillColor(sf::Color(16, 18, 24));
-    phone.setOutlineThickness(3.f);
+    phone.setFillColor(sf::Color(14, 16, 22));
+    phone.setOutlineThickness(2.5f);
     phone.setOutlineColor(sf::Color(145, 155, 170));
     window_.draw(phone);
 
-    sf::CircleShape joyRing(42.f);
-    joyRing.setOrigin({42.f, 42.f});
-    joyRing.setPosition({px + 84.f, py + 215.f});
-    joyRing.setFillColor(sf::Color(35, 42, 55));
-    joyRing.setOutlineThickness(2.f);
-    joyRing.setOutlineColor(sf::Color(235, 190, 55));
-    window_.draw(joyRing);
+    auto mapRect = [&](const sf::FloatRect& r) -> sf::FloatRect {
+        float sx = pw / 1280.f;
+        float sy = ph / 720.f;
+        return sf::FloatRect({px + r.position.x * sx, py + r.position.y * sy}, {r.size.x * sx, r.size.y * sy});
+    };
 
-    sf::CircleShape joyKnob(17.f);
-    joyKnob.setOrigin({17.f, 17.f});
-    joyKnob.setPosition({px + 84.f, py + 215.f});
-    joyKnob.setFillColor(sf::Color(235, 190, 55));
-    window_.draw(joyKnob);
+    // Joystick at exact normalized position (145, 545)
+    {
+        sf::Vector2f jc{px + 145.f * (pw / 1280.f), py + 545.f * (ph / 720.f)};
+        float jr = 75.f * (pw / 1280.f);
+        sf::CircleShape joyRing(jr);
+        joyRing.setOrigin({jr, jr});
+        joyRing.setPosition(jc);
+        joyRing.setFillColor(sf::Color(35, 42, 55));
+        joyRing.setOutlineThickness(2.f);
+        joyRing.setOutlineColor(sf::Color(235, 190, 55));
+        window_.draw(joyRing);
 
-    sf::Text joyLbl(monoFont_, "MOVE", 11);
-    joyLbl.setFillColor(sf::Color(245, 245, 250));
-    joyLbl.setPosition({px + 68.f, py + 264.f});
-    window_.draw(joyLbl);
+        sf::CircleShape joyKnob(jr * 0.42f);
+        joyKnob.setOrigin({jr * 0.42f, jr * 0.42f});
+        joyKnob.setPosition(jc);
+        joyKnob.setFillColor(sf::Color(235, 190, 55));
+        window_.draw(joyKnob);
+    }
 
-    auto drawTouchTag = [&](float x, float y, float w, float h, const std::string& lbl, sf::Color col) {
-        sf::RectangleShape r({w, h});
-        r.setPosition({x, y});
+    auto drawTouchTag = [&](const sf::FloatRect& srcRect, const std::string& lbl, sf::Color col) {
+        sf::FloatRect mr = mapRect(srcRect);
+        sf::RectangleShape r(mr.size);
+        r.setPosition(mr.position);
         r.setFillColor(col);
         r.setOutlineThickness(1.5f);
         r.setOutlineColor(sf::Color(225, 230, 240));
         window_.draw(r);
-        if (!lbl.empty()) {
-            sf::Text tx(monoFont_, lbl, 11);
-            tx.setFillColor(sf::Color(250, 250, 255));
-            sf::FloatRect tb = tx.getLocalBounds();
-            tx.setPosition({x + (w - tb.size.x) * 0.5f - tb.position.x, y + (h - tb.size.y) * 0.5f - tb.position.y});
-            window_.draw(tx);
-        }
+        sf::Text tx(monoFont_, lbl, 10);
+        tx.setFillColor(sf::Color(250, 250, 255));
+        sf::FloatRect tb = tx.getLocalBounds();
+        tx.setPosition({mr.position.x + (mr.size.x - tb.size.x) * 0.5f - tb.position.x,
+                        mr.position.y + (mr.size.y - tb.size.y) * 0.5f - tb.position.y});
+        window_.draw(tx);
     };
 
-    drawTouchTag(px + 28.f, py + 114.f, 76.f, 28.f, "CROUCH", sf::Color(130, 95, 30));
-    drawTouchTag(px + 146.f, py + 190.f, 54.f, 50.f, "RUN", sf::Color(40, 105, 65));
-    drawTouchTag(px + (pw - 68.f) * 0.5f, py + 14.f, 68.f, 26.f, "PAUSE", sf::Color(40, 45, 58));
-    drawTouchTag(px + pw - 104.f, py + 126.f, 84.f, 34.f, "USE/DOOR", sf::Color(30, 115, 140));
-    drawTouchTag(px + pw - 104.f, py + 170.f, 84.f, 34.f, "CAMERAS", sf::Color(45, 55, 78));
-    drawTouchTag(px + pw - 104.f, py + 214.f, 84.f, 34.f, "LIGHT", sf::Color(150, 130, 35));
+    drawTouchTag(btnPauseRect_, "PAUSE", sf::Color(40, 45, 58));
+    drawTouchTag(btnCrouchRect_, "CROUCH", sf::Color(130, 95, 30));
+    drawTouchTag(btnSprintRect_, "RUN", sf::Color(40, 115, 68));
+    drawTouchTag(btnUseRect_, "USE/DOOR", sf::Color(30, 115, 140));
+    drawTouchTag(btnCamRect_, "CAMERAS", sf::Color(45, 55, 78));
+    drawTouchTag(btnLightRect_, "LIGHT", sf::Color(150, 130, 35));
 
-    sf::Text swipeTxt(monoFont_, "< SWIPE RIGHT SIDE TO LOOK >", 13);
-    swipeTxt.setFillColor(sf::Color(200, 210, 225));
-    swipeTxt.setPosition({px + 225.f, py + 145.f});
+    sf::Text swipeTxt(monoFont_, "< SWIPE RIGHT AREA TO LOOK >", 13);
+    swipeTxt.setFillColor(sf::Color(195, 210, 230));
+    sf::FloatRect swb = swipeTxt.getLocalBounds();
+    swipeTxt.setPosition({px + pw * 0.50f - swb.size.x * 0.5f, py + ph * 0.45f});
     window_.draw(swipeTxt);
 #else
     const std::array<std::string, 6> leftCol = {
@@ -2593,7 +2837,7 @@ void Game::renderPreNightIntro() {
 
     sf::RectangleShape goBtn(introGoRect_.size);
     goBtn.setPosition(introGoRect_.position);
-    goBtn.setFillColor(sf::Color(55, 135, 35));
+    goBtn.setFillColor(introGoPressed_ ? sf::Color(85, 185, 55) : sf::Color(55, 135, 35));
     goBtn.setOutlineThickness(2.5f);
     goBtn.setOutlineColor(sf::Color(225, 245, 220));
     window_.draw(goBtn);
@@ -2668,7 +2912,7 @@ void Game::renderSettings() {
         bool sel = (settingsRow_ == 6);
         sf::Text dm(monoFont_, std::string(sel ? "> " : "  ") + "DISPLAY MODE [F11]  :  " + getDisplayModeLabel(), 17);
         dm.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        dm.setPosition({95.f, 408.f});
+        dm.setPosition({95.f, 402.f});
         window_.draw(dm);
     }
 #endif
@@ -2682,39 +2926,46 @@ void Game::renderSettings() {
         sf::Text ms(monoFont_, std::string(sel ? "> " : "  ") + "MOUSE SENSITIVITY   :  " + ss.str(), 17);
 #endif
         ms.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        ms.setPosition({95.f, 442.f});
+        ms.setPosition({95.f, 432.f});
         window_.draw(ms);
     }
     {
         bool sel = (settingsRow_ == 8);
         sf::Text gq(monoFont_, std::string(sel ? "> " : "  ") + "GRAPHICS QUALITY    :  " + getGraphicsQualityLabel(), 17);
         gq.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        gq.setPosition({95.f, 476.f});
+        gq.setPosition({95.f, 462.f});
         window_.draw(gq);
     }
     {
         bool sel = (settingsRow_ == 9);
-        sf::Text rf(monoFont_, std::string(sel ? "> " : "  ") + "FLOOR REFLECTION    :  " + getReflectionLabel(), 17);
-        rf.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        rf.setPosition({95.f, 510.f});
-        window_.draw(rf);
+        sf::Text rr(monoFont_, std::string(sel ? "> " : "  ") + "RENDER RESOLUTION   :  " + getRenderScaleLabel(), 17);
+        rr.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
+        rr.setPosition({95.f, 492.f});
+        window_.draw(rr);
     }
     {
         bool sel = (settingsRow_ == 10);
-        sf::Text bl(monoFont_, std::string(sel ? "> " : "  ") + "RAY BOUNCE LIGHT    :  " + (graphics_.bounceLighting ? "ON" : "OFF"), 17);
-        bl.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        bl.setPosition({95.f, 544.f});
-        window_.draw(bl);
+        sf::Text rf(monoFont_, std::string(sel ? "> " : "  ") + "FLOOR REFLECTION    :  " + getReflectionLabel(), 17);
+        rf.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
+        rf.setPosition({95.f, 522.f});
+        window_.draw(rf);
     }
     {
         bool sel = (settingsRow_ == 11);
-        sf::Text vs(monoFont_, std::string(sel ? "> " : "  ") + "V-SYNC              :  " + (graphics_.vsync ? "ON" : "OFF"), 17);
-        vs.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
-        vs.setPosition({95.f, 578.f});
-        window_.draw(vs);
+        sf::Text bl(monoFont_, std::string(sel ? "> " : "  ") + "RAY BOUNCE LIGHT    :  " + (graphics_.bounceLighting ? "ON" : "OFF"), 17);
+        bl.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
+        bl.setPosition({95.f, 552.f});
+        window_.draw(bl);
     }
     {
         bool sel = (settingsRow_ == 12);
+        sf::Text vs(monoFont_, std::string(sel ? "> " : "  ") + "V-SYNC              :  " + (graphics_.vsync ? "ON" : "OFF"), 17);
+        vs.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
+        vs.setPosition({95.f, 582.f});
+        window_.draw(vs);
+    }
+    {
+        bool sel = (settingsRow_ == 13);
         sf::Text fc(monoFont_, std::string(sel ? "> " : "  ") + "FPS COUNTER         :  " + (graphics_.showFps ? "ON" : "OFF"), 17);
         fc.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
         fc.setPosition({95.f, 612.f});
@@ -3217,6 +3468,56 @@ void Game::syncDiscordPresence() {
     discordRpc_.updatePresence(details, state);
 }
 
+void Game::renderGameOverScreen() {
+    window_.setView(uiView_);
+    sf::RectangleShape bg({1280.f, 720.f});
+    bg.setFillColor(sf::Color(8, 5, 7));
+    window_.draw(bg);
+    if (!fontLoaded_) return;
+
+    sf::Text title(font_, "GAME OVER", 54);
+    title.setFillColor(sf::Color(240, 65, 65));
+    sf::FloatRect tb = title.getLocalBounds();
+    title.setPosition({(1280.f - tb.size.x) * 0.5f - tb.position.x, 145.f});
+    window_.draw(title);
+
+    std::string subStr = "KILLED BY " + killerName_ +
+                         (isCustomNight_ ? " (CUSTOM NIGHT)" : (" ON NIGHT " + std::to_string(currentNight_)));
+    sf::Text sub(monoFont_, subStr, 20);
+    sub.setFillColor(sf::Color(230, 195, 115));
+    sf::FloatRect sb = sub.getLocalBounds();
+    sub.setPosition({(1280.f - sb.size.x) * 0.5f - sb.position.x, 225.f});
+    window_.draw(sub);
+
+    sf::Text tip(monoFont_, getDeathTip(), 18);
+    tip.setFillColor(sf::Color(195, 200, 215));
+    sf::FloatRect tipB = tip.getLocalBounds();
+    tip.setPosition({(1280.f - tipB.size.x) * 0.5f - tipB.position.x, 315.f});
+    window_.draw(tip);
+
+    auto drawActionBtn = [&](const sf::FloatRect& r, const std::string& label, bool pressed, bool disabled,
+                             sf::Color normalFill, sf::Color pressFill, sf::Color border) {
+        sf::RectangleShape box(r.size);
+        box.setPosition(r.position);
+        box.setFillColor(disabled ? sf::Color(25, 25, 28) : (pressed ? pressFill : normalFill));
+        box.setOutlineThickness(2.5f);
+        box.setOutlineColor(disabled ? sf::Color(85, 85, 95) : border);
+        window_.draw(box);
+
+        sf::Text txt(font_, label, 26);
+        txt.setFillColor(disabled ? sf::Color(120, 120, 130) : sf::Color(250, 250, 255));
+        sf::FloatRect b = txt.getLocalBounds();
+        txt.setPosition({r.position.x + (r.size.x - b.size.x) * 0.5f - b.position.x,
+                         r.position.y + (r.size.y - b.size.y) * 0.5f - b.position.y});
+        window_.draw(txt);
+    };
+
+    drawActionBtn(btnGameOverRetryRect_, "[ RETRY ]", (gameOverPressedBtn_ == 0), gameOverActionLocked_,
+                  sf::Color(32, 85, 44, 240), sf::Color(55, 135, 72, 255), sf::Color(135, 235, 155));
+    drawActionBtn(btnGameOverMenuRect_, "[ MAIN MENU ]", (gameOverPressedBtn_ == 1), gameOverActionLocked_,
+                  sf::Color(85, 28, 32, 240), sf::Color(135, 48, 54, 255), sf::Color(235, 135, 140));
+}
+
 void Game::renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items) {
     window_.setView(uiView_);
     sf::RectangleShape bg({1280.f, 720.f});
@@ -3390,8 +3691,9 @@ void Game::handlePrimaryPress(sf::Vector2f uiPos) {
         }
     } else if (screen_ == Screen::PreNightIntro) {
         if (introGoRect_.contains(uiPos)) {
-            beginNightWithIntro(1, false);
+            introGoPressed_ = true;
         } else if (btnBackRect_.contains(uiPos)) {
+            introGoPressed_ = false;
             screen_ = Screen::MainMenu;
         }
     } else if (screen_ == Screen::Tutorial) {
@@ -3440,57 +3742,59 @@ void Game::handlePrimaryPress(sf::Vector2f uiPos) {
         }
         if (!hitSlider) {
 #ifndef FNN_MOBILE
-            if (uiPos.y >= 420.f && uiPos.y <= 454.f) {
+            if (uiPos.y >= 398.f && uiPos.y <= 427.f) {
                 settingsRow_ = 6;
                 applyDisplayMode(static_cast<DisplayMode>((static_cast<int>(displayMode_) + 1) % 3));
 #else
             if (false) {
 #endif
-            } else if (uiPos.y >= 440.f && uiPos.y <= 473.f) {
+            } else if (uiPos.y >= 428.f && uiPos.y <= 457.f) {
                 settingsRow_ = 7;
                 mouseSens_ += 0.04f;
                 if (mouseSens_ > 0.30f) mouseSens_ = 0.06f;
                 audio_.saveSettings();
-            } else if (uiPos.y >= 474.f && uiPos.y <= 507.f) {
+            } else if (uiPos.y >= 458.f && uiPos.y <= 487.f) {
                 settingsRow_ = 8;
-                applyGraphicsPreset(static_cast<GraphicsQuality>((static_cast<int>(graphics_.quality) + 1) % 4));
+                int maxQ = isUltraSupported() ? 4 : 3;
+                applyGraphicsPreset(static_cast<GraphicsQuality>((static_cast<int>(graphics_.quality) + 1) % maxQ));
                 saveGraphicsSettings();
-            } else if (uiPos.y >= 508.f && uiPos.y <= 541.f) {
+            } else if (uiPos.y >= 488.f && uiPos.y <= 517.f) {
                 settingsRow_ = 9;
+                graphics_.renderScalePct = (graphics_.renderScalePct == 50) ? 75 : (graphics_.renderScalePct == 75 ? 100 : 50);
+                saveGraphicsSettings();
+            } else if (uiPos.y >= 518.f && uiPos.y <= 547.f) {
+                settingsRow_ = 10;
                 graphics_.floorReflection = (graphics_.floorReflection + 1) % 3;
                 saveGraphicsSettings();
-            } else if (uiPos.y >= 542.f && uiPos.y <= 575.f) {
-                settingsRow_ = 10;
+            } else if (uiPos.y >= 548.f && uiPos.y <= 577.f) {
+                settingsRow_ = 11;
                 graphics_.bounceLighting = !graphics_.bounceLighting;
                 saveGraphicsSettings();
-            } else if (uiPos.y >= 576.f && uiPos.y <= 609.f) {
-                settingsRow_ = 11;
+            } else if (uiPos.y >= 578.f && uiPos.y <= 607.f) {
+                settingsRow_ = 12;
                 graphics_.vsync = !graphics_.vsync;
                 applySyncSettings();
                 saveGraphicsSettings();
-            } else if (uiPos.y >= 610.f && uiPos.y <= 645.f) {
-                settingsRow_ = 12;
+            } else if (uiPos.y >= 608.f && uiPos.y <= 640.f) {
+                settingsRow_ = 13;
                 graphics_.showFps = !graphics_.showFps;
                 saveGraphicsSettings();
             }
         }
     } else if (screen_ == Screen::Paused) {
-        sf::FloatRect item0({360.f, 375.f}, {560.f, 38.f});
-        sf::FloatRect item1({360.f, 415.f}, {560.f, 38.f});
-        if (item0.contains(uiPos)) {
-            screen_ = Screen::Playing;
-            setMouseLocked(!cameras_.isOpen());
-        } else if (item1.contains(uiPos)) {
+        if (btnPauseResumeRect_.contains(uiPos)) {
+            resumeFromPause();
+        } else if (btnPauseMenuRect_.contains(uiPos)) {
             returnToMainMenu();
         }
     } else if (screen_ == Screen::GameOver) {
-        if (!gameOverVoiceActive_) {
-            sf::FloatRect item0({360.f, 375.f}, {560.f, 38.f});
-            sf::FloatRect item1({360.f, 415.f}, {560.f, 38.f});
-            if (item0.contains(uiPos)) {
-                beginNightWithIntro(currentNight_, isCustomNight_);
-            } else if (item1.contains(uiPos)) {
-                returnToMainMenu();
+        if (!gameOverActionLocked_) {
+            if (btnGameOverRetryRect_.contains(uiPos)) {
+                gameOverPressedBtn_ = 0;
+            } else if (btnGameOverMenuRect_.contains(uiPos)) {
+                gameOverPressedBtn_ = 1;
+            } else {
+                gameOverPressedBtn_ = -1;
             }
         }
     } else if (screen_ == Screen::NightCompleted) {
@@ -3503,6 +3807,33 @@ void Game::handlePrimaryPress(sf::Vector2f uiPos) {
         }
     } else if (screen_ == Screen::FinalVictory) {
         returnToMainMenu();
+    }
+}
+
+void Game::handlePrimaryRelease(sf::Vector2f uiPos) {
+    if (screen_ == Screen::PreNightIntro) {
+        if (introGoPressed_ && introGoRect_.contains(uiPos)) {
+            introGoPressed_ = false;
+            beginNightWithIntro(1, false);
+        }
+        introGoPressed_ = false;
+    } else if (screen_ == Screen::GameOver) {
+        if (!gameOverActionLocked_) {
+            if (gameOverPressedBtn_ == 0 && btnGameOverRetryRect_.contains(uiPos)) {
+                gameOverActionLocked_ = true;
+                gameOverPressedBtn_ = -1;
+                audio_.stopVoiceLine();
+                audio_.stopJumpscare();
+                beginNightWithIntro(currentNight_, isCustomNight_);
+                return;
+            } else if (gameOverPressedBtn_ == 1 && btnGameOverMenuRect_.contains(uiPos)) {
+                gameOverActionLocked_ = true;
+                gameOverPressedBtn_ = -1;
+                returnToMainMenu();
+                return;
+            }
+        }
+        gameOverPressedBtn_ = -1;
     }
 }
 
@@ -3555,13 +3886,17 @@ void Game::renderTouchHUD() {
         window_.draw(stick);
     }
 
-    // Stick-figure Running Button (Hold to Run)
+    // Stick-figure Running Button (Right side above USE/DOOR, Hold to Run)
     {
+        bool joyMoving = (std::abs(touchMoveVec_.x) > 0.12f || std::abs(touchMoveVec_.y) > 0.12f);
+        bool activelyRunning = touchSprint_ && joyMoving && !touchCrouch_ && stamina_ > 5.f;
         sf::RectangleShape sBox(btnSprintRect_.size);
         sBox.setPosition(btnSprintRect_.position);
-        sBox.setFillColor(touchSprint_ ? sf::Color(42, 118, 70, 220) : sf::Color(18, 22, 28, 185));
+        sBox.setFillColor(activelyRunning ? sf::Color(42, 130, 74, 230)
+                        : (touchSprint_ ? sf::Color(35, 85, 58, 215) : sf::Color(18, 22, 28, 185)));
         sBox.setOutlineThickness(2.f);
-        sBox.setOutlineColor(touchSprint_ ? sf::Color(150, 255, 175, 240) : sf::Color(160, 180, 195, 195));
+        sBox.setOutlineColor(activelyRunning ? sf::Color(150, 255, 175, 245)
+                           : (touchSprint_ ? sf::Color(125, 215, 150, 225) : sf::Color(160, 180, 195, 195)));
         window_.draw(sBox);
 
         const float cx = btnSprintRect_.position.x + btnSprintRect_.size.x * 0.5f;
@@ -3604,16 +3939,55 @@ void Game::renderTouchHUD() {
         drawSeg(hip, {cx - 12.f, cy + 15.f}, 3.2f);
         drawSeg({cx - 12.f, cy + 15.f}, {cx - 21.f, cy + 21.f}, 3.0f);
 
-        sf::Text rLbl(monoFont_, touchSprint_ ? "RUNNING" : "HOLD RUN", 11);
+        sf::Text rLbl(monoFont_, activelyRunning ? "RUNNING" : (touchSprint_ ? "PRESSED" : "RUN"), 11);
         rLbl.setFillColor(figCol);
         sf::FloatRect rb = rLbl.getLocalBounds();
         rLbl.setPosition({cx - rb.size.x * 0.5f - rb.position.x,
                           btnSprintRect_.position.y + btnSprintRect_.size.y - 18.f});
         window_.draw(rLbl);
     }
-    drawBtn(btnCrouchRect_, touchCrouch_ ? "CROUCH: ON" : "CROUCH",
-            touchCrouch_ ? sf::Color(130, 95, 30, 205) : sf::Color(18, 22, 28, 180),
-            sf::Color(185, 165, 125, 190));
+    // Crouch Button with crouching figure icon (Bottom-left next to Joystick)
+    {
+        sf::RectangleShape cBox(btnCrouchRect_.size);
+        cBox.setPosition(btnCrouchRect_.position);
+        cBox.setFillColor(touchCrouch_ ? sf::Color(145, 102, 30, 225) : sf::Color(18, 22, 28, 185));
+        cBox.setOutlineThickness(2.f);
+        cBox.setOutlineColor(touchCrouch_ ? sf::Color(255, 215, 115, 240) : sf::Color(185, 165, 125, 190));
+        window_.draw(cBox);
+
+        const float cx = btnCrouchRect_.position.x + btnCrouchRect_.size.x * 0.5f;
+        const float cy = btnCrouchRect_.position.y + btnCrouchRect_.size.y * 0.42f;
+        const sf::Color cCol = touchCrouch_ ? sf::Color(255, 248, 225) : sf::Color(225, 220, 205);
+
+        auto drawCSeg = [&](sf::Vector2f a, sf::Vector2f b, float thick) {
+            sf::Vector2f d = b - a;
+            float len = std::hypot(d.x, d.y);
+            if (len < 0.5f) return;
+            sf::RectangleShape seg({len, thick});
+            seg.setOrigin({0.f, thick * 0.5f});
+            seg.setPosition(a);
+            seg.setRotation(sf::radians(std::atan2(d.y, d.x)));
+            seg.setFillColor(cCol);
+            window_.draw(seg);
+        };
+
+        sf::CircleShape cHead(5.5f);
+        cHead.setOrigin({5.5f, 5.5f});
+        cHead.setPosition({cx + 4.f, cy - 11.f});
+        cHead.setFillColor(cCol);
+        window_.draw(cHead);
+        drawCSeg({cx + 2.f, cy - 6.f}, {cx - 6.f, cy + 5.f}, 3.4f);   // hunched back
+        drawCSeg({cx - 6.f, cy + 5.f}, {cx + 7.f, cy + 9.f}, 3.2f);   // bent thigh
+        drawCSeg({cx + 7.f, cy + 9.f}, {cx + 4.f, cy + 20.f}, 3.0f);  // lower leg
+        drawCSeg({cx + 1.f, cy - 2.f}, {cx + 10.f, cy + 4.f}, 2.6f);  // forward arm
+
+        sf::Text cLbl(monoFont_, touchCrouch_ ? "CROUCHING" : "CROUCH", 11);
+        cLbl.setFillColor(cCol);
+        sf::FloatRect cb = cLbl.getLocalBounds();
+        cLbl.setPosition({cx - cb.size.x * 0.5f - cb.position.x,
+                          btnCrouchRect_.position.y + btnCrouchRect_.size.y - 18.f});
+        window_.draw(cLbl);
+    }
 
     bool canUse = !interactPrompt_.empty();
     drawBtn(btnUseRect_, "USE / DOOR",

@@ -27,6 +27,10 @@ bool WorldMap::loadTextures(const std::string& texDir) {
     texStage_.setRepeated(true);
     texDoor_.setRepeated(true);
     texTablecloth_.setRepeated(true);
+    for (sf::Texture* t : {&texFloor_, &texWall_, &texCeiling_, &texCurtain_, &texStage_, &texDoor_, &texTablecloth_, &texPoster_, &texOfficePhoto_}) {
+        t->setSmooth(true);
+        (void)t->generateMipmap();
+    }
     return ok;
 }
 

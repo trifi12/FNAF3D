@@ -139,6 +139,10 @@ bool AnimatronicManager::loadModelsAndTextures(const std::string& modelDir, cons
     (void)furBonnie_.loadFromFile(texDir + "/fur_bonnie.png");
     (void)furChica_.loadFromFile(texDir + "/fur_chica.png");
     (void)furFoxy_.loadFromFile(texDir + "/fur_foxy.png");
+    for (sf::Texture* t : {&furFreddy_, &furBonnie_, &furChica_, &furFoxy_}) {
+        t->setSmooth(true);
+        (void)t->generateMipmap();
+    }
     return ok;
 }
 

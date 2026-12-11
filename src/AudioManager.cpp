@@ -96,20 +96,32 @@ bool AudioManager::loadAll(const std::string& audioDir) {
 void AudioManager::loadSettings(const std::string& path) {
     std::ifstream in(fnn::getWritablePath(path));
     if (!in.is_open()) return;
-    float m, a, mu, sf, an, mb;
-    if (in >> m >> a >> mu >> sf >> an >> mb) {
-        settings_.master = std::clamp(m, 0.f, 100.f);
-        settings_.ambience = std::clamp(a, 0.f, 100.f);
-        settings_.music = std::clamp(mu, 0.f, 100.f);
-        settings_.sfx = std::clamp(sf, 0.f, 100.f);
-        settings_.animatronic = std::clamp(an, 0.f, 100.f);
-        settings_.musicBox = std::clamp(mb, 0.f, 100.f);
+    std::string first;
+    if (!(in >> first)) return;
+    if (first == "V2") {
+        float m, a, mu, sf, an, mb;
+        if (in >> m >> a >> mu >> sf >> an >> mb) {
+            settings_.master = std::clamp(m, 0.f, 100.f);
+            settings_.ambience = std::clamp(a, 0.f, 100.f);
+            settings_.music = std::clamp(mu, 0.f, 100.f);
+            settings_.sfx = std::clamp(sf, 0.f, 100.f);
+            settings_.animatronic = std::clamp(an, 0.f, 100.f);
+            settings_.musicBox = std::clamp(mb, 0.f, 100.f);
+        }
+    } else {
+        // Migrate old quiet V1 defaults upward once while respecting master mute
+        try {
+            float m = std::stof(first);
+            settings_.master = std::clamp(m, 0.f, 100.f);
+        } catch (...) {}
+        saveSettings(path);
     }
 }
 
 void AudioManager::saveSettings(const std::string& path) const {
     std::ofstream out(fnn::getWritablePath(path));
-    out << settings_.master << " "
+    out << "V2 "
+        << settings_.master << " "
         << settings_.ambience << " "
         << settings_.music << " "
         << settings_.sfx << " "
@@ -136,7 +148,7 @@ void AudioManager::applyVolumes() {
         menuMusic_.setVolume(effectiveVolume(AudioBus::Music, 100.f));
     }
     if (ambientLoaded_) {
-        float ambBase = powerOutageMode_ ? 115.f : 72.f;
+        float ambBase = powerOutageMode_ ? 100.f : 88.f;
         ambient_.setVolume(effectiveVolume(AudioBus::Ambience, ambBase));
     }
     if (musicBoxLoaded_) {
@@ -145,11 +157,11 @@ void AudioManager::applyVolumes() {
     }
     if (musicBoxReverseLoaded_) {
         bool revAudible = musicBoxReverseActive_ && !powerOutageMode_;
-        musicBoxReverse_.setVolume(revAudible ? effectiveVolume(AudioBus::MusicBox, 118.f) : 0.f);
+        musicBoxReverse_.setVolume(revAudible ? effectiveVolume(AudioBus::MusicBox, 100.f) : 0.f);
     }
     if (camAmbienceLoaded_) {
         bool camAud = camAmbienceActive_ && !powerOutageMode_;
-        camAmbience_.setVolume(camAud ? effectiveVolume(AudioBus::Ambience, 42.f) : 0.f);
+        camAmbience_.setVolume(camAud ? effectiveVolume(AudioBus::Ambience, 62.f) : 0.f);
     }
 }
 
@@ -195,8 +207,8 @@ void AudioManager::play3D(const std::string& id, AudioBus bus, sf::Vector3f worl
     sf::Sound& snd = activeSounds_.back();
     snd.setRelativeToListener(false);
     snd.setPosition(worldPos);
-    snd.setMinDistance(2.8f);
-    snd.setAttenuation(1.05f);
+    snd.setMinDistance(3.5f);
+    snd.setAttenuation(0.85f);
     snd.setVolume(vol);
     snd.setPitch(pitch);
     snd.play();
@@ -316,10 +328,10 @@ void AudioManager::updateAnimatronicWalkAudio(int idx, bool active, bool moving,
         snd.emplace(it->second);
         snd->setLooping(true);
         snd->setRelativeToListener(false);
-        snd->setMinDistance(4.5f);
-        snd->setAttenuation(0.50f);
+        snd->setMinDistance(5.0f);
+        snd->setAttenuation(0.45f);
     }
-    float baseVol = running ? 112.f : 92.f;
+    float baseVol = running ? 100.f : 92.f;
     float pitch   = running ? 1.24f : 0.94f;
     float vol = effectiveVolume(AudioBus::Animatronic, baseVol);
     snd->setPosition(pos);
@@ -338,11 +350,16 @@ bool AudioManager::playVoiceLine(int killerIdx) {
     const char* key = (killerIdx == 0) ? "voice_freddy"
                     : (killerIdx == 1) ? "voice_bonnie"
                     : (killerIdx == 2) ? "voice_chica"
-                                       : nullptr;
-    if (key == nullptr) return false; // Foxy (3) & Cupcake (4) have no voice line
+                                       : "power_down";
     auto it = buffers_.find(key);
-    if (it == buffers_.end()) return false;
-    float vol = effectiveVolume(AudioBus::Animatronic, 96.f);
+    if (it == buffers_.end()) {
+        it = buffers_.find("power_down");
+        if (it == buffers_.end()) return false;
+    }
+    float vol = effectiveVolume(AudioBus::Animatronic, 100.f);
+    if (settings_.master > 0.01f && settings_.animatronic > 0.01f) {
+        vol = std::clamp(std::max(vol, 75.f * (settings_.master / 100.f)), 0.f, 100.f);
+    }
     if (vol <= 0.2f) return false;
     voiceLineSound_.emplace(it->second);
     voiceLineSound_->setRelativeToListener(true);
@@ -370,6 +387,110 @@ void AudioManager::stopLoopingEntitySounds() {
     for (auto& s : animWalkSounds_) {
         if (s) s->stop();
     }
+}
+
+void AudioManager::pauseGameplayAudio() {
+    if (gameplayPaused_) return;
+    gameplayPaused_ = true;
+    pausedState_ = PausedAudioState{};
+
+    if (ambientLoaded_ && ambient_.getStatus() == sf::Sound::Status::Playing) {
+        ambient_.pause();
+        pausedState_.ambient = true;
+    }
+    if (musicBoxLoaded_ && musicBox_.getStatus() == sf::Sound::Status::Playing) {
+        musicBox_.pause();
+        pausedState_.musicBox = true;
+    }
+    if (musicBoxReverseLoaded_ && musicBoxReverse_.getStatus() == sf::Sound::Status::Playing) {
+        musicBoxReverse_.pause();
+        pausedState_.musicBoxReverse = true;
+    }
+    if (camAmbienceLoaded_ && camAmbience_.getStatus() == sf::Sound::Status::Playing) {
+        camAmbience_.pause();
+        pausedState_.camAmbience = true;
+    }
+    if (freddlesSound_ && freddlesSound_->getStatus() == sf::Sound::Status::Playing) {
+        freddlesSound_->pause();
+        pausedState_.freddles = true;
+    }
+    if (foxyRunSound_ && foxyRunSound_->getStatus() == sf::Sound::Status::Playing) {
+        foxyRunSound_->pause();
+        pausedState_.foxyRun = true;
+    }
+    if (camSwitchSound_ && camSwitchSound_->getStatus() == sf::Sound::Status::Playing) {
+        camSwitchSound_->pause();
+        pausedState_.camSwitch = true;
+    }
+    if (playerFootstepSound_ && playerFootstepSound_->getStatus() == sf::Sound::Status::Playing) {
+        playerFootstepSound_->pause();
+        pausedState_.playerFootstep = true;
+    }
+    for (size_t i = 0; i < doorSounds_.size(); ++i) {
+        if (doorSounds_[i] && doorSounds_[i]->getStatus() == sf::Sound::Status::Playing) {
+            doorSounds_[i]->pause();
+            pausedState_.doors[i] = true;
+        }
+    }
+    for (size_t i = 0; i < animWalkSounds_.size(); ++i) {
+        if (animWalkSounds_[i] && animWalkSounds_[i]->getStatus() == sf::Sound::Status::Playing) {
+            animWalkSounds_[i]->pause();
+            pausedState_.animWalks[i] = true;
+        }
+    }
+    for (auto& snd : activeSounds_) {
+        if (snd.getStatus() == sf::Sound::Status::Playing) {
+            snd.pause();
+        }
+    }
+}
+
+void AudioManager::resumeGameplayAudio() {
+    if (!gameplayPaused_) return;
+    gameplayPaused_ = false;
+    if (muted_) return;
+
+    applyVolumes();
+    if (pausedState_.ambient && ambientLoaded_ && ambient_.getStatus() == sf::Sound::Status::Paused) {
+        ambient_.play();
+    }
+    if (pausedState_.musicBox && musicBoxLoaded_ && musicBox_.getStatus() == sf::Sound::Status::Paused) {
+        musicBox_.play();
+    }
+    if (pausedState_.musicBoxReverse && musicBoxReverseLoaded_ && musicBoxReverse_.getStatus() == sf::Sound::Status::Paused) {
+        musicBoxReverse_.play();
+    }
+    if (pausedState_.camAmbience && camAmbienceLoaded_ && camAmbience_.getStatus() == sf::Sound::Status::Paused) {
+        camAmbience_.play();
+    }
+    if (pausedState_.freddles && freddlesSound_ && freddlesSound_->getStatus() == sf::Sound::Status::Paused) {
+        freddlesSound_->play();
+    }
+    if (pausedState_.foxyRun && foxyRunSound_ && foxyRunSound_->getStatus() == sf::Sound::Status::Paused) {
+        foxyRunSound_->play();
+    }
+    if (pausedState_.camSwitch && camSwitchSound_ && camSwitchSound_->getStatus() == sf::Sound::Status::Paused) {
+        camSwitchSound_->play();
+    }
+    if (pausedState_.playerFootstep && playerFootstepSound_ && playerFootstepSound_->getStatus() == sf::Sound::Status::Paused) {
+        playerFootstepSound_->play();
+    }
+    for (size_t i = 0; i < doorSounds_.size(); ++i) {
+        if (pausedState_.doors[i] && doorSounds_[i] && doorSounds_[i]->getStatus() == sf::Sound::Status::Paused) {
+            doorSounds_[i]->play();
+        }
+    }
+    for (size_t i = 0; i < animWalkSounds_.size(); ++i) {
+        if (pausedState_.animWalks[i] && animWalkSounds_[i] && animWalkSounds_[i]->getStatus() == sf::Sound::Status::Paused) {
+            animWalkSounds_[i]->play();
+        }
+    }
+    for (auto& snd : activeSounds_) {
+        if (snd.getStatus() == sf::Sound::Status::Paused) {
+            snd.play();
+        }
+    }
+    pausedState_ = PausedAudioState{};
 }
 
 void AudioManager::playFlashlightToggle(bool turnedOn, float baseVolume) {
@@ -476,7 +597,7 @@ void AudioManager::playJumpscare() {
     if (it == buffers_.end()) return;
     float vol = effectiveVolume(AudioBus::SFX, 100.f);
     if (settings_.master > 0.01f && settings_.sfx > 0.01f && !muted_) {
-        vol = std::clamp(85.f * (settings_.master / 100.f) * std::max(0.45f, settings_.sfx / 100.f), 0.f, 100.f);
+        vol = std::clamp(100.f * (settings_.master / 100.f) * std::max(0.65f, settings_.sfx / 100.f), 0.f, 100.f);
     }
     if (vol <= 0.01f) return;
     jumpscareSound_.emplace(it->second);
@@ -554,6 +675,7 @@ void AudioManager::startAmbient() {
 }
 
 void AudioManager::stopAmbient() {
+    gameplayPaused_ = false;
     if (ambientLoaded_ && ambient_.getStatus() != sf::Sound::Status::Stopped) {
         ambient_.stop();
     }

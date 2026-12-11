@@ -20,11 +20,11 @@ enum class AudioBus {
 
 struct AudioSettings {
     float master = 100.f;      // 0..100
-    float ambience = 35.f;     // Default 35% (FNAF 4 Ambience)
-    float music = 35.f;        // Default 35% (Menu Music / Gameplay Music)
-    float sfx = 35.f;          // Default 35% (Environmental SFX)
-    float animatronic = 65.f;  // Default 65% (Animatronic cues)
-    float musicBox = 14.f;     // Default 14% (Clear yet subtle, below ambience)
+    float ambience = 70.f;     // Clear horror ambience
+    float music = 65.f;        // Menu Music
+    float sfx = 80.f;          // Doors, cameras, flashlight, footsteps
+    float animatronic = 90.f;  // Animatronic footsteps, cues, voice lines
+    float musicBox = 40.f;     // Audible without drowning warning cues
 };
 
 class AudioManager {
@@ -36,7 +36,7 @@ public:
     void setListener(sf::Vector3f pos, float yawDeg);
     void play(const std::string& id, AudioBus bus = AudioBus::SFX, float baseVolume = 85.f, float pitch = 1.f);
     void play3D(const std::string& id, AudioBus bus, sf::Vector3f worldPos, float baseVolume = 90.f, float pitch = 1.f);
-    void playFlashlightToggle(bool turnedOn, float baseVolume = 85.f);
+    void playFlashlightToggle(bool turnedOn, float baseVolume = 90.f);
     void playCamSwitch();
     bool startDoorCloseSound(size_t doorIdx, sf::Vector3f pos);
     bool startDoorOpenSound(size_t doorIdx, sf::Vector3f pos);
@@ -58,6 +58,10 @@ public:
     void stopVoiceLine();
     void setPowerOutageAudioMode(bool out);
     void stopLoopingEntitySounds();
+
+    void pauseGameplayAudio();
+    void resumeGameplayAudio();
+    bool isGameplayAudioPaused() const { return gameplayPaused_; }
 
     void startMenuMusic();
     void ensureMenuMusicPlaying();
@@ -104,10 +108,24 @@ private:
     bool musicBoxReverseActive_ = false;
     bool powerOutageMode_ = false;
     bool muted_ = false;
+    bool gameplayPaused_ = false;
     bool jumpscareFading_ = false;
     float jumpscareFadeTimer_ = 0.f;
     float jumpscareFadeDuration_ = 1.35f;
     float jumpscareFadeStartVol_ = 0.f;
+
+    struct PausedAudioState {
+        bool ambient = false;
+        bool musicBox = false;
+        bool musicBoxReverse = false;
+        bool camAmbience = false;
+        bool freddles = false;
+        bool foxyRun = false;
+        bool camSwitch = false;
+        bool playerFootstep = false;
+        std::array<bool, 2> doors{false, false};
+        std::array<bool, 4> animWalks{false, false, false, false};
+    } pausedState_;
 
     AudioSettings settings_;
 

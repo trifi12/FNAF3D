@@ -22,15 +22,16 @@ enum class DisplayMode {
 };
 
 enum class GraphicsQuality {
-    Low = 0,
-    Medium,
-    High,
-    Ultra
+    Low = 0,     // Performance
+    Medium,      // Balanced
+    High,        // High
+    Ultra        // Ultra (if supported)
 };
 
 struct GraphicsSettings {
     GraphicsQuality quality = GraphicsQuality::High;
-    int floorReflection = 1; // 0 = OFF, 1 = SOFT, 2 = CRISP
+    int renderScalePct = 100; // 50, 75, 100
+    int floorReflection = 1;  // 0 = OFF, 1 = SOFT, 2 = CRISP
     bool bounceLighting = true;
     bool specularSheen = true;
     bool vsync = true;
@@ -38,6 +39,7 @@ struct GraphicsSettings {
 };
 
 enum class Screen {
+    Splash,
     MainMenu,
     PreNightIntro,
     NightIntro,
@@ -67,8 +69,9 @@ public:
 private:
     sf::RenderWindow window_;
     sf::View uiView_;
+    sf::RenderTexture worldRT_;
     DisplayMode displayMode_ = DisplayMode::Windowed;
-    Screen screen_ = Screen::MainMenu;
+    Screen screen_ = Screen::Splash;
 
     sf::Font font_;
     sf::Font monoFont_;
@@ -107,7 +110,7 @@ private:
     bool flashlightOn_ = true;
     float flashlightCooldown_ = 0.f;
     float flashlightMalfunctionTimer_ = 0.f;
-    static constexpr float kFlashlightDrainPerSec = 0.15f; // ~50% (2 bars) remaining at 4 AM (~340s) if left ON continuously
+    static constexpr float kFlashlightDrainPerSec = 0.15f;
     static constexpr float kBatteryAutoUseDelay = 1.50f;
     float flashlightBattery_ = 100.f;
     int flashlightPrevBars_ = 4;
@@ -133,7 +136,7 @@ private:
 
     int currentHour_ = 0; // 0..6 (12 AM .. 6 AM)
     int currentNight_ = 1;
-    int highestUnlockedNight_ = 1; // 1..6 (6 = Night 6 unlocked)
+    int highestUnlockedNight_ = 1;
     bool night5Completed_ = false;
     bool night6Completed_ = false;
     bool custom2020Completed_ = false;
@@ -141,7 +144,9 @@ private:
     bool isCustomNight_ = false;
     CustomDifficulty customDiff_{10, 10, 10, 10};
 
-    // Centralized Night Introduction transition state
+    // Centralized Night Introduction & Splash state
+    float splashTimer_ = 0.f;
+    static constexpr float kSplashDuration = 3.4f;
     int pendingNight_ = 1;
     bool pendingCustom_ = false;
     float nightIntroTimer_ = 0.f;
@@ -160,9 +165,12 @@ private:
     int deathTipCount_ = 0;
     std::string killerName_;
     bool gameOverVoiceActive_ = false;
+    int gameOverPressedBtn_ = -1;
+    bool gameOverActionLocked_ = false;
     int menuIdx_ = 0;
     int settingsRow_ = 0;
     bool draggingSlider_ = false;
+    bool introGoPressed_ = false;
     int tutorialPage_ = 0;
     int customRow_ = 0;
     std::string interactPrompt_;
@@ -176,22 +184,28 @@ private:
     std::array<sf::FloatRect, 4> customPlusRects_;
     sf::FloatRect customStartRect_{{490.f, 560.f}, {300.f, 52.f}};
 
-    // Android / Touch controls (all kept within 1280x720 safe area, zero overlap)
+    // Game Over & Pause touch/mouse buttons (zero overlap, 1-to-1 hitboxes)
+    sf::FloatRect btnGameOverRetryRect_{{250.f, 470.f}, {340.f, 86.f}};
+    sf::FloatRect btnGameOverMenuRect_{{690.f, 470.f}, {340.f, 86.f}};
+    sf::FloatRect btnPauseResumeRect_{{380.f, 380.f}, {230.f, 68.f}};
+    sf::FloatRect btnPauseMenuRect_{{670.f, 380.f}, {230.f, 68.f}};
+
+    // Mobile Touch controls (all kept within 1280x720 safe area, zero overlap)
     int touchJoyId_ = -1;
-    sf::Vector2f touchJoyOrigin_{156.f, 540.f};
-    sf::Vector2f touchJoyPos_{156.f, 540.f};
+    sf::Vector2f touchJoyOrigin_{145.f, 545.f};
+    sf::Vector2f touchJoyPos_{145.f, 545.f};
     sf::Vector2f touchMoveVec_{0.f, 0.f};
     int touchLookId_ = -1;
     sf::Vector2f touchLookLast_{0.f, 0.f};
     int touchSprintId_ = -1;
     bool touchCrouch_ = false;
     bool touchSprint_ = false;
-    sf::FloatRect btnPauseRect_{{586.f, 20.f}, {108.f, 40.f}};
-    sf::FloatRect btnCrouchRect_{{40.f, 384.f}, {116.f, 48.f}};
-    sf::FloatRect btnSprintRect_{{274.f, 502.f}, {96.f, 88.f}};
-    sf::FloatRect btnUseRect_{{1108.f, 356.f}, {132.f, 60.f}};
-    sf::FloatRect btnCamRect_{{1108.f, 432.f}, {132.f, 60.f}};
-    sf::FloatRect btnLightRect_{{1108.f, 508.f}, {132.f, 60.f}};
+    sf::FloatRect btnPauseRect_{{586.f, 24.f}, {108.f, 40.f}};
+    sf::FloatRect btnCrouchRect_{{274.f, 502.f}, {108.f, 86.f}};
+    sf::FloatRect btnSprintRect_{{1104.f, 224.f}, {116.f, 92.f}};
+    sf::FloatRect btnUseRect_{{1094.f, 344.f}, {132.f, 60.f}};
+    sf::FloatRect btnCamRect_{{1094.f, 422.f}, {132.f, 60.f}};
+    sf::FloatRect btnLightRect_{{1094.f, 500.f}, {132.f, 60.f}};
     sf::FloatRect btnCamLightRect_{{762.f, 514.f}, {136.f, 54.f}};
     sf::FloatRect btnCamCloseRect_{{762.f, 582.f}, {136.f, 54.f}};
     sf::FloatRect btnBackRect_{{36.f, 24.f}, {116.f, 42.f}};
@@ -200,6 +214,9 @@ private:
     void triggerCameraToggleAction();
     void triggerInteractAction();
     void handlePrimaryPress(sf::Vector2f uiPos);
+    void handlePrimaryRelease(sf::Vector2f uiPos);
+    void enterPause();
+    void resumeFromPause();
     void renderTouchHUD();
 
     void loadSave();
@@ -208,7 +225,9 @@ private:
     void saveGraphicsSettings() const;
     void applyGraphicsPreset(GraphicsQuality q);
     void applySyncSettings();
+    bool isUltraSupported() const;
     std::string getGraphicsQualityLabel() const;
+    std::string getRenderScaleLabel() const;
     std::string getReflectionLabel() const;
     void applyDisplayMode(DisplayMode mode);
     void setupViewport();
@@ -223,7 +242,9 @@ private:
     void processEvents();
     void update(float dt);
     void render();
+    void renderSplash();
     void render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode);
+    void render3DSceneBody(unsigned int targetW, unsigned int targetH, sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode);
     void renderMainMenu();
     void syncDiscordPresence();
     void renderPreNightIntro();
@@ -235,6 +256,7 @@ private:
     void renderCustomNight();
     void renderHUD();
     void renderSixAMSequence();
+    void renderGameOverScreen();
     void renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items);
     std::string getDisplayModeLabel() const;
     std::string getDeathTip() const;
