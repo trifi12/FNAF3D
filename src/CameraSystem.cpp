@@ -301,12 +301,17 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         sbtn.setOutlineColor(sf::Color(185, 115, 115));
         target.draw(sbtn);
 
+        #ifdef __ANDROID__
+        sf::Text slbl(font, "SHOCK BONNIE", 15);
+#else
         sf::Text slbl(font, "[X] SHOCK BONNIE", 15);
+#endif
         slbl.setFillColor(sf::Color::White);
         slbl.setPosition({shockBtnRect_.position.x + 28.f, shockBtnRect_.position.y + 9.f});
         target.draw(slbl);
     }
 
+#ifndef __ANDROID__
     if (cur.hasFlashlight) {
         bool fl = isFlashlightOn();
         sf::RectangleShape fbtn(flashBtnRect_.size);
@@ -321,6 +326,7 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         flbl.setPosition({flashBtnRect_.position.x + 14.f, flashBtnRect_.position.y + 9.f});
         target.draw(flbl);
     }
+#endif
 
     // FNAF 2-Style Music Box Winding Interface on CAM 6 (matching image_dd7f9c.png)
     if (currentCam_ == CamId::CAM_6) {
@@ -362,7 +368,11 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         wTitle.setPosition({windBtnRect_.position.x + 76.f, windBtnRect_.position.y + 10.f});
         target.draw(wTitle);
 
+        #ifdef __ANDROID__
+        sf::Text wSub(font, "tap & hold to wind", 12);
+#else
         sf::Text wSub(font, "click & hold  [or hold R]", 12);
+#endif
         wSub.setFillColor(windingActive ? sf::Color(160, 255, 175) : sf::Color(215, 225, 235));
         wSub.setPosition({windBtnRect_.position.x + 76.f, windBtnRect_.position.y + 58.f});
         target.draw(wSub);
@@ -396,7 +406,11 @@ void CameraSystem::renderOverlay(sf::RenderTarget& target,
         rBtn.setOutlineThickness(2.f);
         target.draw(rBtn);
 
+        #ifdef __ANDROID__
+        std::string rTitleStr = reverseBoxActive ? "RECALLING CHICA..." : "REVERSE MUSIC BOX";
+#else
         std::string rTitleStr = reverseBoxActive ? "RECALLING CHICA..." : "[V] REVERSE MUSIC BOX";
+#endif
         std::string rSubStr = reverseBoxActive ? "Reversed audio active - returning to Kitchen"
                             : (chicaInKitchen ? "Chica is inside the Kitchen" : "Recall Chica back to Kitchen");
         sf::Text rTitle(font, rTitleStr, 15);

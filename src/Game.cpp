@@ -395,6 +395,12 @@ void Game::finishNightSetup() {
     playerPos_ = world_.getPlayerSpawn();
     playerYaw_ = 0.f;
     playerPitch_ = 0.f;
+    touchJoyId_ = -1;
+    touchLookId_ = -1;
+    touchSprintId_ = -1;
+    touchMoveVec_ = {0.f, 0.f};
+    touchSprint_ = false;
+    touchCrouch_ = false;
     eyeHeight_ = 1.62f;
     headBob_ = 0.f;
     walkBlend_ = 0.f;
@@ -851,6 +857,7 @@ void Game::processEvents() {
             }
         }
 
+#ifndef __ANDROID__
         if (const auto* mb = event->getIf<sf::Event::MouseButtonPressed>()) {
             if (mb->button == sf::Mouse::Button::Left) {
                 sf::Vector2f uiPos = window_.mapPixelToCoords(mb->position, uiView_);
@@ -965,11 +972,14 @@ void Game::processEvents() {
                 updateSliderFromMouse(uiPos);
             }
         }
+#endif
 
         if (event->is<sf::Event::FocusLost>()) {
             touchJoyId_ = -1;
             touchLookId_ = -1;
+            touchSprintId_ = -1;
             touchMoveVec_ = {0.f, 0.f};
+            touchSprint_ = false;
             draggingSlider_ = false;
             if (screen_ == Screen::Playing) {
                 screen_ = Screen::Paused;
@@ -990,7 +1000,9 @@ void Game::processEvents() {
                     screen_ = Screen::Paused;
                     touchJoyId_ = -1;
                     touchLookId_ = -1;
+                    touchSprintId_ = -1;
                     touchMoveVec_ = {0.f, 0.f};
+                    touchSprint_ = false;
                     setMouseLocked(false);
                 } else if (cameras_.isOpen()) {
                     if (btnCamCloseRect_.contains(uiPos)) {
@@ -1029,16 +1041,20 @@ void Game::processEvents() {
                         triggerInteractAction();
                     } else if (btnCrouchRect_.contains(uiPos)) {
                         touchCrouch_ = !touchCrouch_;
-                        if (touchCrouch_) touchSprint_ = false;
+                        if (touchCrouch_) {
+                            touchSprint_ = false;
+                            touchSprintId_ = -1;
+                        }
                     } else if (btnSprintRect_.contains(uiPos)) {
-                        touchSprint_ = !touchSprint_;
-                        if (touchSprint_) touchCrouch_ = false;
-                    } else if (uiPos.x < 520.f && touchJoyId_ == -1) {
+                        touchSprintId_ = static_cast<int>(tb->finger);
+                        touchSprint_ = true;
+                        touchCrouch_ = false;
+                    } else if (uiPos.x < 500.f && uiPos.y > 160.f && touchJoyId_ == -1) {
                         touchJoyId_ = static_cast<int>(tb->finger);
-                        touchJoyOrigin_ = uiPos;
-                        touchJoyPos_ = uiPos;
+                        touchJoyOrigin_ = {std::clamp(uiPos.x, 115.f, 250.f), std::clamp(uiPos.y, 440.f, 590.f)};
+                        touchJoyPos_ = touchJoyOrigin_;
                         touchMoveVec_ = {0.f, 0.f};
-                    } else if (uiPos.x >= 520.f && touchLookId_ == -1) {
+                    } else if (uiPos.x >= 500.f && touchLookId_ == -1) {
                         touchLookId_ = static_cast<int>(tb->finger);
                         touchLookLast_ = uiPos;
                     }
@@ -1066,9 +1082,20 @@ void Game::processEvents() {
                 } else if (fid == touchLookId_) {
                     sf::Vector2f d = uiPos - touchLookLast_;
                     touchLookLast_ = uiPos;
-                    float sens = mouseSens_ * 1.45f;
-                    playerYaw_ += d.x * sens;
-                    playerPitch_ = std::clamp(playerPitch_ - d.y * sens, -78.f, 78.f);
+                    if (std::isfinite(d.x) && std::isfinite(d.y)) {
+                        float sens = mouseSens_ * 1.15f;
+                        playerYaw_ += std::clamp(d.x, -120.f, 120.f) * sens;
+                        if (playerYaw_ > 180.f) playerYaw_ -= 360.f;
+                        if (playerYaw_ < -180.f) playerYaw_ += 360.f;
+                        playerPitch_ = std::clamp(playerPitch_ - std::clamp(d.y, -120.f, 120.f) * sens, -65.f, 65.f);
+                    }
+                } else if (fid == touchSprintId_) {
+                    sf::FloatRect hit({btnSprintRect_.position.x - 18.f, btnSprintRect_.position.y - 18.f},
+                                      {btnSprintRect_.size.x + 36.f, btnSprintRect_.size.y + 36.f});
+                    if (!hit.contains(uiPos)) {
+                        touchSprint_ = false;
+                        touchSprintId_ = -1;
+                    }
                 }
             }
         }
@@ -1081,6 +1108,10 @@ void Game::processEvents() {
             }
             if (fid == touchLookId_) {
                 touchLookId_ = -1;
+            }
+            if (fid == touchSprintId_) {
+                touchSprintId_ = -1;
+                touchSprint_ = false;
             }
             draggingSlider_ = false;
         }
@@ -1100,12 +1131,14 @@ void Game::update(float dt) {
     }
 
     if (screen_ == Screen::MainMenu) {
+#ifndef __ANDROID__
         sf::Vector2f uiPos = window_.mapPixelToCoords(sf::Mouse::getPosition(window_), uiView_);
         for (size_t i = 0; i < mainMenuRects_.size(); ++i) {
             if (mainMenuRects_[i].contains(uiPos)) {
                 menuIdx_ = static_cast<int>(i);
             }
         }
+#endif
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Delete)) {
             deleteHoldTimer_ += dt;
             if (deleteHoldTimer_ >= 1.2f) {
@@ -1401,6 +1434,7 @@ void Game::update(float dt) {
         if (m.y > 3.8f) m.y = 0.3f;
     }
 
+#ifndef __ANDROID__
     if (mouseLocked_ && !cameras_.isOpen() && window_.hasFocus()) {
         sf::Vector2i center(static_cast<int>(window_.getSize().x / 2), static_cast<int>(window_.getSize().y / 2));
         sf::Vector2i mpos = sf::Mouse::getPosition(window_);
@@ -1411,6 +1445,7 @@ void Game::update(float dt) {
             sf::Mouse::setPosition(center, window_);
         }
     }
+#endif
 
     nightElapsed_ += dt;
     flashlightDropAnimTimer_ = std::max(0.f, flashlightDropAnimTimer_ - dt);
@@ -1433,8 +1468,11 @@ void Game::update(float dt) {
                       sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) ||
                       sf::Keyboard::isKeyPressed(sf::Keyboard::Key::C);
         playerCrouching = crouch;
-        float joyMag = std::hypot(touchMoveVec_.x, touchMoveVec_.y);
-        bool sprint = !crouch && (touchSprint_ || joyMag > 0.85f || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift)) && stamina_ > 5.f;
+#ifdef __ANDROID__
+        bool sprint = !crouch && touchSprint_ && stamina_ > 5.f;
+#else
+        bool sprint = !crouch && (touchSprint_ || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift)) && stamina_ > 5.f;
+#endif
         playerSprinting = sprint;
         float targetEye = crouch ? 0.95f : 1.62f;
         eyeHeight_ += (targetEye - eyeHeight_) * std::min(1.f, dt * 10.f);
@@ -1476,8 +1514,12 @@ void Game::update(float dt) {
     } else {
         walkBlend_ = 0.f;
         if (!powerOutage_ && cameras_.getCurrentCam() == CamId::CAM_6) {
+#ifndef __ANDROID__
             sf::Vector2f uiPos = window_.mapPixelToCoords(sf::Mouse::getPosition(window_), uiView_);
             bool mouseWind = sf::Mouse::isButtonPressed(sf::Mouse::Button::Left) && cameras_.isWindButtonHit(uiPos);
+#else
+            bool mouseWind = false;
+#endif
             bool touchWind = false;
             for (unsigned int ti = 0; ti < 5; ++ti) {
                 if (sf::Touch::isDown(ti)) {
@@ -1500,7 +1542,11 @@ void Game::update(float dt) {
     if (!cameras_.isOpen()) {
         for (const auto& fb : world_.getFlashlightBatteries()) {
             if (!fb.collected && std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.z) < 2.5f) {
+                #ifdef __ANDROID__
+                interactPrompt_ = "TAP USE: PICK UP BATTERY (" + fb.roomName + ")";
+#else
                 interactPrompt_ = "[E] PICK UP FLASHLIGHT BATTERY (" + fb.roomName + ")";
+#endif
                 break;
             }
         }
@@ -1509,7 +1555,11 @@ void Game::update(float dt) {
         for (const auto& b : world_.getBatteries()) {
             if (!b.collected && heldBatteries_ < 3 &&
                 std::hypot(playerPos_.x - b.x, playerPos_.y - b.z) < 2.6f) {
+                #ifdef __ANDROID__
+                interactPrompt_ = "TAP USE: PICK UP FUSE (" + b.roomName + ")";
+#else
                 interactPrompt_ = "[E] PICK UP FUSE (" + b.roomName + ")";
+#endif
                 break;
             }
         }
@@ -1517,7 +1567,11 @@ void Game::update(float dt) {
             sf::Vector2f fb = world_.getFuseBoxPos();
             if (std::hypot(playerPos_.x - fb.x, playerPos_.y - fb.y) < 2.9f) {
                 if (heldBatteries_ >= 3) {
+                    #ifdef __ANDROID__
+                    interactPrompt_ = "TAP USE: INSTALL 3 FUSES & RESTORE POWER";
+#else
                     interactPrompt_ = "[E] INSTALL ALL 3 FUSES & RESTORE POWER";
+#endif
                 } else {
                     interactPrompt_ = "NEED ALL 3 FUSES TO RESTORE POWER (" + std::to_string(heldBatteries_) + "/3)";
                 }
@@ -1533,7 +1587,11 @@ void Game::update(float dt) {
                 } else if (doors[i].state == DoorState::Opening) {
                     interactPrompt_ = doors[i].sideName + " OPENING...";
                 } else {
+                    #ifdef __ANDROID__
+                    interactPrompt_ = std::string("TAP USE: ") + (doors[i].state == DoorState::Closed ? "OPEN " : "CLOSE ") + doors[i].sideName;
+#else
                     interactPrompt_ = std::string("[E] ") + (doors[i].state == DoorState::Closed ? "OPEN " : "CLOSE ") + doors[i].sideName;
+#endif
                 }
                 break;
             }
@@ -2344,36 +2402,34 @@ void Game::renderPreNightIntro() {
     if (!fontLoaded_) return;
 
 #ifdef __ANDROID__
-    const std::array<std::string, 5> leftCol = {
-        "JOYSTICK (LEFT) - Move (Edge = Sprint)",
-        "RUN / CROUCH - Toggle Sprint / Crouch",
-        "SWIPE (RIGHT) - Look Around",
-        "USE / DOOR - Doors, Battery & Fuse",
-        "LIGHT - Flashlight ON / OFF"
-    };
-    const std::array<std::string, 5> rightCol = {
-        "CAMERAS - Open / Close Monitor",
-        "TAP CAM MAP - Switch Cameras",
-        "CAM 5: SHOCK - Shock Bonnie",
-        "CAM 6: WIND / REV - Music Box",
-        "PAUSE - Pause / Main Menu"
-    };
+    sf::Text hdr(font_, "ANDROID TOUCH CONTROLS", 28);
+    hdr.setFillColor(sf::Color(245, 225, 225));
+    hdr.setPosition({60.f, 28.f});
+    window_.draw(hdr);
 
-    for (size_t i = 0; i < leftCol.size(); ++i) {
-        sf::Text t(font_, leftCol[i], 16);
-        t.setFillColor(sf::Color(245, 245, 245));
-        t.setPosition({60.f, 72.f + static_cast<float>(i) * 44.f});
-        window_.draw(t);
-    }
-    for (size_t i = 0; i < rightCol.size(); ++i) {
-        sf::Text t(font_, rightCol[i], 16);
-        t.setFillColor(sf::Color(245, 245, 245));
-        t.setPosition({680.f, 72.f + static_cast<float>(i) * 44.f});
-        window_.draw(t);
+    const std::array<std::pair<std::string, std::string>, 5> sections = {{
+        {"MOVEMENT", "Left Joystick: Walk  |  Hold Running Icon beside joystick: Sprint"},
+        {"LOOK AROUND", "Swipe right half of screen (left/right/up/down) to look around"},
+        {"FLASHLIGHT", "Tap LIGHT to toggle flashlight ON / OFF"},
+        {"CAMERAS", "Tap CAMERAS to open  |  Tap Map to switch  |  Tap CLOSE CAM to exit"},
+        {"INTERACTION", "Walk near Doors, Fuses or Batteries and tap USE / DOOR"}
+    }};
+
+    for (size_t i = 0; i < sections.size(); ++i) {
+        float y = 76.f + static_cast<float>(i) * 52.f;
+        sf::Text secT(font_, sections[i].first, 15);
+        secT.setFillColor(sf::Color(245, 95, 95));
+        secT.setPosition({60.f, y});
+        window_.draw(secT);
+
+        sf::Text descT(monoFont_, sections[i].second, 15);
+        descT.setFillColor(sf::Color(235, 238, 245));
+        descT.setPosition({60.f, y + 20.f});
+        window_.draw(descT);
     }
 
     // Landscape phone touch layout diagram
-    const float px = 310.f, py = 360.f, pw = 620.f, ph = 300.f;
+    const float px = 280.f, py = 356.f, pw = 640.f, ph = 310.f;
     sf::RectangleShape phone({pw, ph});
     phone.setPosition({px, py});
     phone.setFillColor(sf::Color(16, 18, 24));
@@ -2381,23 +2437,23 @@ void Game::renderPreNightIntro() {
     phone.setOutlineColor(sf::Color(145, 155, 170));
     window_.draw(phone);
 
-    sf::CircleShape joyRing(44.f);
-    joyRing.setOrigin({44.f, 44.f});
-    joyRing.setPosition({px + 85.f, py + 215.f});
+    sf::CircleShape joyRing(42.f);
+    joyRing.setOrigin({42.f, 42.f});
+    joyRing.setPosition({px + 84.f, py + 215.f});
     joyRing.setFillColor(sf::Color(35, 42, 55));
     joyRing.setOutlineThickness(2.f);
     joyRing.setOutlineColor(sf::Color(235, 190, 55));
     window_.draw(joyRing);
 
-    sf::CircleShape joyKnob(18.f);
-    joyKnob.setOrigin({18.f, 18.f});
-    joyKnob.setPosition({px + 85.f, py + 215.f});
+    sf::CircleShape joyKnob(17.f);
+    joyKnob.setOrigin({17.f, 17.f});
+    joyKnob.setPosition({px + 84.f, py + 215.f});
     joyKnob.setFillColor(sf::Color(235, 190, 55));
     window_.draw(joyKnob);
 
-    sf::Text joyLbl(monoFont_, "MOVE", 12);
+    sf::Text joyLbl(monoFont_, "MOVE", 11);
     joyLbl.setFillColor(sf::Color(245, 245, 250));
-    joyLbl.setPosition({px + 68.f, py + 266.f});
+    joyLbl.setPosition({px + 68.f, py + 264.f});
     window_.draw(joyLbl);
 
     auto drawTouchTag = [&](float x, float y, float w, float h, const std::string& lbl, sf::Color col) {
@@ -2407,23 +2463,25 @@ void Game::renderPreNightIntro() {
         r.setOutlineThickness(1.5f);
         r.setOutlineColor(sf::Color(225, 230, 240));
         window_.draw(r);
-        sf::Text tx(monoFont_, lbl, 11);
-        tx.setFillColor(sf::Color(250, 250, 255));
-        sf::FloatRect tb = tx.getLocalBounds();
-        tx.setPosition({x + (w - tb.size.x) * 0.5f - tb.position.x, y + (h - tb.size.y) * 0.5f - tb.position.y});
-        window_.draw(tx);
+        if (!lbl.empty()) {
+            sf::Text tx(monoFont_, lbl, 11);
+            tx.setFillColor(sf::Color(250, 250, 255));
+            sf::FloatRect tb = tx.getLocalBounds();
+            tx.setPosition({x + (w - tb.size.x) * 0.5f - tb.position.x, y + (h - tb.size.y) * 0.5f - tb.position.y});
+            window_.draw(tx);
+        }
     };
 
-    drawTouchTag(px + 22.f, py + 92.f, 78.f, 28.f, "RUN", sf::Color(40, 105, 65));
-    drawTouchTag(px + 22.f, py + 128.f, 78.f, 28.f, "CROUCH", sf::Color(130, 95, 30));
-    drawTouchTag(px + pw - 140.f, py + 18.f, 68.f, 26.f, "PAUSE", sf::Color(40, 45, 58));
-    drawTouchTag(px + pw - 102.f, py + 135.f, 82.f, 34.f, "USE/DOOR", sf::Color(30, 115, 140));
-    drawTouchTag(px + pw - 102.f, py + 178.f, 82.f, 34.f, "CAMERAS", sf::Color(45, 55, 78));
-    drawTouchTag(px + pw - 102.f, py + 221.f, 82.f, 34.f, "LIGHT", sf::Color(150, 130, 35));
+    drawTouchTag(px + 28.f, py + 114.f, 76.f, 28.f, "CROUCH", sf::Color(130, 95, 30));
+    drawTouchTag(px + 146.f, py + 190.f, 54.f, 50.f, "RUN", sf::Color(40, 105, 65));
+    drawTouchTag(px + (pw - 68.f) * 0.5f, py + 14.f, 68.f, 26.f, "PAUSE", sf::Color(40, 45, 58));
+    drawTouchTag(px + pw - 104.f, py + 126.f, 84.f, 34.f, "USE/DOOR", sf::Color(30, 115, 140));
+    drawTouchTag(px + pw - 104.f, py + 170.f, 84.f, 34.f, "CAMERAS", sf::Color(45, 55, 78));
+    drawTouchTag(px + pw - 104.f, py + 214.f, 84.f, 34.f, "LIGHT", sf::Color(150, 130, 35));
 
-    sf::Text swipeTxt(monoFont_, "<  SWIPE RIGHT SIDE TO LOOK  >", 14);
+    sf::Text swipeTxt(monoFont_, "< SWIPE RIGHT SIDE TO LOOK >", 13);
     swipeTxt.setFillColor(sf::Color(200, 210, 225));
-    swipeTxt.setPosition({px + 185.f, py + 145.f});
+    swipeTxt.setPosition({px + 225.f, py + 145.f});
     window_.draw(swipeTxt);
 #else
     const std::array<std::string, 6> leftCol = {
@@ -2603,7 +2661,11 @@ void Game::renderSettings() {
         bool sel = (settingsRow_ == 7);
         std::ostringstream ss;
         ss << std::fixed << std::setprecision(2) << mouseSens_;
+        #ifdef __ANDROID__
+        sf::Text ms(monoFont_, std::string(sel ? "> " : "  ") + "TOUCH SENSITIVITY   :  " + ss.str(), 17);
+#else
         sf::Text ms(monoFont_, std::string(sel ? "> " : "  ") + "MOUSE SENSITIVITY   :  " + ss.str(), 17);
+#endif
         ms.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(205, 200, 205));
         ms.setPosition({95.f, 442.f});
         window_.draw(ms);
@@ -2701,6 +2763,17 @@ void Game::renderTutorial() {
     std::string body;
     if (tutorialPage_ == 0) {
         heading = "POWER, FLASHLIGHT & BLACKOUT RECOVERY";
+#ifdef __ANDROID__
+        body =
+            "- Doors (tap USE / DOOR near a door button) and CAMERAS consume Power.\n"
+            "- Flashlight (LIGHT button) uses a 4-bar battery. Spare batteries spawn every 3m.\n"
+            "- If Office Power reaches 0% (or a rare outage occurs), Doors open & Cameras fail,\n"
+            "  and ALL FOUR animatronics patrol in Hunt Mode. Tap CROUCH to stay hidden;\n"
+            "  if an animatronic spots your flashlight, tap LIGHT to turn it OFF within 2.0s!\n"
+            "- To restore power during a Blackout:\n"
+            "  1. Explore the pizzeria and tap USE / DOOR near all 3 glowing Fuses.\n"
+            "  2. Bring all 3 Fuses to the Fuse Box in the Power Room and tap USE / DOOR.";
+#else
         body =
             "- Doors (press [E] near a door's wall button) and Cameras ([SPACE]) consume Power.\n"
             "- Flashlight ([F]) uses a 4-bar battery (100%). Spare batteries spawn every 3m ([E]).\n"
@@ -2710,8 +2783,20 @@ void Game::renderTutorial() {
             "- To restore power during a Blackout:\n"
             "  1. Explore the pizzeria to collect all 3 Fuses ([E] near glowing fuses).\n"
             "  2. Bring all 3 Fuses to the Fuse Box in the Power Room and press [E].";
+#endif
     } else if (tutorialPage_ == 1) {
         heading = "NIGHTMARE FREDDY  &  WITHERED BONNIE";
+#ifdef __ANDROID__
+        body =
+            "- NIGHTMARE FREDDY:\n"
+            "  Hunts every 85 seconds and may lurk behind you. Listen for Freddles audio.\n"
+            "  Shine your flashlight directly onto his face for 3.0 seconds until he twitches\n"
+            "  and retreats - successfully repelling him advances the clock by +1 Hour.\n\n"
+            "- WITHERED BONNIE:\n"
+            "  Progresses through 4 stages in Backstage (CAM 5). When he reaches Stage 4 and\n"
+            "  your flashlight begins flickering, open CAMERAS, select CAM 5 and tap SHOCK BONNIE.\n"
+            "  Warning: Shocking him too early triggers an immediate jumpscare.";
+#else
         body =
             "- NIGHTMARE FREDDY:\n"
             "  Hunts every 85 seconds and may lurk behind you. Listen for Freddles audio.\n"
@@ -2721,8 +2806,20 @@ void Game::renderTutorial() {
             "  Progresses through 4 stages in Backstage (CAM 5). When he reaches Stage 4 and\n"
             "  your flashlight begins flickering, switch to CAM 5 and press [X] or click SHOCK.\n"
             "  Warning: Shocking him too early triggers an immediate jumpscare.";
+#endif
     } else {
         heading = "NIGHTMARE CHICA  &  NIGHTMARE FOXY";
+#ifdef __ANDROID__
+        body =
+            "- NIGHTMARE CHICA:\n"
+            "  Tap & hold Wind Up Music Box on CAM 6 or tap REVERSE MUSIC BOX to recall her.\n"
+            "  Chica roams the pizzeria. If you shine your flashlight on her, you have 2.0s to\n"
+            "  tap LIGHT off before she charges! Do not rely on the Right Door against Chica.\n\n"
+            "- NIGHTMARE FOXY:\n"
+            "  Opens Pirate Cove curtains (CAM 1C) across 3 stages, then sprints down the West Hall.\n"
+            "  Tap USE / DOOR at the Left Door panel before he arrives! If he slips inside,\n"
+            "  shine your flashlight on him for 3.0s to repel him (costs 25% of current power).";
+#else
         body =
             "- NIGHTMARE CHICA:\n"
             "  Wind the Music Box on CAM 6 ([R]) or use [V] REVERSE MUSIC BOX to recall her.\n"
@@ -2733,6 +2830,7 @@ void Game::renderTutorial() {
             "  Opens Pirate Cove curtains (CAM 1C) across 3 stages, then sprints down the West Hall.\n"
             "  Shut the Left Door ([E] at the door button) before he arrives! If he slips inside,\n"
             "  shine your flashlight on him for 3.0s to repel him (costs 25% of current power).";
+#endif
     }
 
     sf::Text hTxt(font_, heading, 25);
@@ -2858,7 +2956,11 @@ void Game::renderCustomNight() {
                       customStartRect_.position.y + 10.f});
     window_.draw(sTxt);
 
+    #ifdef __ANDROID__
+    sf::Text hint(monoFont_, "TAP - / + TO ADJUST DIFFICULTY   |   TAP START NIGHT   |   TAP < BACK", 15);
+#else
     sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or +/-] ADJUST   |   [ENTER] START   |   [ESC] BACK", 15);
+#endif
     hint.setFillColor(sf::Color(175, 165, 170));
     hint.setPosition({155.f, 650.f});
     window_.draw(hint);
@@ -2870,7 +2972,7 @@ void Game::renderHUD() {
 
     if (!cameras_.isOpen()) {
         sf::RectangleShape clockBg({176.f, 70.f});
-        clockBg.setPosition({1082.f, 18.f});
+        clockBg.setPosition({1064.f, 20.f});
         clockBg.setFillColor(sf::Color(8, 10, 14, 185));
         clockBg.setOutlineThickness(1.f);
         clockBg.setOutlineColor(sf::Color(90, 100, 115, 160));
@@ -2880,14 +2982,14 @@ void Game::renderHUD() {
         sf::Text timeTxt(font_, hrStr, 30);
         timeTxt.setFillColor(sf::Color(242, 246, 248));
         sf::FloatRect tb = timeTxt.getLocalBounds();
-        timeTxt.setPosition({1244.f - tb.size.x - tb.position.x, 22.f});
+        timeTxt.setPosition({1226.f - tb.size.x - tb.position.x, 24.f});
         window_.draw(timeTxt);
 
         std::string nightLabel = isCustomNight_ ? "CUSTOM NIGHT" : ("NIGHT " + std::to_string(currentNight_));
         sf::Text nightTxt(monoFont_, nightLabel, 17);
         nightTxt.setFillColor(sf::Color(205, 212, 222));
         sf::FloatRect nb = nightTxt.getLocalBounds();
-        nightTxt.setPosition({1244.f - nb.size.x - nb.position.x, 60.f});
+        nightTxt.setPosition({1226.f - nb.size.x - nb.position.x, 62.f});
         window_.draw(nightTxt);
     }
 
@@ -2906,14 +3008,14 @@ void Game::renderHUD() {
 
     }
 
-    sf::RectangleShape hudBg({920.f, 30.f});
-    hudBg.setPosition({24.f, 674.f});
+    sf::RectangleShape hudBg({860.f, 30.f});
+    hudBg.setPosition({36.f, 672.f});
     hudBg.setFillColor(sf::Color(8, 10, 14, 185));
     window_.draw(hudBg);
 
     sf::Text hudTxt(monoFont_, ss.str(), 13);
     hudTxt.setFillColor(powerOutage_ ? sf::Color(255, 85, 85) : sf::Color(215, 225, 220));
-    hudTxt.setPosition({32.f, 681.f});
+    hudTxt.setPosition({44.f, 679.f});
     window_.draw(hudTxt);
 
     if (!cameras_.isOpen()) {
@@ -2938,7 +3040,7 @@ void Game::renderHUD() {
 
         // 4-Bar Flashlight Battery Indicator (top-left corner with safe margin)
         {
-            const float bx = 24.f;
+            const float bx = 36.f;
             const float by = mouseLocked_ ? 22.f : 54.f;
             const float bw = 92.f;
             const float bh = 36.f;
@@ -3028,22 +3130,38 @@ std::string Game::getDeathTip() const {
         }},
         {{
             "TIP: Monitor Bonnie's Stage Indicator on the security camera feed (Stage 1 to 4).",
+            #ifdef __ANDROID__
+            "TIP: Shock Bonnie on CAM 5 only when he reaches Stage 4 and your light flickers.",
+#else
             "TIP: Shock Bonnie on CAM 5 [X] only when he reaches Stage 4 and your light flickers.",
+#endif
             "TIP: Shocking Bonnie too early on Stages 1-3 triggers an instant jumpscare."
         }},
         {{
             "TIP: Turn OFF your flashlight within 2.0s if you shine it on Chica while she roams.",
+            #ifdef __ANDROID__
+            "TIP: Use REVERSE MUSIC BOX on CAM 6 to recall Chica back to the Kitchen.",
+#else
             "TIP: Use REVERSE MUSIC BOX [V] on CAM 6 to recall Chica back to the Kitchen.",
+#endif
             "TIP: Do not rely on the Right Door against Chica - her Cupcake can slip inside."
         }},
         {{
             "TIP: Watch Pirate Cove (CAM 1C) - when curtains open fully, Foxy is about to sprint.",
+            #ifdef __ANDROID__
+            "TIP: Close the Left Door at the door panel before Nightmare Foxy reaches the Office.",
+#else
             "TIP: Shut the Left Door [E] at the door panel before Nightmare Foxy reaches the Office.",
+#endif
             "TIP: If Foxy enters the Office, shine your flashlight on him for 3.0s (costs 25% power)."
         }}
     }};
     if (killerIdx_ == 4) {
+        #ifdef __ANDROID__
+        return "TIP: Close the Left Door if Nightmare Cupcake slips out of the Dining Area!";
+#else
         return "TIP: Close the Left Door [E] if Nightmare Cupcake slips out of the Dining Area!";
+#endif
     }
     int who = std::clamp(killerIdx_, 0, 3);
     int idx = std::max(0, deathTipCount_ - 1) % 3;
@@ -3256,7 +3374,7 @@ void Game::handlePrimaryPress(sf::Vector2f uiPos) {
             }
         }
     } else if (screen_ == Screen::PreNightIntro) {
-        if (introGoRect_.contains(uiPos) || uiPos.y > 460.f) {
+        if (introGoRect_.contains(uiPos)) {
             beginNightWithIntro(1, false);
         } else if (btnBackRect_.contains(uiPos)) {
             screen_ = Screen::MainMenu;
@@ -3313,24 +3431,29 @@ void Game::handlePrimaryPress(sf::Vector2f uiPos) {
 #else
             if (false) {
 #endif
-            } else if (uiPos.y >= 494.f && uiPos.y <= 528.f) {
+            } else if (uiPos.y >= 440.f && uiPos.y <= 473.f) {
+                settingsRow_ = 7;
+                mouseSens_ += 0.04f;
+                if (mouseSens_ > 0.30f) mouseSens_ = 0.06f;
+                audio_.saveSettings();
+            } else if (uiPos.y >= 474.f && uiPos.y <= 507.f) {
                 settingsRow_ = 8;
                 applyGraphicsPreset(static_cast<GraphicsQuality>((static_cast<int>(graphics_.quality) + 1) % 4));
                 saveGraphicsSettings();
-            } else if (uiPos.y >= 531.f && uiPos.y <= 565.f) {
+            } else if (uiPos.y >= 508.f && uiPos.y <= 541.f) {
                 settingsRow_ = 9;
                 graphics_.floorReflection = (graphics_.floorReflection + 1) % 3;
                 saveGraphicsSettings();
-            } else if (uiPos.y >= 568.f && uiPos.y <= 602.f) {
+            } else if (uiPos.y >= 542.f && uiPos.y <= 575.f) {
                 settingsRow_ = 10;
                 graphics_.bounceLighting = !graphics_.bounceLighting;
                 saveGraphicsSettings();
-            } else if (uiPos.y >= 575.f && uiPos.y <= 608.f) {
+            } else if (uiPos.y >= 576.f && uiPos.y <= 609.f) {
                 settingsRow_ = 11;
                 graphics_.vsync = !graphics_.vsync;
                 applySyncSettings();
                 saveGraphicsSettings();
-            } else if (uiPos.y >= 609.f && uiPos.y <= 645.f) {
+            } else if (uiPos.y >= 610.f && uiPos.y <= 645.f) {
                 settingsRow_ = 12;
                 graphics_.showFps = !graphics_.showFps;
                 saveGraphicsSettings();
@@ -3417,9 +3540,62 @@ void Game::renderTouchHUD() {
         window_.draw(stick);
     }
 
-    drawBtn(btnSprintRect_, touchSprint_ ? "RUN: ON" : "RUN",
-            touchSprint_ ? sf::Color(40, 105, 65, 205) : sf::Color(18, 22, 28, 180),
-            sf::Color(160, 180, 195, 190));
+    // Stick-figure Running Button (Hold to Run)
+    {
+        sf::RectangleShape sBox(btnSprintRect_.size);
+        sBox.setPosition(btnSprintRect_.position);
+        sBox.setFillColor(touchSprint_ ? sf::Color(42, 118, 70, 220) : sf::Color(18, 22, 28, 185));
+        sBox.setOutlineThickness(2.f);
+        sBox.setOutlineColor(touchSprint_ ? sf::Color(150, 255, 175, 240) : sf::Color(160, 180, 195, 195));
+        window_.draw(sBox);
+
+        const float cx = btnSprintRect_.position.x + btnSprintRect_.size.x * 0.5f;
+        const float cy = btnSprintRect_.position.y + btnSprintRect_.size.y * 0.44f;
+        const sf::Color figCol = touchSprint_ ? sf::Color(255, 255, 255) : sf::Color(225, 232, 240);
+
+        auto drawSeg = [&](sf::Vector2f a, sf::Vector2f b, float thick) {
+            sf::Vector2f d = b - a;
+            float len = std::hypot(d.x, d.y);
+            if (len < 0.5f) return;
+            sf::RectangleShape seg({len, thick});
+            seg.setOrigin({0.f, thick * 0.5f});
+            seg.setPosition(a);
+            seg.setRotation(sf::radians(std::atan2(d.y, d.x)));
+            seg.setFillColor(figCol);
+            window_.draw(seg);
+        };
+
+        // Head
+        sf::CircleShape head(6.5f);
+        head.setOrigin({6.5f, 6.5f});
+        head.setPosition({cx + 7.f, cy - 17.f});
+        head.setFillColor(figCol);
+        window_.draw(head);
+
+        // Leaning torso
+        sf::Vector2f neck{cx + 4.f, cy - 10.f};
+        sf::Vector2f hip{cx - 4.f, cy + 5.f};
+        drawSeg(neck, hip, 3.6f);
+
+        // Forward & trailing arms
+        drawSeg(neck, {cx + 14.f, cy - 4.f}, 2.8f);
+        drawSeg({cx + 14.f, cy - 4.f}, {cx + 19.f, cy - 11.f}, 2.6f);
+        drawSeg(neck, {cx - 8.f, cy - 2.f}, 2.8f);
+        drawSeg({cx - 8.f, cy - 2.f}, {cx - 14.f, cy + 5.f}, 2.6f);
+
+        // Striding legs
+        drawSeg(hip, {cx + 8.f, cy + 12.f}, 3.2f);
+        drawSeg({cx + 8.f, cy + 12.f}, {cx + 15.f, cy + 23.f}, 3.0f);
+        drawSeg(hip, {cx - 12.f, cy + 15.f}, 3.2f);
+        drawSeg({cx - 12.f, cy + 15.f}, {cx - 21.f, cy + 21.f}, 3.0f);
+
+        sf::Text rLbl(monoFont_, touchSprint_ ? "RUNNING" : "HOLD RUN", 11);
+        rLbl.setFillColor(figCol);
+        sf::FloatRect rb = rLbl.getLocalBounds();
+        rLbl.setPosition({cx - rb.size.x * 0.5f - rb.position.x,
+                          btnSprintRect_.position.y + btnSprintRect_.size.y - 18.f});
+        window_.draw(rLbl);
+    }
     drawBtn(btnCrouchRect_, touchCrouch_ ? "CROUCH: ON" : "CROUCH",
             touchCrouch_ ? sf::Color(130, 95, 30, 205) : sf::Color(18, 22, 28, 180),
             sf::Color(185, 165, 125, 190));

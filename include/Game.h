@@ -169,30 +169,31 @@ private:
 
     std::array<sf::FloatRect, 7> mainMenuRects_;
     std::array<sf::FloatRect, 6> sliderRects_;
-    sf::FloatRect introGoRect_{{1045.f, 555.f}, {175.f, 110.f}};
+    sf::FloatRect introGoRect_{{1030.f, 560.f}, {190.f, 100.f}};
     sf::FloatRect tutorialPrevRect_{{95.f, 598.f}, {170.f, 44.f}};
     sf::FloatRect tutorialNextRect_{{1015.f, 598.f}, {170.f, 44.f}};
     std::array<sf::FloatRect, 4> customMinusRects_;
     std::array<sf::FloatRect, 4> customPlusRects_;
     sf::FloatRect customStartRect_{{490.f, 560.f}, {300.f, 52.f}};
 
-    // Android / Touch controls
+    // Android / Touch controls (all kept within 1280x720 safe area, zero overlap)
     int touchJoyId_ = -1;
-    sf::Vector2f touchJoyOrigin_{145.f, 545.f};
-    sf::Vector2f touchJoyPos_{145.f, 545.f};
+    sf::Vector2f touchJoyOrigin_{156.f, 540.f};
+    sf::Vector2f touchJoyPos_{156.f, 540.f};
     sf::Vector2f touchMoveVec_{0.f, 0.f};
     int touchLookId_ = -1;
     sf::Vector2f touchLookLast_{0.f, 0.f};
+    int touchSprintId_ = -1;
     bool touchCrouch_ = false;
     bool touchSprint_ = false;
-    sf::FloatRect btnPauseRect_{{965.f, 20.f}, {95.f, 42.f}};
-    sf::FloatRect btnCrouchRect_{{34.f, 382.f}, {104.f, 46.f}};
-    sf::FloatRect btnSprintRect_{{34.f, 326.f}, {104.f, 46.f}};
-    sf::FloatRect btnUseRect_{{1130.f, 394.f}, {118.f, 58.f}};
-    sf::FloatRect btnCamRect_{{1130.f, 468.f}, {118.f, 58.f}};
-    sf::FloatRect btnLightRect_{{1130.f, 542.f}, {118.f, 58.f}};
-    sf::FloatRect btnCamCloseRect_{{1130.f, 608.f}, {122.f, 52.f}};
-    sf::FloatRect btnCamLightRect_{{1130.f, 544.f}, {122.f, 52.f}};
+    sf::FloatRect btnPauseRect_{{586.f, 20.f}, {108.f, 40.f}};
+    sf::FloatRect btnCrouchRect_{{40.f, 384.f}, {116.f, 48.f}};
+    sf::FloatRect btnSprintRect_{{274.f, 502.f}, {96.f, 88.f}};
+    sf::FloatRect btnUseRect_{{1108.f, 356.f}, {132.f, 60.f}};
+    sf::FloatRect btnCamRect_{{1108.f, 432.f}, {132.f, 60.f}};
+    sf::FloatRect btnLightRect_{{1108.f, 508.f}, {132.f, 60.f}};
+    sf::FloatRect btnCamLightRect_{{762.f, 514.f}, {136.f, 54.f}};
+    sf::FloatRect btnCamCloseRect_{{762.f, 582.f}, {136.f, 54.f}};
     sf::FloatRect btnBackRect_{{36.f, 24.f}, {116.f, 42.f}};
 
     void triggerFlashlightAction();
