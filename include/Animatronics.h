@@ -3,6 +3,7 @@
 #include "AIDirector.h"
 #include "ObjModel.h"
 #include <SFML/Graphics.hpp>
+#include <algorithm>
 #include <random>
 #include <string>
 #include <vector>
