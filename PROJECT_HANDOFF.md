@@ -1,0 +1,78 @@
+# FIVE NIGHTS AT NIGHTMARES — Project Handoff & Technical History
+
+Tài liệu này tổng hợp toàn bộ kiến trúc, cấu hình build, các hạng mục đã hoàn thiện và quy tắc làm việc của dự án **FIVE NIGHTS AT NIGHTMARES** để có thể tiếp tục phát triển liền mạch trên bất kỳ tài khoản hoặc phiên làm việc mới nào.
+
+---
+
+## 1. Thông tin chung & Quy tắc dự án
+- **Tên game:** FIVE NIGHTS AT NIGHTMARES (`vBETA3`)
+- **Nhà phát hành / Bản quyền:** `TREETIFY` (`Copyright (C) 2026 TREETIFY`)
+- **Ngôn ngữ & Stack:** C++17, SFML 3.1.0 (Graphics, Audio, Window, System), OpenGL (Desktop GL)
+- **Hệ thống Build:** CMake + Ninja, build tự động bản Windows `.exe` portable qua GitHub Actions (`.github/workflows/build-windows.yml`, runner `windows-latest`, MSYS2 `UCRT64`).
+- **GitHub Remote hiện tại:** `https://github.com/trifi12/FNAF3D.git` (nhánh `main`)
+- **Discord Application ID:** `1580667413198807236` (khai báo trong `include/DiscordRPC.h`)
+- **Nguyên tắc bắt buộc khi nâng cấp:**
+  - Nâng cấp trực tiếp trên codebase hiện có, **không tạo project mới**, **không tự ý thay thế các hệ thống đang hoạt động**, **không làm mất các tính năng đã hoàn thiện**.
+  - Luôn tìm và sửa **nguyên nhân gốc** thay vì vá bề ngoài.
+  - Phiên bản PC (`.exe`) và bản port Android (`.apk`) được tách riêng nhánh/chat để không làm hỏng bản PC đang ổn định.
+
+---
+
+## 2. Cấu trúc mã nguồn chính
+| File | Vai trò |
+| :--- | :--- |
+| `src/main.cpp` | Entry point khởi chạy `fnn::Game`. |
+| `include/Game.h`, `src/Game.cpp` | Vòng lặp chính, màn hình UI (Main Menu, Settings, Tutorial, Custom Night, Playing, Paused, Game Over, 6 AM), V-Sync, FPS Counter, Graphics Settings (`save_graphics.dat`), đồng bộ Discord Rich Presence. |
+| `include/Animatronics.h`, `src/Animatronics.cpp` | AI của 4 animatronic (Nightmare Freddy, Withered Bonnie, Nightmare Chica, Nightmare Foxy), crowd avoidance, Power Outage Hunt Mode, validate spawn Freddy, render 3D và tư thế tay/cơ thể. |
+| `include/ObjModel.h`, `src/ObjModel.cpp` | Loader file `.obj`/`.mtl`, hệ thống pose & chuyển động 3 trục (`arm_l`, `arm_r`, `leg_l`, `leg_r`, `head`, `torso`, `jaw`). |
+| `include/WorldMap.h`, `src/WorldMap.cpp` | Hình học bản đồ FNAF 1 Pizzeria, collider tường/cửa/đồ vật, hệ thống NavMesh 39 điểm (`Node 0–38`), raycast tầm nhìn, phản chiếu sàn (planar floor reflection). |
+| `include/CameraSystem.h`, `src/CameraSystem.cpp` | Hệ thống camera giám sát, nút Flash, Shock, Wind Music Box, Reverse Music Box. |
+| `include/AudioManager.h`, `src/AudioManager.cpp` | Quản lý âm thanh 3D và các bus âm lượng riêng biệt. |
+| `include/DiscordRPC.h`, `src/DiscordRPC.cpp` | Tích hợp Discord Rich Presence qua Windows Named Pipe IPC (`\\.\pipe\discord-ipc-0..9`). |
+| `resources/app.rc`, `resources/icon.ico` | Metadata Windows `.exe` (`TREETIFY`, `FIVE NIGHTS AT NIGHTMARES`) và icon chính `IDI_ICON1 = 1`. |
+| `assets/textures/app_icon.png`, `assets/icon.ico` | Icon ứng dụng nguồn từ `FNANICON.jpg` (dùng cho `window_.setIcon()` và file `.ico`). |
+| `TERMS_OF_SERVICE.md`, `PRIVACY_POLICY.md` | Tài liệu điều khoản và quyền riêng tư dùng cho Discord Developer Portal. |
+| `.github/workflows/build-windows.yml` | Workflow GitHub Actions cài MSYS2 UCRT64 + SFML 3, compile Release và đóng gói `.exe` + DLLs + `assets/` thành artifact `FiveNightsAtNightmares`. |
+
+---
+
+## 3. Tóm tắt các hạng mục lớn đã hoàn thiện (theo lịch sử Git)
+
+1. **Đồ họa, Map & NavMesh (`b4de6af`, `b7fb9c7`, `d400294`)**
+   - Bổ sung phản chiếu sàn (Planar Floor Reflection), ánh sáng nảy (Ray Bounce Lighting), Graphics Quality preset và hệ thống 3 sao ở Main Menu.
+   - Sửa khe hở phía trên cửa Office & Pirate Cove, chuẩn hóa UV tường theo world-space, chuyển `GL_LIGHT0` sang world-space.
+   - Kiểm toán toàn bộ Map/NavMesh: bổ sung doorway portal nodes (`Node 31–38`, tổng `39` NavNodes), đưa số cạnh bị chặn từ `7` về **`0`** và số điểm khởi đầu bị kẹt về **`0 / 39`**.
+
+2. **Tư thế Chica & Chuyển động Animatronic (`b7fb9c7`, `d400294`, `5ba5b9a`)**
+   - Điều chỉnh tư thế hai cánh tay Chica mở tự nhiên (`armLSplayDeg = -8°`, `armRSplayDeg = -8°`), gắn khớp vai gọn, không khép cứng sát thân.
+   - Nâng cấp `ObjModel::render()` cho khớp tay `arm_l`/`arm_r` chuyển động 3 trục: vung trước/sau (`swingX`), xoay sấp/ngửa (`twistY`) và độ mở vai động (`splayWave`) kèm chuyển động tự nhiên cho Freddy và Bonnie.
+   - Foxy Stage 3 bước xuống sàn (`y = 0.0f`) đúng độ cao.
+
+3. **Sửa hệ thống Spawn Freddy & Hunt Mode khi mất điện (`d400294`, `5ba5b9a`, `7bbee91`)**
+   - Xây dựng hàm kiểm tra spawn hợp lệ cho Freddy (`pickValidFreddySpawnChecked`): kiểm tra khoảng trống 3+ hướng, kết nối NavMesh, khoảng cách an toàn với Office/người chơi và không kẹt tại CAM 8.
+   - Sửa triệt để lỗi 4 animatronic **đi tại chỗ khi người chơi ngồi trong Hunt Mode (mất điện)**:
+     - Giảm `kMinPlayerSep` từ `1.95f` xuống `1.05f` để không chặn kín hành lang `3.0m`, tự đổi `huntPatrolGoal_` ra xa khi người chơi ngồi gần (`dPlayer < 2.25f`).
+     - Thu hẹp `blockingDist` trong `moveWithCrowdAvoidance` xuống `2.15f` và bật `|| powerOutage_` trong `separateAnimatronics()`.
+     - Dùng tốc độ độc lập FPS (`actualSpeed > 0.25f`) kết hợp `recoverIfStuck()` mỗi `0.75s`.
+     - Bỏ qua instant-kill trong `Game::update()` khi `powerOutage_ && playerCrouching`.
+
+4. **Discord Rich Presence (`d400294`, `4560147`, `6dd4b67`, `64a53aa`)**
+   - Tích hợp IPC không cần SDK ngoài, gắn App ID `1580667413198807236`.
+   - Đã sửa lỗi race condition: chờ nhận sự kiện `"READY"` từ Discord (`handshakeReady_`) rồi mới gửi `SET_ACTIVITY`, đảm bảo hiển thị trạng thái đang chơi trên Discord.
+
+5. **Icon Windows `.exe` & Cài đặt hiển thị (`4560147`, `2876b1d`, `5ba5b9a`, `973d2ca`, `cabb059`)**
+   - Dùng hình `FNANICON.jpg` làm icon ứng dụng (không hiển thị logo overlay trong game).
+   - Tạo lại `resources/icon.ico` & `assets/icon.ico` đúng chuẩn Win32 ICO: **32-bit BGRA DIB (`28000000`)** cho cỡ `16, 32, 48, 64, 128` và **PNG** cho cỡ `256×256`, kèm `#define IDI_ICON1 1` và `enable_language(RC)` trong `CMakeLists.txt`.
+   - Nạp lại `window_.setIcon()` từ `assets/textures/app_icon.png` mỗi lần gọi `applyDisplayMode()`.
+   - Thêm **V-Sync** (hàng 11, tắt sẽ mở giới hạn `240 FPS`) và **FPS Counter** (hàng 12, hiển thị `FPS: XX` góc trên phải) trong Settings, lưu vào `save_graphics.dat`.
+
+---
+
+## 4. Hướng dẫn nhanh khi tiếp tục ở tài khoản/máy mới
+1. **Đẩy code lên GitHub:**
+   ```bash
+   git push -u origin main --force-with-lease
+   ```
+   *(Nếu chuyển sang repo GitHub mới: `git remote set-url origin https://github.com/<user-moi>/<repo-moi>.git` rồi `git push -u origin main`.)*
+2. **Tải bản `.exe`:** Vào tab **Actions** trên GitHub → chọn lần chạy mới nhất của **Build FiveNightsAtNightmares (.exe)** → tải artifact `FiveNightsAtNightmares`.
+3. **Làm việc tiếp trên tài khoản Gemini mới:** Upload file `FiveNightsAtNightmares.zip` (hoặc gửi link repo) và nhắc AI đọc `PROJECT_HANDOFF.md` trước khi chỉnh sửa.
