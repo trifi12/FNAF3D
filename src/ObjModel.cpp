@@ -390,7 +390,7 @@ void ObjModel::render(const AnimatronicPalette& palette,
     const auto& glp = getGLBufferProcs();
 
     // Heavy mechanical robotic gait: weighty foot-plant, secondary follow-through & subtle idle life
-    float idleWeight = 1.f - std::clamp(pose.walkBlend, 0.f, 1.f);
+    float idleWeight = (1.f - std::clamp(pose.walkBlend, 0.f, 1.f)) * std::clamp(pose.idleScale, 0.f, 1.f);
     float steppedCycle = std::floor(pose.walkCycle * 6.0f) / 6.0f * 0.14f + pose.walkCycle * 0.86f;
     float armPhase = steppedCycle - 0.24f;   // natural shoulder/arm delay behind hip stride
     float headPhase = steppedCycle - 0.42f;  // subtle head inertia behind torso
@@ -515,14 +515,23 @@ void ObjModel::render(const AnimatronicPalette& palette,
                              mtlIt->second.diffuse.r > 200 && mtlIt->second.diffuse.g < 45 &&
                              mtlIt->second.diffuse.b < 45));
         if (isRedEyeMat) {
-            if (palette.eye.r > 100) {
-                float eyeEmit[4] = {palette.eye.r / 255.f * 1.25f, palette.eye.g / 255.f * 0.18f, palette.eye.b / 255.f * 0.18f, 1.f};
+            float glow = std::clamp(pose.eyeGlow, 0.f, 1.f);
+            if (glow > 0.02f && palette.eye.r > 100) {
+                // Smooth crimson emission strictly inside the original eye geometry (never blows out face)
+                float emitR = (0.14f + glow * 1.16f) * (palette.eye.r / 255.f);
+                float emitG = (0.01f + glow * 0.12f) * (palette.eye.g / 255.f);
+                float emitB = (0.01f + glow * 0.10f) * (palette.eye.b / 255.f);
+                float eyeEmit[4] = {emitR, emitG, emitB, 1.f};
                 if (fogWasEnabled) glDisable(GL_FOG);
                 glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, eyeEmit);
-                glColor3f(palette.eye.r / 255.f, palette.eye.g / 255.f, palette.eye.b / 255.f);
+                float colScale = 0.20f + 0.80f * glow;
+                glColor3f((palette.eye.r / 255.f) * colScale,
+                          (palette.eye.g / 255.f) * colScale,
+                          (palette.eye.b / 255.f) * colScale);
             } else {
+                // Shut / powered-down unlit eyes
                 glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noEmit);
-                glColor3f(palette.eye.r / 255.f, palette.eye.g / 255.f, palette.eye.b / 255.f);
+                glColor3f(0.05f, 0.03f, 0.03f);
             }
         } else {
             glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noEmit);

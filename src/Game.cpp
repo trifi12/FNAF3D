@@ -93,13 +93,14 @@ Game::Game()
         sliderRects_[i] = sf::FloatRect({440.f, 145.f + static_cast<float>(i) * 44.f}, {380.f, 26.f});
     }
     for (size_t i = 0; i < 4; ++i) {
-        float y = 212.f + static_cast<float>(i) * 68.f;
-        customToggleRects_[i] = sf::FloatRect({535.f, y}, {78.f, 36.f});
-        customMinusRects_[i]  = sf::FloatRect({635.f, y}, {44.f, 36.f});
-        customPlusRects_[i]   = sf::FloatRect({795.f, y}, {44.f, 36.f});
+        float colX = 96.f + static_cast<float>(i) * 284.f;
+        customPortraitRects_[i] = sf::FloatRect({colX, 184.f}, {236.f, 248.f});
+        customToggleRects_[i]   = sf::FloatRect({colX, 184.f}, {236.f, 248.f}); // Click portrait to toggle ON/OFF
+        customMinusRects_[i]    = sf::FloatRect({colX + 26.f, 480.f}, {48.f, 44.f});
+        customPlusRects_[i]     = sf::FloatRect({colX + 162.f, 480.f}, {48.f, 44.f});
     }
     for (size_t i = 0; i < 5; ++i) {
-        customPresetRects_[i] = sf::FloatRect({110.f + static_cast<float>(i) * 214.f, 134.f}, {202.f, 44.f});
+        customPresetRects_[i] = sf::FloatRect({96.f + static_cast<float>(i) * 220.f, 84.f}, {208.f, 40.f});
     }
 
     logStage("Game::ready");
@@ -111,6 +112,7 @@ void Game::loadSave() {
     night5Completed_ = false;
     night6Completed_ = false;
     custom2020Completed_ = false;
+    savedReserveBatteries_ = 0;
     reserveBatteries_ = 0;
     std::ifstream in("save_progress.dat");
     if (!in.is_open()) return;
@@ -130,7 +132,8 @@ void Game::loadSave() {
         night6Completed_ = (n6Done == 1);
     }
     if (in >> savedReserves) {
-        reserveBatteries_ = std::clamp(savedReserves, 0, 99);
+        savedReserveBatteries_ = std::clamp(savedReserves, 0, 99);
+        reserveBatteries_ = savedReserveBatteries_;
     }
     if (in >> n5Done) {
         night5Completed_ = (n5Done == 1);
@@ -146,7 +149,7 @@ void Game::saveProgress() const {
     std::ofstream out("save_progress.dat");
     out << std::clamp(highestUnlockedNight_, 1, 6) << " "
         << (night6Completed_ ? 1 : 0) << " "
-        << std::clamp(reserveBatteries_, 0, 99) << " "
+        << std::clamp(savedReserveBatteries_, 0, 99) << " "
         << (night5Completed_ ? 1 : 0) << " "
         << (custom2020Completed_ ? 1 : 0) << "\n";
 }
@@ -336,6 +339,7 @@ std::string Game::getDisplayModeLabel() const {
 
 void Game::returnToMainMenu() {
     freddyRedOverlayAlpha_ = 0.f;
+    reserveBatteries_ = savedReserveBatteries_; // Restore persisted campaign reserves on abort/menu return
     audio_.setPaused(false);
     audio_.stopLoopingEntitySounds();
     audio_.stopCameraAmbience();
@@ -394,7 +398,8 @@ void Game::startNight(int night, bool custom) {
     flashlightSwayYaw_ = 0.f;
     flashlightSwayPitch_ = 0.f;
     smoothedBounceStr_ = 0.f;
-    freddyRepelsThisNight_ = 0;
+    // Separate live flashlight charge (always 100%) from persistent campaign reserves
+    reserveBatteries_ = isCustomNight_ ? 0 : savedReserveBatteries_;
     flashlightBattery_ = 100.f;
     flashlightPrevBars_ = 4;
     flashlightDropBarIdx_ = -1;
@@ -736,7 +741,6 @@ void Game::processEvents() {
                                             : std::clamp(static_cast<int>(std::ceil(flashlightBattery_ / 25.f)), 1, 4);
                                 if (curBars >= 4) {
                                     ++reserveBatteries_;
-                                    saveProgress();
                                 } else {
                                     flashlightBattery_ = 100.f;
                                     flashlightPrevBars_ = 4;
@@ -933,8 +937,7 @@ void Game::processEvents() {
                         audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.25f);
                     } else if (customResetRect_.contains(uiPos)) {
                         for (size_t i = 0; i < 4; ++i) {
-                            *vals[i] = 10;
-                            customSavedVals_[i] = 10;
+                            *vals[i] = 0;
                         }
                         customPresetIdx_ = -1;
                         audio_.play("cam_switch", AudioBus::SFX, 55.f, 0.95f);
@@ -1063,12 +1066,22 @@ void Game::update(float dt) {
                 night5Completed_ = false;
                 night6Completed_ = false;
                 custom2020Completed_ = false;
+                savedReserveBatteries_ = 0;
                 reserveBatteries_ = 0;
                 saveProgress();
                 deleteHoldTimer_ = 0.f;
             }
         } else {
             deleteHoldTimer_ = 0.f;
+        }
+        return;
+    }
+
+    if (screen_ == Screen::CustomNight) {
+        const int targetVals[4] = {customDiff_.freddy, customDiff_.bonnie, customDiff_.chica, customDiff_.foxy};
+        float lerpA = std::min(1.f, dt * 6.5f);
+        for (size_t i = 0; i < 4; ++i) {
+            customSmoothLevels_[i] += (static_cast<float>(targetVals[i]) - customSmoothLevels_[i]) * lerpA;
         }
         return;
     }
@@ -1146,7 +1159,9 @@ void Game::update(float dt) {
         }
     }
 
+    // Unified 6-minute night clock (60s per AM: 12 AM -> 6 AM). Completely frozen when paused.
     nightElapsed_ += dt;
+    currentHour_ = std::min(6, static_cast<int>(nightElapsed_ / kSecondsPerHour));
     flashlightDropAnimTimer_ = std::max(0.f, flashlightDropAnimTimer_ - dt);
     batteryRestoreAnimTimer_ = std::max(0.f, batteryRestoreAnimTimer_ - dt);
 
@@ -1327,7 +1342,6 @@ void Game::update(float dt) {
                     batteryRestoreBarIdx_ = std::clamp(oldBars, 0, 3);
                     batteryRestoreAnimTimer_ = 0.65f;
                     audio_.play("cam_switch", AudioBus::SFX, 70.f, 1.55f);
-                    saveProgress();
                 }
             }
         }
@@ -1349,7 +1363,13 @@ void Game::update(float dt) {
 
         float targetIntensity = (flashlightOn_ && flashlightBattery_ > 0.f && !cameras_.isOpen()) ? 1.0f : 0.0f;
         if (targetIntensity > 0.f) {
-            if (flashlightMalfunctionTimer_ > 0.f) {
+            if (animatronics_.isFreddyFailureWarning()) {
+                // Internal 10s failure warning: erratic dimming & continuous unstable flickering (NO UI countdown)
+                float prog = animatronics_.getFreddyWarningProgress();
+                float erratic = 0.5f + 0.5f * std::sin(elapsed_ * (46.f + prog * 28.f)) * std::cos(elapsed_ * (31.f + prog * 19.f));
+                float dimCeil = std::max(0.28f, 0.92f - prog * 0.58f);
+                targetIntensity = (0.06f + 0.94f * erratic) * dimCeil;
+            } else if (flashlightMalfunctionTimer_ > 0.f) {
                 float w = 0.5f + 0.5f * std::sin(elapsed_ * 42.f) * std::cos(elapsed_ * 27.f);
                 targetIntensity = 0.22f + 0.78f * w;
             } else if (animatronics_.isFlashlightFlickering()) {
@@ -1384,15 +1404,16 @@ void Game::update(float dt) {
     );
 
     const auto& dir = animatronics_.getDirector();
-    audio_.updateHeartbeat(dir.getHeartbeatIntensity(), true);
-    audio_.updateTenseBreathing(dir.getBreathingIntensity(), !cameras_.isOpen(), dt);
-
-    if (ev.freddyRewardedHour) {
-        currentHour_ += 1;
-        if (animatronics_.getDirector().isAnimatronicActive(0, std::max(0, currentHour_ - 1))) {
-            ++freddyRepelsThisNight_;
-        }
+    const bool freddyUrgent = animatronics_.isFreddyFailureWarning();
+    float hbIntensity = dir.getHeartbeatIntensity();
+    float brIntensity = dir.getBreathingIntensity();
+    if (freddyUrgent) {
+        float prog = animatronics_.getFreddyWarningProgress();
+        hbIntensity = std::max(hbIntensity, 0.78f + prog * 0.22f);
+        brIntensity = std::max(brIntensity, 0.85f + prog * 0.15f);
     }
+    audio_.updateHeartbeat(hbIntensity, true, freddyUrgent);
+    audio_.updateTenseBreathing(brIntensity, !cameras_.isOpen() || freddyUrgent, dt, freddyUrgent);
 
     // Smooth horror red overlay while shining flashlight on Freddy
     {
@@ -1458,6 +1479,7 @@ void Game::update(float dt) {
             } else if (currentNight_ == 6) {
                 night6Completed_ = true;
             }
+            savedReserveBatteries_ = std::clamp(reserveBatteries_, 0, 99);
             saveProgress();
         } else {
             if (customDiff_.freddy == 20 && customDiff_.bonnie == 20 &&
@@ -1825,9 +1847,9 @@ void Game::render() {
         int mins = static_cast<int>(nightElapsed_) / 60;
         int secs = static_cast<int>(nightElapsed_) % 60;
         std::ostringstream sumSs;
+        std::string hrLbl = (currentHour_ == 0) ? "12 AM" : (std::to_string(currentHour_) + " AM");
         sumSs << "SURVIVED: " << mins << "m " << std::setw(2) << std::setfill('0') << secs
-              << "s   |   POWER: " << static_cast<int>(battery_)
-              << "%   |   FREDDY REPELS: " << freddyRepelsThisNight_;
+              << "s (" << hrLbl << ")   |   POWER: " << static_cast<int>(battery_) << "%";
         std::vector<std::string> goItems = {sumSs.str(), getDeathTip()};
         if (!gameOverVoiceActive_) {
             goItems.push_back("");
@@ -2008,7 +2030,7 @@ void Game::renderMainMenu() {
         window_.draw(item);
     }
 
-    sf::Text ver(monoFont_, "vBETA4", 16);
+    sf::Text ver(monoFont_, "vBETA5", 16);
     ver.setStyle(sf::Text::Bold);
     ver.setFillColor(sf::Color(225, 225, 232));
     ver.setPosition({28.f, 682.f});
@@ -2297,9 +2319,9 @@ void Game::renderTutorial() {
         heading = "NIGHTMARE FREDDY  &  WITHERED BONNIE";
         body =
             "- NIGHTMARE FREDDY:\n"
-            "  Hunts every 85 seconds and may lurk behind you. Listen for Freddles audio.\n"
-            "  Shine your flashlight directly onto his face for 3.0 seconds until he twitches\n"
-            "  and retreats - successfully repelling him advances the clock by +1 Hour.\n\n"
+            "  Hunts unpredictably across the pizzeria each AM using multiple tactics\n"
+            "  (doors, stalking, flanking, or ambushes). Listen for Freddles audio and shine\n"
+            "  your flashlight onto his face for 3.0s before your flashlight begins to fail.\n\n"
             "- WITHERED BONNIE:\n"
             "  Progresses through 4 stages in Backstage (CAM 5). When he reaches Stage 4 and\n"
             "  your flashlight begins flickering, switch to CAM 5 and press [X] or click SHOCK.\n"
@@ -2357,149 +2379,241 @@ void Game::renderTutorial() {
 void Game::renderCustomNight() {
     window_.setView(uiView_);
     sf::RectangleShape bg({1280.f, 720.f});
-    bg.setFillColor(sf::Color(10, 6, 10));
+    bg.setFillColor(sf::Color(4, 4, 6));
     window_.draw(bg);
     if (!fontLoaded_) return;
 
-    sf::Text title(font_, "CUSTOM NIGHT  |  PRESETS & AI CONFIGURATION (0 - 20)", 32);
-    title.setFillColor(sf::Color(245, 225, 225));
-    title.setPosition({110.f, 52.f});
+    // Classic centered horror title matching reference layout
+    sf::Text title(monoFont_, "Customize Night", 42);
+    title.setStyle(sf::Text::Bold);
+    title.setFillColor(sf::Color(242, 242, 246));
+    sf::FloatRect tbTitle = title.getLocalBounds();
+    title.setPosition({(1280.f - tbTitle.size.x) * 0.5f - tbTitle.position.x, 22.f});
     window_.draw(title);
 
-    sf::Text pLbl(monoFont_, "PRESETS:", 14);
-    pLbl.setFillColor(sf::Color(185, 175, 185));
-    pLbl.setPosition({110.f, 108.f});
-    window_.draw(pLbl);
-
+    // Compact Presets bar below title
     const std::array<std::string, 5> presetNames = {
         "NIGHTMARE DUO", "LADIES' NIGHT", "HALLWAY RUSH", "SILENT STALKERS", "ALL-OUT 20/20"
     };
     const std::array<std::string, 5> presetSub = {
-        "12 / 12 / 0 / 0", "0 / 8 / 16 / 10", "10 / 0 / 14 / 18", "16 / 16 / 12 / 0", "20 / 20 / 20 / 20"
+        "12/12/0/0", "0/8/16/10", "10/0/14/18", "16/16/12/0", "20/20/20/20"
     };
     for (size_t p = 0; p < 5; ++p) {
         bool activeP = (customPresetIdx_ == static_cast<int>(p));
         sf::RectangleShape pb(customPresetRects_[p].size);
         pb.setPosition(customPresetRects_[p].position);
-        pb.setFillColor(activeP ? sf::Color(110, 26, 30) : sf::Color(26, 18, 22));
-        pb.setOutlineThickness(activeP ? 2.f : 1.5f);
-        pb.setOutlineColor(activeP ? sf::Color(255, 125, 115) : sf::Color(125, 70, 75));
+        pb.setFillColor(activeP ? sf::Color(92, 18, 22) : sf::Color(16, 14, 18));
+        pb.setOutlineThickness(activeP ? 2.f : 1.f);
+        pb.setOutlineColor(activeP ? sf::Color(235, 100, 95) : sf::Color(85, 65, 70));
         window_.draw(pb);
 
-        sf::Text pt(monoFont_, presetNames[p], 13);
-        pt.setFillColor(activeP ? sf::Color(255, 240, 200) : sf::Color(225, 220, 225));
+        sf::Text pt(monoFont_, presetNames[p], 12);
+        pt.setFillColor(activeP ? sf::Color(255, 240, 210) : sf::Color(210, 208, 215));
         sf::FloatRect ptb = pt.getLocalBounds();
         pt.setPosition({customPresetRects_[p].position.x + (customPresetRects_[p].size.x - ptb.size.x) * 0.5f - ptb.position.x,
-                        customPresetRects_[p].position.y + 6.f});
+                        customPresetRects_[p].position.y + 4.f});
         window_.draw(pt);
 
         sf::Text ps(monoFont_, presetSub[p], 11);
-        ps.setFillColor(sf::Color(180, 170, 180));
+        ps.setFillColor(sf::Color(150, 145, 155));
         sf::FloatRect psb = ps.getLocalBounds();
         ps.setPosition({customPresetRects_[p].position.x + (customPresetRects_[p].size.x - psb.size.x) * 0.5f - psb.position.x,
-                        customPresetRects_[p].position.y + 24.f});
+                        customPresetRects_[p].position.y + 21.f});
         window_.draw(ps);
     }
 
-    const std::array<std::string, 4> names = {
-        "NIGHTMARE FREDDY", "WITHERED BONNIE", "NIGHTMARE CHICA", "NIGHTMARE FOXY"
-    };
-    const std::array<int, 4> vals = {
-        customDiff_.freddy, customDiff_.bonnie, customDiff_.chica, customDiff_.foxy
-    };
+    const std::array<std::string, 4> names = {"Freddy", "Bonnie", "Chica", "Foxy"};
+    const std::array<int, 4> vals = {customDiff_.freddy, customDiff_.bonnie, customDiff_.chica, customDiff_.foxy};
 
+    // Draw character names & portrait backdrops before 3D OpenGL pass
     for (size_t i = 0; i < 4; ++i) {
-        bool sel = (customRow_ == static_cast<int>(i));
-        bool enabled = (vals[i] > 0);
-        float y = 212.f + static_cast<float>(i) * 68.f;
-
-        sf::Text nm(font_, (sel ? "> " : "  ") + names[i], 23);
-        nm.setFillColor(!enabled ? sf::Color(115, 105, 115) : (sel ? sf::Color(255, 210, 120) : sf::Color(225, 220, 230)));
-        nm.setPosition({110.f, y + 4.f});
+        const auto& r = customPortraitRects_[i];
+        sf::Text nm(monoFont_, names[i], 28);
+        nm.setStyle(sf::Text::Bold);
+        nm.setFillColor(vals[i] == 0 ? sf::Color(135, 130, 140) : sf::Color(242, 242, 248));
+        sf::FloatRect nb = nm.getLocalBounds();
+        nm.setPosition({r.position.x + (r.size.x - nb.size.x) * 0.5f - nb.position.x, 144.f});
         window_.draw(nm);
 
-        sf::RectangleShape tBtn(customToggleRects_[i].size);
-        tBtn.setPosition(customToggleRects_[i].position);
-        tBtn.setFillColor(enabled ? sf::Color(40, 88, 48) : sf::Color(48, 22, 26));
-        tBtn.setOutlineThickness(1.5f);
-        tBtn.setOutlineColor(enabled ? sf::Color(125, 220, 135) : sf::Color(145, 70, 75));
-        window_.draw(tBtn);
-        sf::Text tTxt(monoFont_, enabled ? "ON" : "OFF", 15);
-        tTxt.setFillColor(sf::Color(245, 245, 245));
-        sf::FloatRect tb = tTxt.getLocalBounds();
-        tTxt.setPosition({customToggleRects_[i].position.x + (customToggleRects_[i].size.x - tb.size.x) * 0.5f - tb.position.x,
-                          y + 8.f});
-        window_.draw(tTxt);
+        sf::RectangleShape cardBg(r.size);
+        cardBg.setPosition(r.position);
+        cardBg.setFillColor(sf::Color(12, 10, 14));
+        window_.draw(cardBg);
+    }
+
+    // Render live 3D animatronic models inside the 4 portrait viewports reacting to AI Level (0..20)
+    window_.pushGLStates();
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_SCISSOR_TEST);
+    glEnable(GL_LIGHTING);
+    glEnable(GL_COLOR_MATERIAL);
+    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+    glEnable(GL_LIGHT0);
+    glEnable(GL_LIGHT1);
+    glDisable(GL_FOG);
+    glShadeModel(GL_SMOOTH);
+
+    const sf::Vector2u winSz = window_.getSize();
+    for (size_t i = 0; i < 4; ++i) {
+        const auto& r = customPortraitRects_[i];
+        sf::Vector2i pMin = window_.mapCoordsToPixel(r.position, uiView_);
+        sf::Vector2i pMax = window_.mapCoordsToPixel({r.position.x + r.size.x, r.position.y + r.size.y}, uiView_);
+        int vx = std::max(0, pMin.x);
+        int vw = std::max(1, pMax.x - pMin.x);
+        int vh = std::max(1, pMax.y - pMin.y);
+        int vy = std::max(0, static_cast<int>(winSz.y) - pMax.y);
+
+        glViewport(vx, vy, vw, vh);
+        glScissor(vx, vy, vw, vh);
+
+        float threat = std::clamp(customSmoothLevels_[i] / 20.f, 0.f, 1.f);
+        glClearColor(0.035f + threat * 0.055f, 0.025f, 0.035f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        glMatrixMode(GL_PROJECTION);
+        glLoadIdentity();
+        setPerspective(38.0f, static_cast<float>(vw) / static_cast<float>(vh), 0.1f, 20.0f);
+
+        glMatrixMode(GL_MODELVIEW);
+        glLoadIdentity();
+        glTranslatef(0.f, -0.05f, -1.32f);
+
+        GLfloat globAmb[] = {0.16f + threat * 0.06f, 0.14f, 0.16f, 1.f};
+        glLightModelfv(GL_LIGHT_MODEL_AMBIENT, globAmb);
+
+        GLfloat keyPos[]  = {0.8f, 1.2f, 2.2f, 0.f};
+        GLfloat keyDiff[] = {0.72f + threat * 0.14f, 0.68f, 0.66f, 1.f};
+        GLfloat keySpec[] = {0.25f, 0.24f, 0.24f, 1.f};
+        glLightfv(GL_LIGHT0, GL_POSITION, keyPos);
+        glLightfv(GL_LIGHT0, GL_DIFFUSE, keyDiff);
+        glLightfv(GL_LIGHT0, GL_SPECULAR, keySpec);
+
+        GLfloat rimPos[]  = {-1.4f, 0.6f, -0.8f, 0.f};
+        GLfloat rimDiff[] = {0.22f + threat * 0.72f, 0.06f, 0.07f, 1.f};
+        GLfloat rimSpec[] = {0.1f, 0.02f, 0.02f, 1.f};
+        glLightfv(GL_LIGHT1, GL_POSITION, rimPos);
+        glLightfv(GL_LIGHT1, GL_DIFFUSE, rimDiff);
+        glLightfv(GL_LIGHT1, GL_SPECULAR, rimSpec);
+
+        animatronics_.renderCustomNightPortrait(static_cast<int>(i), customSmoothLevels_[i], elapsed_);
+    }
+
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_LIGHT1);
+    glDisable(GL_LIGHT0);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_DEPTH_TEST);
+    glViewport(0, 0, static_cast<GLsizei>(winSz.x), static_cast<GLsizei>(winSz.y));
+    window_.popGLStates();
+
+    // Draw crisp portrait borders & A.I. Level < N > controls below each portrait
+    window_.setView(uiView_);
+    for (size_t i = 0; i < 4; ++i) {
+        const auto& r = customPortraitRects_[i];
+        bool sel = (customRow_ == static_cast<int>(i));
+        int v = vals[i];
+        float threat = static_cast<float>(v) / 20.f;
+
+        sf::RectangleShape border(r.size);
+        border.setPosition(r.position);
+        border.setFillColor(sf::Color::Transparent);
+        border.setOutlineThickness(sel ? 2.5f : 1.5f);
+        border.setOutlineColor(sel ? sf::Color(255, 195, 110)
+                                   : sf::Color(static_cast<std::uint8_t>(95 + threat * 145),
+                                               static_cast<std::uint8_t>(85 - threat * 45),
+                                               static_cast<std::uint8_t>(95 - threat * 50)));
+        window_.draw(border);
+
+        sf::Text aiLbl(monoFont_, "A.I. Level", 21);
+        aiLbl.setFillColor(sf::Color(228, 228, 232));
+        sf::FloatRect alb = aiLbl.getLocalBounds();
+        aiLbl.setPosition({r.position.x + (r.size.x - alb.size.x) * 0.5f - alb.position.x, 444.f});
+        window_.draw(aiLbl);
 
         sf::RectangleShape mBtn(customMinusRects_[i].size);
         mBtn.setPosition(customMinusRects_[i].position);
-        mBtn.setFillColor(sf::Color(35, 22, 26));
+        mBtn.setFillColor(sf::Color(30, 30, 34));
         mBtn.setOutlineThickness(1.5f);
-        mBtn.setOutlineColor(sf::Color(170, 75, 75));
+        mBtn.setOutlineColor(sf::Color(145, 145, 155));
         window_.draw(mBtn);
-        sf::Text mTxt(font_, "-", 25);
-        mTxt.setFillColor(sf::Color(245, 245, 245));
-        mTxt.setPosition({customMinusRects_[i].position.x + 16.f, y + 1.f});
+        sf::Text mTxt(monoFont_, "<", 26);
+        mTxt.setStyle(sf::Text::Bold);
+        mTxt.setFillColor(sf::Color(245, 245, 248));
+        sf::FloatRect mb = mTxt.getLocalBounds();
+        mTxt.setPosition({customMinusRects_[i].position.x + (customMinusRects_[i].size.x - mb.size.x) * 0.5f - mb.position.x,
+                          customMinusRects_[i].position.y + (customMinusRects_[i].size.y - mb.size.y) * 0.5f - mb.position.y - 2.f});
         window_.draw(mTxt);
 
-        sf::Text vTxt(monoFont_, std::to_string(vals[i]), 24);
-        vTxt.setFillColor(enabled ? sf::Color(255, 235, 160) : sf::Color(120, 115, 125));
+        sf::Text vTxt(monoFont_, std::to_string(v), 34);
+        vTxt.setStyle(sf::Text::Bold);
+        vTxt.setFillColor(v == 0 ? sf::Color(150, 150, 160) : (v >= 16 ? sf::Color(255, 85, 80) : sf::Color(248, 248, 250)));
         sf::FloatRect vb = vTxt.getLocalBounds();
-        vTxt.setPosition({738.f - vb.size.x * 0.5f, y + 4.f});
+        vTxt.setPosition({r.position.x + (r.size.x - vb.size.x) * 0.5f - vb.position.x, 480.f});
         window_.draw(vTxt);
 
         sf::RectangleShape pBtn(customPlusRects_[i].size);
         pBtn.setPosition(customPlusRects_[i].position);
-        pBtn.setFillColor(sf::Color(35, 22, 26));
+        pBtn.setFillColor(sf::Color(30, 30, 34));
         pBtn.setOutlineThickness(1.5f);
-        pBtn.setOutlineColor(sf::Color(170, 75, 75));
+        pBtn.setOutlineColor(sf::Color(145, 145, 155));
         window_.draw(pBtn);
-        sf::Text pTxt(font_, "+", 24);
-        pTxt.setFillColor(sf::Color(245, 245, 245));
-        pTxt.setPosition({customPlusRects_[i].position.x + 14.f, y + 2.f});
+        sf::Text pTxt(monoFont_, ">", 26);
+        pTxt.setStyle(sf::Text::Bold);
+        pTxt.setFillColor(sf::Color(245, 245, 248));
+        sf::FloatRect pb = pTxt.getLocalBounds();
+        pTxt.setPosition({customPlusRects_[i].position.x + (customPlusRects_[i].size.x - pb.size.x) * 0.5f - pb.position.x,
+                          customPlusRects_[i].position.y + (customPlusRects_[i].size.y - pb.size.y) * 0.5f - pb.position.y - 2.f});
         window_.draw(pTxt);
 
-        sf::RectangleShape barBg({265.f, 14.f});
-        barBg.setPosition({875.f, y + 11.f});
-        barBg.setFillColor(sf::Color(28, 20, 24));
-        barBg.setOutlineThickness(1.f);
-        barBg.setOutlineColor(sf::Color(90, 70, 75));
-        window_.draw(barBg);
-
-        sf::RectangleShape barFill({265.f * (static_cast<float>(vals[i]) / 20.f), 14.f});
-        barFill.setPosition({875.f, y + 11.f});
-        barFill.setFillColor(vals[i] >= 15 ? sf::Color(235, 55, 55) : sf::Color(210, 145, 65));
-        window_.draw(barFill);
+        const char* tier = (v == 0) ? "INACTIVE"
+                         : (v <= 5) ? "VERY EASY"
+                         : (v <= 10) ? "MODERATE"
+                         : (v <= 15) ? "HARD"
+                         : (v <= 19) ? "HOSTILE" : "MAX THREAT";
+        sf::Text tLbl(monoFont_, tier, 13);
+        tLbl.setFillColor(v == 0 ? sf::Color(105, 105, 115) : (v >= 16 ? sf::Color(235, 90, 85) : sf::Color(175, 170, 180)));
+        sf::FloatRect tlb = tLbl.getLocalBounds();
+        tLbl.setPosition({r.position.x + (r.size.x - tlb.size.x) * 0.5f - tlb.position.x, 536.f});
+        window_.draw(tLbl);
     }
 
+    // Bottom-left difficulty legend (matching classic FNAF reference)
+    sf::Text legend(monoFont_, "(0)off  (1-5)easy  (6-10)med  (11-15)hard  (16-20)extreme", 15);
+    legend.setFillColor(sf::Color(215, 215, 222));
+    legend.setPosition({96.f, 628.f});
+    window_.draw(legend);
+
+    // Bottom-right RANDOM, RESET, and classic READY button
     int totalDiff = vals[0] + vals[1] + vals[2] + vals[3];
     bool canStart = (totalDiff > 0);
 
-    auto drawActionBtn = [&](const sf::FloatRect& r, const std::string& label, sf::Color fill, sf::Color outline) {
+    auto drawActionBtn = [&](const sf::FloatRect& r, const std::string& label, sf::Color fill, sf::Color outline, unsigned int sz) {
         sf::RectangleShape b(r.size);
         b.setPosition(r.position);
         b.setFillColor(fill);
         b.setOutlineThickness(2.f);
         b.setOutlineColor(outline);
         window_.draw(b);
-        sf::Text t(monoFont_, label, 18);
-        t.setFillColor(sf::Color(245, 245, 248));
+        sf::Text t(monoFont_, label, sz);
+        t.setStyle(sf::Text::Bold);
+        t.setFillColor(sf::Color(246, 246, 250));
         sf::FloatRect tb = t.getLocalBounds();
         t.setPosition({r.position.x + (r.size.x - tb.size.x) * 0.5f - tb.position.x,
-                       r.position.y + (r.size.y - tb.size.y) * 0.5f - tb.position.y});
+                       r.position.y + (r.size.y - tb.size.y) * 0.5f - tb.position.y - 2.f});
         window_.draw(t);
     };
 
-    drawActionBtn(customRandomRect_, "RANDOMIZE", sf::Color(42, 34, 62), sf::Color(150, 130, 210));
-    drawActionBtn(customResetRect_,  "RESET (10)", sf::Color(42, 32, 34), sf::Color(165, 115, 115));
+    drawActionBtn(customRandomRect_, "RANDOM", sf::Color(32, 28, 44), sf::Color(135, 125, 175), 16);
+    drawActionBtn(customResetRect_,  "RESET",  sf::Color(36, 26, 28), sf::Color(145, 110, 115), 16);
     drawActionBtn(customStartRect_,
-                  canStart ? "START NIGHT" : "ENABLE AT LEAST 1 AI",
-                  canStart ? sf::Color(145, 28, 28) : sf::Color(45, 35, 38),
-                  canStart ? sf::Color(255, 110, 110) : sf::Color(105, 85, 90));
+                  canStart ? "READY" : "SET AI > 0",
+                  canStart ? sf::Color(95, 95, 102) : sf::Color(34, 30, 34),
+                  canStart ? sf::Color(230, 230, 236) : sf::Color(90, 80, 85),
+                  canStart ? 28u : 17u);
 
-    sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or CLICK] ADJUST   |   [ENTER] START   |   [ESC] BACK", 15);
-    hint.setFillColor(sf::Color(175, 165, 170));
-    hint.setPosition({130.f, 652.f});
+    sf::Text hint(monoFont_, "[CLICK PORTRAIT] ON/OFF  |  [LEFT/RIGHT or </>] ADJUST  |  [ENTER] READY  |  [ESC] BACK", 13);
+    hint.setFillColor(sf::Color(135, 130, 140));
+    hint.setPosition({96.f, 680.f});
     window_.draw(hint);
 }
 
@@ -2537,11 +2651,6 @@ void Game::renderHUD() {
     } else {
         ss << "POWER: " << static_cast<int>(battery_)
            << "%  |  STAMINA: " << static_cast<int>(stamina_) << "%";
-        if (animatronics_.getFreddyState() == FreddyState::Hunting) {
-            ss << "  |  FREDDY: HUNTING";
-        } else {
-            ss << "  |  FREDDY IN: " << static_cast<int>(std::ceil(animatronics_.getFreddyCycleTimer())) << "s";
-        }
 
     }
 
@@ -2658,7 +2767,7 @@ std::string Game::getDeathTip() const {
         {{
             "TIP: Listen for Freddles audio - Freddy often lurks behind you.",
             "TIP: Shine your flashlight directly onto Freddy's face for 3.0s to repel him.",
-            "TIP: Repelling Nightmare Freddy advances the clock by +1 Hour."
+            "TIP: If your flashlight flickers violently during a Freddy hunt, you are out of time."
         }},
         {{
             "TIP: Monitor Bonnie's Stage Indicator on the security camera feed (Stage 1 to 4).",

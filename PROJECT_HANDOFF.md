@@ -5,7 +5,7 @@ Tài liệu này tổng hợp toàn bộ kiến trúc, cấu hình build, các h
 ---
 
 ## 1. Thông tin chung & Quy tắc dự án
-- **Tên game:** FIVE NIGHTS AT NIGHTMARES (`vBETA4`)
+- **Tên game:** FIVE NIGHTS AT NIGHTMARES (`vBETA5`)
 - **Nhà phát hành / Bản quyền:** `TREETIFY` (`Copyright (C) 2026 TREETIFY`)
 - **Ngôn ngữ & Stack:** C++17, SFML 3.1.0 (Graphics, Audio, Window, System), OpenGL (Desktop GL)
 - **Hệ thống Build:** CMake + Ninja, build tự động bản Windows `.exe` portable qua GitHub Actions (`.github/workflows/build-windows.yml`, runner `windows-latest`, MSYS2 `UCRT64`).
@@ -74,6 +74,16 @@ Tài liệu này tổng hợp toàn bộ kiến trúc, cấu hình build, các h
    - **Chuyển động Animatronic tự nhiên (`include/ObjModel.h`, `src/ObjModel.cpp`, `src/Animatronics.cpp`):** Đồng bộ `walkCycle` theo quãng đường di chuyển thực tế (hết trượt chân), thêm nhịp nhún trọng lượng khi đặt chân (`stepBobY`), độ trễ tự nhiên cho tay/đầu, nghiêng thân khi rẽ (`turnBankDeg`), nhịp thở/giật cơ khí nhẹ khi đứng yên; giữ nguyên tư thế tay Chica `-8°` và chặn teleport khi Chica `ReturningToKitchen` hoặc trong tầm nhìn người chơi.
    - **Bản đồ & Kết cấu (`src/WorldMap.cpp`, `src/ObjModel.cpp`):** Xóa sạch **11 cặp tường chồng nhau** (68 đoạn tường, **0** chồng lấn, **39/39** NavNodes liên thông không bị chặn), tách poster khỏi mặt tường `8mm` chống Z-fighting, sửa Z-fighting hộp Playroom, bật `generateMipmap()` cho toàn bộ texture bản đồ và model.
    - **UI, Custom Night & Cài đặt (`src/Game.cpp`, `src/DiscordRPC.cpp`):** Nâng cấp Custom Night với **5 preset**, nút bật/tắt **ON/OFF** từng animatronic, **RANDOMIZE**, **RESET (10)** và kiểm tra hợp lệ khi Start; giữ nguyên điều khiển camera `1–9, 0` + click bản đồ (không thêm Q/E hay cuộn chuột); sửa hitbox chuột Settings hàng 6–12 (bao gồm V-Sync & FPS Counter), lưu thêm `displayMode_` và `mouseSens_` vào `save_graphics.dat`; dời FPS Counter Main Menu xuống `y=44` tránh đè chữ; thêm Night Summary ở màn Game Over và reset `handshakeReady_` trong `DiscordRPC::closePipe()`.
+
+
+7. **Đại tu Freddy Hunt, Chica Shutdown, Custom Night 3D & Sửa lỗi Gameplay (`vBETA5`)**
+   - **Loại bỏ hoàn toàn Freddy Repel cũ & Đồng hồ 6 phút thống nhất (`include/Game.h`, `src/Game.cpp`, `include/Animatronics.h`, `src/Animatronics.cpp`):** Xóa sạch `kFreddyInterval`, `freddyCycleTimer_`, `freddyRewardedHour`, `fallbackHourTimer_`, HUD `FREDDY IN / HUNTING`, thống kê `FREDDY REPELS` và hướng dẫn `+1 Hour` cũ. Thay bằng đồng hồ **6 phút thống nhất** (`kSecondsPerHour = 60.0f`, `12 AM → 6 AM`, dừng hoàn toàn khi Pause và tiếp tục chuẩn xác khi Resume); repel Freddy không còn cộng giờ.
+   - **Freddy Hunt State Machine mới (6 chiến thuật + 60s phòng thủ + 10s cảnh báo nội bộ):** Kích hoạt cơ hội encounter mỗi mốc AM (`1 AM..5 AM`), đảm bảo duy nhất 1 instance Freddy (hoãn nếu encounter trước chưa kết thúc), di chuyển hoàn toàn qua NavMesh với 6 chiến thuật (`LeftDoorApproach`, `RightDoorApproach`, `RoamingHunt`, `Stalking`, `IndirectApproach`, `WaitingAmbush`). Hết 60 giây phòng thủ nội bộ sẽ chuyển sang `FailureWarning` (đếm ngược 10 giây nội bộ không hiển thị số/thanh trên UI: đèn pin nhấp nháy yếu dần, nhịp tim & hơi thở tăng mạnh) rồi kích hoạt jumpscare đúng 1 lần.
+   - **Chica Shutdown & Activation mượt (`src/Animatronics.cpp`, `src/ObjModel.cpp`):** Khi chưa active theo lịch, Chica đứng góc bếp `{27.2, 20.6}` đầu cúi `+32°`, cổ/thân hơi gục `+8.5°`, mắt tắt (`eyeGlow = 0`), tay thả lỏng, đứng yên không hút Music Box. Khi kích hoạt, `chicaActiveBlend_` chuyển mượt trong ~3 giây (nâng đầu, mở sáng mắt dần) rồi hoạt động bình thường.
+   - **Sửa Cupcake vs. Power Outage / Hunt Mode:** Thiết lập ưu tiên sự kiện rõ ràng — khi Power Outage bắt đầu (`setPowerOutage(true)`), hủy ngay mọi Cupcake đang hoạt động/đang chờ, chặn nhấp nháy đèn pin giả và thêm `cupcakeCooldown_`.
+   - **Sửa Flashlight Reserve Persistence:** Tách rõ `flashlightBattery_` (pin đang dùng `0–100%`), `reserveBatteries_` (dự phòng trong đêm) và `savedReserveBatteries_` (lưu trong `save_progress.dat`). Chỉ commit lưu khi thắng `6 AM` ở chiến dịch (Retry/thoát giữa chừng sẽ khôi phục đúng số dự phòng đầu đêm, Custom Night không làm hỏng save chiến dịch).
+   - **Thiết kế lại Custom Night 3D + Phản ứng trực quan theo AI Level (`0–20`):** Bố cục 4 cột chân dung chuẩn phong cách kinh dị (`Freddy | Bonnie | Chica | Foxy`) với **model 3D thật** render trực tiếp qua OpenGL `glViewport`, phản ứng mượt theo 6 ngưỡng AI (`0` ngủ/tắt nguồn → `1–5` thức tỉnh → `6–10` cảnh giác → `11–15` hung hăng → `16–19` thù địch → `20` cực nguy hiểm) với ánh sáng đỏ tăng dần ngay trong hốc mắt gốc (`ObjModel::render` `eyeGlow`), kèm 5 preset, `RANDOM`, `RESET` (về 0), `READY` và chú thích độ khó.
+   - **Cân chỉnh Heartbeat & Breathing (`src/AudioManager.cpp`):** Tăng độ rõ tiếng thở theo Dynamic Tension, tự động hạ nhẹ tiếng thở người chơi khi tiếng thở 3D animatronic đang phát sát bên để tránh chồng âm, đẩy nhịp tim mượt theo 3 ngưỡng nguy hiểm và đồng bộ chặt với Volume Settings + Pause/Resume.
 
 
 ---

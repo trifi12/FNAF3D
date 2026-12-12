@@ -58,8 +58,8 @@ public:
     void stopVoiceLine();
     void setPowerOutageAudioMode(bool out);
     void stopLoopingEntitySounds();
-    void updateHeartbeat(float intensity, bool active);
-    void updateTenseBreathing(float tension, bool active, float dt);
+    void updateHeartbeat(float intensity, bool active, bool urgentAttack = false);
+    void updateTenseBreathing(float tension, bool active, float dt, bool urgentWarning = false);
     void updateAnimatronicBreathing3D(bool active, sf::Vector3f pos, float distToPlayer);
     void setPaused(bool paused);
 

@@ -52,8 +52,25 @@ enum class ChicaState {
 };
 
 enum class FreddyState {
-    Dormant,
-    Hunting
+    Inactive,
+    Spawning,
+    Roaming,
+    Stalking,
+    ApproachingLeft,
+    ApproachingRight,
+    Waiting,
+    FailureWarning,
+    Jumpscare,
+    EncounterResolved
+};
+
+enum class FreddyTactic {
+    LeftDoorApproach = 0,
+    RightDoorApproach,
+    RoamingHunt,
+    Stalking,
+    IndirectApproach,
+    WaitingAmbush
 };
 
 enum class AttackZone {
@@ -90,7 +107,6 @@ struct AttackReservation {
 };
 
 struct AIUpdateEvents {
-    bool freddyRewardedHour = false;
     bool foxyRepelledCost25 = false;
     bool cupcakeWarning = false;
     std::string killerName;
@@ -99,7 +115,8 @@ struct AIUpdateEvents {
 
 class AnimatronicManager {
 public:
-    static constexpr float kFreddyInterval = 85.0f;
+    static constexpr float kFreddyDefenseWindow = 60.0f;
+    static constexpr float kFreddyFailCountdown = 10.0f;
     static constexpr float kFreddyFaceFlashMaxDist = 5.2f;
     static constexpr float kFlashRepelDuration = 3.0f;
     static constexpr float kChicaAlertWindow = 2.0f;
@@ -139,6 +156,7 @@ public:
 
     void renderAll3D() const;
     void renderKillerJumpscare(int idx, float progress, float shakeX, float shakeY) const;
+    void renderCustomNightPortrait(int animIdx, float smoothLevel, float elapsed) const;
 
     BonnieStage getBonnieStage() const { return bonnieStage_; }
     FoxyStage getFoxyStage() const { return foxyStage_; }
@@ -149,13 +167,32 @@ public:
     }
     bool isChicaInKitchen() const { return chicaState_ == ChicaState::InKitchen; }
     int getChicaCurrentCamIndex() const;
-    float getFreddyCycleTimer() const { return freddyCycleTimer_; }
-    bool isFlashlightFlickering() const { return bonnieStage_ == BonnieStage::Stage4_FlickerWarning || chicaState_ == ChicaState::WatchingPlayer; }
-    bool isOfficeLightFlickering() const { return cupcakeActive_; }
+    bool isFreddyActive() const {
+        return freddyState_ == FreddyState::Spawning ||
+               freddyState_ == FreddyState::Roaming ||
+               freddyState_ == FreddyState::Stalking ||
+               freddyState_ == FreddyState::ApproachingLeft ||
+               freddyState_ == FreddyState::ApproachingRight ||
+               freddyState_ == FreddyState::Waiting ||
+               freddyState_ == FreddyState::FailureWarning;
+    }
+    bool isFreddyFailureWarning() const { return freddyState_ == FreddyState::FailureWarning; }
+    float getFreddyWarningProgress() const {
+        if (freddyState_ != FreddyState::FailureWarning) return 0.f;
+        return std::clamp((kFreddyFailCountdown - freddyFailCountdown_) / kFreddyFailCountdown, 0.f, 1.f);
+    }
+    bool isFlashlightFlickering() const {
+        return bonnieStage_ == BonnieStage::Stage4_FlickerWarning ||
+               chicaState_ == ChicaState::WatchingPlayer ||
+               freddyState_ == FreddyState::FailureWarning;
+    }
+    bool isOfficeLightFlickering() const { return !powerOutage_ && cupcakeActive_; }
     bool isPowerOutage() const { return powerOutage_; }
 
     float getFreddyFlashProgress() const { return freddyFaceFlashTimer_ / kFlashRepelDuration; }
-    bool isFreddyBeingFlashed() const { return freddyTwitching_ && freddyState_ == FreddyState::Hunting; }
+    bool isFreddyBeingFlashed() const {
+        return freddyTwitching_ && isFreddyActive() && freddyState_ != FreddyState::FailureWarning;
+    }
     float getFoxyFlashProgress() const { return foxyFlashTimer_ / kFlashRepelDuration; }
     float getChicaAlertTimer() const { return chicaAlertTimer_; }
     const AIDirector& getDirector() const { return director_; }
@@ -173,7 +210,6 @@ private:
 
     AIDirector director_;
     CustomDifficulty activeDiff_{};
-    float fallbackHourTimer_ = kFreddyInterval;
     float prevYaw_[4] = {0.f, 85.f, 0.f, 90.f};
     float turnBank_[4] = {0.f, 0.f, 0.f, 0.f};
     float idleTwitch_[4] = {0.f, 0.f, 0.f, 0.f};
@@ -186,18 +222,27 @@ private:
     void transitionFoxyStage(FoxyStage next);
     bool validateSingleFoxyInstance() const;
 
-    // 1. Freddy (85s Cycle + Lurking + 3s Face Flash + Freddles Audio)
-    FreddyState freddyState_ = FreddyState::Dormant;
+    // 1. Freddy (AM Encounter Rework + 6 Tactics + 60s Defense Window + 10s Internal Failure Warning)
+    FreddyState freddyState_ = FreddyState::Inactive;
+    FreddyTactic freddyTactic_ = FreddyTactic::RoamingHunt;
     sf::Vector2f freddyPos_{16.0f, 2.0f};
     sf::Vector2f freddyGoal_{16.0f, 9.2f};
+    sf::Vector2f freddyFlankMidpoint_{16.0f, 14.0f};
+    bool freddyFlankReached_ = false;
     float freddyYaw_ = 0.f;
     float freddyWalkCycle_ = 0.f;
     float freddyWalkBlend_ = 0.f;
     float freddyChaseBlend_ = 0.f;
-    float freddyCycleTimer_ = 85.0f;
+    float freddyDefenseTimer_ = 0.f;
+    float freddyFailCountdown_ = 0.f;
+    float freddyTacticTimer_ = 0.f;
+    float freddyWaitTimer_ = 0.f;
+    float freddyResolvedCooldown_ = 0.f;
+    int freddyLastTriggeredHour_ = -1;
+    bool freddyPendingEncounter_ = false;
+    bool freddyJumpscareTriggered_ = false;
     float freddyFaceFlashTimer_ = 0.f;
     bool freddyTwitching_ = false;
-    bool freddyRewardedThisSpawn_ = false;
     sf::Vector2f lastFreddySpawn_{0.f, 0.f};
     float freddyStuckTimer_ = 0.f;
     float foxyStuckTimer_ = 0.f;
@@ -252,6 +297,7 @@ private:
     float chicaLookPitch_ = 0.f;
     bool chicaMovingInKitchen_ = false;
     float chicaRecoveryTimer_ = 0.f;
+    float chicaActiveBlend_ = 0.f; // 0.0 = shutdown in Kitchen corner, 1.0 = fully active
     ChicaState chicaState_ = ChicaState::InKitchen;
     std::vector<sf::Vector2f> kitchenSpots_;
 
@@ -260,6 +306,7 @@ private:
     bool cupcakeTriggered_ = false;
     bool cupcakeEnteredOffice_ = false;
     float cupcakeTimer_ = 0.f;
+    float cupcakeCooldown_ = 0.f;
     float cupcakeYaw_ = 0.f;
     sf::Vector2f cupcakePos_{16.0f, 10.2f};
 

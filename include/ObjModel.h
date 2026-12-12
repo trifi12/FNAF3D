@@ -52,6 +52,8 @@ struct AnimPose {
     float idlePhase = 0.f;    // subtle mechanical idle & breathing phase
     float turnBankDeg = 0.f;  // smooth turning body lean & head lead
     float twitchAmp = 0.f;    // small intentional mechanical twitch
+    float eyeGlow = 1.0f;     // 0.0 = shut/unlit, 0.01..1.0 = progressive crimson glow inside eye sockets
+    float idleScale = 1.0f;   // 0.0 = powered-down stillness, 1.0 = full idle life
 };
 
 class ObjModel {

@@ -111,7 +111,7 @@ private:
     float flashlightSwayPitch_ = 0.f;
     sf::Vector3f smoothedBounceHit_{15.f, 1.5f, 24.f};
     float smoothedBounceStr_ = 0.f;
-    int freddyRepelsThisNight_ = 0;
+    static constexpr float kSecondsPerHour = 60.0f; // Unified 6-minute night clock (60s per AM)
     static constexpr float kFlashlightDrainPerSec = 0.15f; // ~50% (2 bars) remaining at 4 AM (~340s) if left ON continuously
     static constexpr float kBatteryAutoUseDelay = 1.50f;
     float flashlightBattery_ = 100.f;
@@ -119,6 +119,7 @@ private:
     int flashlightDropBarIdx_ = -1;
     float flashlightDropAnimTimer_ = 0.f;
     int reserveBatteries_ = 0;
+    int savedReserveBatteries_ = 0;
     bool batteryAutoPending_ = false;
     float batteryAutoDelayTimer_ = 0.f;
     float batteryRestoreAnimTimer_ = 0.f;
@@ -174,15 +175,17 @@ private:
     sf::FloatRect introGoRect_{{1045.f, 555.f}, {175.f, 110.f}};
     sf::FloatRect tutorialPrevRect_{{95.f, 598.f}, {170.f, 44.f}};
     sf::FloatRect tutorialNextRect_{{1015.f, 598.f}, {170.f, 44.f}};
+    std::array<sf::FloatRect, 4> customPortraitRects_;
     std::array<sf::FloatRect, 4> customToggleRects_;
     std::array<sf::FloatRect, 4> customMinusRects_;
     std::array<sf::FloatRect, 4> customPlusRects_;
     std::array<int, 4> customSavedVals_{10, 10, 10, 10};
+    std::array<float, 4> customSmoothLevels_{10.f, 10.f, 10.f, 10.f};
     std::array<sf::FloatRect, 5> customPresetRects_;
     int customPresetIdx_ = -1;
-    sf::FloatRect customRandomRect_{{230.f, 568.f}, {200.f, 46.f}};
-    sf::FloatRect customResetRect_{{450.f, 568.f}, {180.f, 46.f}};
-    sf::FloatRect customStartRect_{{650.f, 564.f}, {310.f, 52.f}};
+    sf::FloatRect customRandomRect_{{670.f, 618.f}, {140.f, 44.f}};
+    sf::FloatRect customResetRect_{{824.f, 618.f}, {130.f, 44.f}};
+    sf::FloatRect customStartRect_{{974.f, 612.f}, {210.f, 54.f}};
 
     void loadSave();
     void saveProgress() const;

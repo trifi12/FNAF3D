@@ -375,8 +375,10 @@ void AudioManager::stopLoopingEntitySounds() {
     }
 }
 
-void AudioManager::updateHeartbeat(float intensity, bool active) {
-    if (!active || muted_ || paused_ || intensity < 0.04f) {
+void AudioManager::updateHeartbeat(float intensity, bool active, bool urgentAttack) {
+    float clamped = std::clamp(intensity, 0.f, 1.f);
+    if (urgentAttack) clamped = std::max(clamped, 0.80f);
+    if (!active || muted_ || paused_ || clamped < 0.04f) {
         if (heartbeatSound_ && heartbeatSound_->getStatus() == sf::Sound::Status::Playing) {
             heartbeatSound_->stop();
         }
@@ -390,12 +392,12 @@ void AudioManager::updateHeartbeat(float intensity, bool active) {
         heartbeatSound_->setRelativeToListener(true);
         heartbeatSound_->setPosition({0.f, 0.f, 0.f});
     }
-    float clamped = std::clamp(intensity, 0.f, 1.f);
-    float baseVol = 16.f + clamped * 68.f;
-    float vol = effectiveVolume(AudioBus::Ambience, baseVol);
-    float pitch = 0.88f + clamped * 0.48f;
+    // Smooth three-tier dynamic curve: subtle at low danger, crisp & urgent during attack/warning (never harsh)
+    float baseVol = 14.f + clamped * 56.f + (urgentAttack ? 8.f : 0.f);
+    float vol = effectiveVolume(AudioBus::Ambience, std::min(78.f, baseVol));
+    float pitch = 0.84f + clamped * 0.56f + (urgentAttack ? 0.08f : 0.f);
     heartbeatSound_->setVolume(vol);
-    heartbeatSound_->setPitch(pitch);
+    heartbeatSound_->setPitch(std::min(1.48f, pitch));
     if (vol > 0.25f && heartbeatSound_->getStatus() != sf::Sound::Status::Playing) {
         heartbeatSound_->play();
     } else if (vol <= 0.25f && heartbeatSound_->getStatus() == sf::Sound::Status::Playing) {
@@ -403,8 +405,9 @@ void AudioManager::updateHeartbeat(float intensity, bool active) {
     }
 }
 
-void AudioManager::updateTenseBreathing(float tension, bool active, float dt) {
-    if (!active || muted_ || paused_ || tension < 0.28f) {
+void AudioManager::updateTenseBreathing(float tension, bool active, float dt, bool urgentWarning) {
+    float effTension = urgentWarning ? std::max(tension, 0.88f) : tension;
+    if (!active || muted_ || paused_ || effTension < 0.22f) {
         breathBurstTimer_ = 0.f;
         if (tenseBreathSound_ && tenseBreathSound_->getStatus() == sf::Sound::Status::Playing) {
             tenseBreathSound_->stop();
@@ -420,26 +423,42 @@ void AudioManager::updateTenseBreathing(float tension, bool active, float dt) {
         tenseBreathSound_->setPosition({0.f, 0.f, 0.f});
     }
 
-    float t = std::clamp((tension - 0.28f) / 0.72f, 0.f, 1.f);
+    // Duck player tense breathing slightly if 3D animatronic breathing is already loud nearby (prevents muddying)
+    bool animBreathPlaying = (animBreathSound_ && animBreathSound_->getStatus() == sf::Sound::Status::Playing);
+    float duck = animBreathPlaying ? 0.58f : 1.0f;
+
+    float t = std::clamp((effTension - 0.22f) / 0.78f, 0.f, 1.f);
+    if (urgentWarning) {
+        // Continuous clearer anxious breathing during Freddy 10s failure warning
+        float baseVol = (48.f + t * 24.f) * duck;
+        float vol = effectiveVolume(AudioBus::Ambience, baseVol);
+        tenseBreathSound_->setPitch(1.04f + t * 0.08f);
+        tenseBreathSound_->setVolume(vol);
+        if (vol > 0.25f && tenseBreathSound_->getStatus() != sf::Sound::Status::Playing) {
+            tenseBreathSound_->play();
+        }
+        return;
+    }
+
     if (breathBurstTimer_ > 0.f) {
         breathBurstTimer_ -= dt;
-        // Gentle fade envelope over each natural breathing burst
-        float env = std::min(1.f, breathBurstTimer_ / 0.8f);
-        float baseVol = (14.f + t * 34.f) * env;
+        // Smooth fade-out tail on each natural breathing phrase
+        float env = std::min(1.f, breathBurstTimer_ / 0.75f);
+        float baseVol = (26.f + t * 38.f) * env * duck;
         float vol = effectiveVolume(AudioBus::Ambience, baseVol);
         tenseBreathSound_->setVolume(vol);
         if (breathBurstTimer_ <= 0.f && tenseBreathSound_->getStatus() == sf::Sound::Status::Playing) {
             tenseBreathSound_->pause();
-            // Natural pause between breathing waves (non-mechanical, varies with tension)
-            breathCooldown_ = std::max(3.2f, 10.5f - t * 6.0f) + static_cast<float>((static_cast<int>(t * 1000.f) % 29)) * 0.12f;
+            // Natural non-mechanical pause between breathing waves
+            breathCooldown_ = std::max(2.6f, 8.6f - t * 5.2f) + static_cast<float>((static_cast<int>(t * 1000.f) % 23)) * 0.11f;
         }
     } else {
         breathCooldown_ -= dt;
         if (breathCooldown_ <= 0.f) {
-            breathBurstTimer_ = 2.8f + t * 2.4f;
-            float pitch = 0.94f + t * 0.12f;
+            breathBurstTimer_ = 3.2f + t * 2.6f;
+            float pitch = 0.95f + t * 0.11f;
             tenseBreathSound_->setPitch(pitch);
-            tenseBreathSound_->setVolume(effectiveVolume(AudioBus::Ambience, 16.f + t * 32.f));
+            tenseBreathSound_->setVolume(effectiveVolume(AudioBus::Ambience, (26.f + t * 38.f) * duck));
             if (tenseBreathSound_->getStatus() != sf::Sound::Status::Playing) {
                 tenseBreathSound_->play();
             }
@@ -448,7 +467,7 @@ void AudioManager::updateTenseBreathing(float tension, bool active, float dt) {
 }
 
 void AudioManager::updateAnimatronicBreathing3D(bool active, sf::Vector3f pos, float distToPlayer) {
-    if (!active || muted_ || paused_ || distToPlayer > 7.2f) {
+    if (!active || muted_ || paused_ || distToPlayer > 7.8f) {
         if (animBreathSound_ && animBreathSound_->getStatus() == sf::Sound::Status::Playing) {
             animBreathSound_->stop();
         }
@@ -460,11 +479,11 @@ void AudioManager::updateAnimatronicBreathing3D(bool active, sf::Vector3f pos, f
         animBreathSound_.emplace(it->second);
         animBreathSound_->setLooping(true);
         animBreathSound_->setRelativeToListener(false);
-        animBreathSound_->setMinDistance(2.4f);
-        animBreathSound_->setAttenuation(1.25f);
+        animBreathSound_->setMinDistance(2.6f);
+        animBreathSound_->setAttenuation(1.15f);
     }
-    float prox = 1.f - std::clamp((distToPlayer - 1.5f) / 5.7f, 0.f, 1.f);
-    float vol = effectiveVolume(AudioBus::Animatronic, 18.f + prox * 62.f);
+    float prox = 1.f - std::clamp((distToPlayer - 1.4f) / 6.4f, 0.f, 1.f);
+    float vol = effectiveVolume(AudioBus::Animatronic, 26.f + prox * 52.f);
     animBreathSound_->setPosition(pos);
     animBreathSound_->setPitch(0.84f); // Deeper, heavier mechanical animatronic rasp
     animBreathSound_->setVolume(vol);
