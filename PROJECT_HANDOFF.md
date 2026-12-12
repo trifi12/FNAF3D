@@ -5,7 +5,7 @@ Tài liệu này tổng hợp toàn bộ kiến trúc, cấu hình build, các h
 ---
 
 ## 1. Thông tin chung & Quy tắc dự án
-- **Tên game:** FIVE NIGHTS AT NIGHTMARES (`vBETA3`)
+- **Tên game:** FIVE NIGHTS AT NIGHTMARES (`vBETA4`)
 - **Nhà phát hành / Bản quyền:** `TREETIFY` (`Copyright (C) 2026 TREETIFY`)
 - **Ngôn ngữ & Stack:** C++17, SFML 3.1.0 (Graphics, Audio, Window, System), OpenGL (Desktop GL)
 - **Hệ thống Build:** CMake + Ninja, build tự động bản Windows `.exe` portable qua GitHub Actions (`.github/workflows/build-windows.yml`, runner `windows-latest`, MSYS2 `UCRT64`).
@@ -23,6 +23,7 @@ Tài liệu này tổng hợp toàn bộ kiến trúc, cấu hình build, các h
 | :--- | :--- |
 | `src/main.cpp` | Entry point khởi chạy `fnn::Game`. |
 | `include/Game.h`, `src/Game.cpp` | Vòng lặp chính, màn hình UI (Main Menu, Settings, Tutorial, Custom Night, Playing, Paused, Game Over, 6 AM), V-Sync, FPS Counter, Graphics Settings (`save_graphics.dat`), đồng bộ Discord Rich Presence. |
+| `include/AIDirector.h`, `src/AIDirector.cpp` | Hệ thống AI Director trung tâm (vBETA4): lịch thức dậy theo giờ AM, Movement Opportunity độc lập cho 4 animatronic, chống đồng bộ (anti-sync stagger & threat budget) và Dynamic Tension 6 pha. |
 | `include/Animatronics.h`, `src/Animatronics.cpp` | AI của 4 animatronic (Nightmare Freddy, Withered Bonnie, Nightmare Chica, Nightmare Foxy), crowd avoidance, Power Outage Hunt Mode, validate spawn Freddy, render 3D và tư thế tay/cơ thể. |
 | `include/ObjModel.h`, `src/ObjModel.cpp` | Loader file `.obj`/`.mtl`, hệ thống pose & chuyển động 3 trục (`arm_l`, `arm_r`, `leg_l`, `leg_r`, `head`, `torso`, `jaw`). |
 | `include/WorldMap.h`, `src/WorldMap.cpp` | Hình học bản đồ FNAF 1 Pizzeria, collider tường/cửa/đồ vật, hệ thống NavMesh 39 điểm (`Node 0–38`), raycast tầm nhìn, phản chiếu sàn (planar floor reflection). |
@@ -65,6 +66,15 @@ Tài liệu này tổng hợp toàn bộ kiến trúc, cấu hình build, các h
    - Tạo lại `resources/icon.ico` & `assets/icon.ico` đúng chuẩn Win32 ICO: **32-bit BGRA DIB (`28000000`)** cho cỡ `16, 32, 48, 64, 128` và **PNG** cho cỡ `256×256`, kèm `#define IDI_ICON1 1` và `enable_language(RC)` trong `CMakeLists.txt`.
    - Nạp lại `window_.setIcon()` từ `assets/textures/app_icon.png` mỗi lần gọi `applyDisplayMode()`.
    - Thêm **V-Sync** (hàng 11, tắt sẽ mở giới hạn `240 FPS`) và **FPS Counter** (hàng 12, hiển thị `FPS: XX` góc trên phải) trong Settings, lưu vào `save_graphics.dat`.
+
+6. **Đại tu toàn diện AI, Gameplay, Âm thanh 3D & Đồ họa (`vBETA4`)**
+   - **AI Director & Movement Opportunity (`include/AIDirector.h`, `src/AIDirector.cpp`, `src/Animatronics.cpp`):** Thay toàn bộ timer đồng bộ bằng cơ hội di chuyển riêng có cooldown ngẫu nhiên, xác suất theo trạng thái/độ khó/đêm, lịch kích hoạt theo giờ AM (Night 1 dễ học: Bonnie 1 AM, Chica 2 AM, Freddy 3 AM, Foxy tắt; Night 2–6 leo thang mượt), anti-sync stagger & giới hạn số mối đe dọa cùng lúc (threat budget), và hệ thống **Dynamic Tension 6 pha** (`Calm`, `Suspicion`, `RisingTension`, `HighThreat`, `BriefRelief`, `RenewedPressure`). Thêm `fallbackHourTimer_` để Custom Night `Freddy=0` hoặc đầu Night 1 không bao giờ bị kẹt ở `12 AM`.
+   - **Âm thanh gốc & 3D Spatial Audio (`src/AudioManager.cpp`, `assets/audio/`):** Tích hợp file gốc người dùng cung cấp (`breathing.wav` mono 17.88s, `heartbeat.wav` mono 11.01s) cho nhịp tim, hơi thở căng thẳng và tiếng thở 3D khi animatronic áp sát; chuyển `door_close.wav` sang mono 44.1kHz để OpenAL định hướng trái/phải chuẩn; bổ sung `AudioManager::setPaused()` khi nhấn `ESC` và sửa `triggerShock()` dọn sạch âm thanh camera/cửa.
+   - **Smooth Flashlight (`include/Game.h`, `src/Game.cpp`):** Nội suy cường độ đèn pin bật/tắt & nhấp nháy mượt (`flashlightIntensity_`), quán tính lia tay theo chuột + nhịp thở nhẹ (`flashlightSwayYaw_`/`Pitch_`), viền sáng mềm hơn và nội suy mượt `GL_LIGHT2` bounce-light.
+   - **Chuyển động Animatronic tự nhiên (`include/ObjModel.h`, `src/ObjModel.cpp`, `src/Animatronics.cpp`):** Đồng bộ `walkCycle` theo quãng đường di chuyển thực tế (hết trượt chân), thêm nhịp nhún trọng lượng khi đặt chân (`stepBobY`), độ trễ tự nhiên cho tay/đầu, nghiêng thân khi rẽ (`turnBankDeg`), nhịp thở/giật cơ khí nhẹ khi đứng yên; giữ nguyên tư thế tay Chica `-8°` và chặn teleport khi Chica `ReturningToKitchen` hoặc trong tầm nhìn người chơi.
+   - **Bản đồ & Kết cấu (`src/WorldMap.cpp`, `src/ObjModel.cpp`):** Xóa sạch **11 cặp tường chồng nhau** (68 đoạn tường, **0** chồng lấn, **39/39** NavNodes liên thông không bị chặn), tách poster khỏi mặt tường `8mm` chống Z-fighting, sửa Z-fighting hộp Playroom, bật `generateMipmap()` cho toàn bộ texture bản đồ và model.
+   - **UI, Custom Night & Cài đặt (`src/Game.cpp`, `src/DiscordRPC.cpp`):** Nâng cấp Custom Night với **5 preset**, nút bật/tắt **ON/OFF** từng animatronic, **RANDOMIZE**, **RESET (10)** và kiểm tra hợp lệ khi Start; giữ nguyên điều khiển camera `1–9, 0` + click bản đồ (không thêm Q/E hay cuộn chuột); sửa hitbox chuột Settings hàng 6–12 (bao gồm V-Sync & FPS Counter), lưu thêm `displayMode_` và `mouseSens_` vào `save_graphics.dat`; dời FPS Counter Main Menu xuống `y=44` tránh đè chữ; thêm Night Summary ở màn Game Over và reset `handshakeReady_` trong `DiscordRPC::closePipe()`.
+
 
 ---
 

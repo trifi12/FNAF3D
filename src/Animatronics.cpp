@@ -149,19 +149,26 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     elapsedAi_ = 0.f;
 
     if (customDiff != nullptr) {
-        activeDiff_.freddy = std::clamp(customDiff->freddy, 0, 20);
-        activeDiff_.bonnie = std::clamp(customDiff->bonnie, 0, 20);
-        activeDiff_.chica  = std::clamp(customDiff->chica, 0, 20);
-        activeDiff_.foxy   = std::clamp(customDiff->foxy, 0, 20);
+        std::array<int, 4> cLvls = {
+            std::clamp(customDiff->freddy, 0, 20),
+            std::clamp(customDiff->bonnie, 0, 20),
+            std::clamp(customDiff->chica,  0, 20),
+            std::clamp(customDiff->foxy,   0, 20)
+        };
+        director_.resetForNight(night, &cLvls);
     } else {
-        switch (std::clamp(night, 1, 6)) {
-            case 1: activeDiff_ = {5,  2,  2,  2}; break;
-            case 2: activeDiff_ = {7,  7,  4,  4}; break;
-            case 3: activeDiff_ = {9,  8,  7,  9}; break;
-            case 4: activeDiff_ = {12, 12, 12, 12}; break;
-            case 5: activeDiff_ = {16, 16, 16, 16}; break;
-            default: activeDiff_ = {18, 19, 19, 19}; break;
-        }
+        director_.resetForNight(night, nullptr);
+    }
+    const auto& dCfg = director_.getConfig();
+    activeDiff_.freddy = dCfg.aiLevels[0];
+    activeDiff_.bonnie = dCfg.aiLevels[1];
+    activeDiff_.chica  = dCfg.aiLevels[2];
+    activeDiff_.foxy   = dCfg.aiLevels[3];
+    fallbackHourTimer_ = kFreddyInterval;
+    for (int i = 0; i < 4; ++i) {
+        turnBank_[i] = 0.f;
+        idleTwitch_[i] = 0.f;
+        twitchCooldown_[i] = 5.f + static_cast<float>(i) * 2.3f;
     }
 
     roamSpots_ = {
@@ -269,6 +276,7 @@ void AnimatronicManager::reset(int night, const CustomDifficulty* customDiff) {
     bonnieArmRPitch_ = -6.f;
     bonnieStage_ = BonnieStage::Stage1_HeadDown;
     bonnieStageTimer_ = (activeDiff_.bonnie == 0) ? 9999.f : std::max(12.f, 46.f - activeDiff_.bonnie * 1.55f);
+    director_.scheduleCooldown(1, 14.f, 26.f);
     bonnieFlickerTimer_ = 0.f;
     for (int i = 0; i < 4; ++i) {
         huntFlashReactTimer_[i] = 0.f;
@@ -933,6 +941,7 @@ int AnimatronicManager::getChicaCurrentCamIndex() const {
 
 AIUpdateEvents AnimatronicManager::update(float dt,
                                           int night,
+                                          int currentHour,
                                           const WorldMap& world,
                                           sf::Vector2f playerPos,
                                           float playerYawDeg,
@@ -1052,15 +1061,70 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     }
 
     sf::Vector2f prePos[4] = {freddyPos_, bonniePos_, chicaPos_, foxyPos_};
+    const auto& worldDoors = world.getDoors();
+    bool leftDoorClosedNow  = (!worldDoors.empty() && worldDoors[0].closed && !powerOutage_);
+    bool rightDoorClosedNow = (worldDoors.size() > 1 && worldDoors[1].closed && !powerOutage_);
+
+    int activeHighThreats = 0;
+    if (freddyState_ == FreddyState::Hunting) ++activeHighThreats;
+    if (bonnieStage_ == BonnieStage::Stage4_ExtremeCloseUp ||
+        bonnieStage_ == BonnieStage::Stage4_FlickerWarning ||
+        bonnieStage_ == BonnieStage::ActiveHunt) ++activeHighThreats;
+    if (chicaState_ == ChicaState::AggressivePursuit ||
+        chicaState_ == ChicaState::Hunting ||
+        chicaState_ == ChicaState::Alerted) ++activeHighThreats;
+    if (foxyStage_ == FoxyStage::Stage4_FinalReady ||
+        foxyStage_ == FoxyStage::Stage4_AttackLeftDoor ||
+        foxyStage_ == FoxyStage::Stage4_OfficeSearch) ++activeHighThreats;
+
+    float nearestActiveDist = 99.f;
+    sf::Vector2f nearestBreathPos{15.f, 20.f};
+    bool hasBreathSource = false;
+    auto considerThreatPos = [&](bool isAct, sf::Vector2f p) {
+        if (!isAct) return;
+        float d = dist2D(p, playerPos);
+        if (d < nearestActiveDist) {
+            nearestActiveDist = d;
+            nearestBreathPos = p;
+            hasBreathSource = true;
+        }
+    };
+    considerThreatPos(freddyState_ == FreddyState::Hunting, freddyPos_);
+    considerThreatPos(bonnieStage_ == BonnieStage::ActiveHunt || bonnieStage_ == BonnieStage::Stage4_ExtremeCloseUp || bonnieStage_ == BonnieStage::Stage4_FlickerWarning, bonniePos_);
+    considerThreatPos(chicaState_ != ChicaState::InKitchen || director_.isAnimatronicActive(2, currentHour), chicaPos_);
+    considerThreatPos(foxyStage_ == FoxyStage::Stage4_AttackLeftDoor || foxyStage_ == FoxyStage::Stage4_OfficeSearch, foxyPos_);
+
+    director_.update(dt, currentHour, nearestActiveDist, activeHighThreats, powerOutage_, playerCrouching, cameraOpen);
+    audio.updateAnimatronicBreathing3D(hasBreathSource && nearestActiveDist < 7.2f, {nearestBreathPos.x, 1.65f, nearestBreathPos.y}, nearestActiveDist);
+
+    // Fallback night clock when Freddy is inactive (e.g., Night 1 early hours or Custom Night Freddy=0) so night never soft-locks
+    if (!director_.isAnimatronicActive(0, currentHour) && !powerOutage_) {
+        fallbackHourTimer_ -= dt;
+        if (fallbackHourTimer_ <= 0.f) {
+            fallbackHourTimer_ = kFreddyInterval;
+            ev.freddyRewardedHour = true;
+        }
+    }
 
     // ---------------------------------------------------------
     // 1. FREDDY - 85s CYCLE, LURKING, 3s FACE FLASH & FREDDLES 3D AUDIO
     // ---------------------------------------------------------
     bool freddyMoving = false;
-    if (activeDiff_.freddy > 0 || powerOutage_) {
+    if (director_.isAnimatronicActive(0, currentHour) || powerOutage_) {
         if (freddyState_ == FreddyState::Dormant) {
-            freddyCycleTimer_ -= dt;
-            if (freddyCycleTimer_ <= 0.f) {
+            freddyCycleTimer_ = std::max(0.f, freddyCycleTimer_ - dt);
+            OpportunityContext fCtx;
+            fCtx.currentHour = currentHour;
+            fCtx.distToOffice = dist2D(freddyPos_, world.getOfficeCenter());
+            fCtx.crowdedNearby = false;
+            fCtx.cameraWatched = cameraOpen && (currentCamIdx == 0);
+            fCtx.doorClosed = leftDoorClosedNow && rightDoorClosedNow;
+            fCtx.isHighThreatAction = true;
+            fCtx.activeHighThreats = activeHighThreats;
+            // Weight rises smoothly as Freddy's cycle matures so he never stalls forever yet stays unpredictable
+            fCtx.stateWeight = (freddyCycleTimer_ > 25.f) ? 0.35f : (freddyCycleTimer_ > 0.f ? 0.85f : 1.35f);
+            bool freddyRoll = (freddyCycleTimer_ <= 30.f) && director_.evaluateOpportunity(0, dt, fCtx);
+            if (freddyRoll) {
                 freddyCycleTimer_ = 0.f;
                 freddyState_ = FreddyState::Hunting;
                 freddyFaceFlashTimer_ = 0.f;
@@ -1087,6 +1151,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                     freddyState_ = FreddyState::Dormant;
                     releaseAttackReservations(0);
                     freddyCycleTimer_ = kFreddyInterval;
+                    director_.scheduleCooldown(0, 22.f, 38.f);
                     if (!freddyRewardedThisSpawn_) {
                         freddyRewardedThisSpawn_ = true;
                         ev.freddyRewardedHour = true;
@@ -1143,13 +1208,21 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     // ---------------------------------------------------------
     bool foxyIsRunning = false;
     bool foxyMoving = false;
-    if (validateSingleFoxyInstance() && (activeDiff_.foxy > 0 || powerOutage_)) {
+    if (validateSingleFoxyInstance() && (director_.isAnimatronicActive(3, currentHour) || powerOutage_)) {
         if (foxyStage_ == FoxyStage::Stage1_CurtainsClosed ||
             foxyStage_ == FoxyStage::Stage2_SlightlyOpen ||
             foxyStage_ == FoxyStage::Stage3_FullyOpen ||
             foxyStage_ == FoxyStage::Stage4_FinalReady) {
-            foxyStageTimer_ -= dt;
-            if (foxyStageTimer_ <= 0.f) {
+            OpportunityContext fxCtx;
+            fxCtx.currentHour = currentHour;
+            fxCtx.distToOffice = dist2D(foxyPos_, world.getOfficeCenter());
+            fxCtx.crowdedNearby = (dist2D(foxyPos_, chicaPos_) < 6.0f || dist2D(foxyPos_, freddyPos_) < 6.0f);
+            fxCtx.cameraWatched = cameraOpen && (currentCamIdx == 2); // CAM 1C Pirate Cove
+            fxCtx.doorClosed = leftDoorClosedNow;
+            fxCtx.isHighThreatAction = (foxyStage_ == FoxyStage::Stage3_FullyOpen || foxyStage_ == FoxyStage::Stage4_FinalReady);
+            fxCtx.activeHighThreats = activeHighThreats;
+            fxCtx.stateWeight = (foxyStage_ == FoxyStage::Stage4_FinalReady) ? 1.20f : 0.95f;
+            if (director_.evaluateOpportunity(3, dt, fxCtx)) {
                 std::uniform_real_distribution<float> jitter(-1.5f, 2.0f);
                 float baseT = std::max(7.f, 32.f - activeDiff_.foxy * 1.10f);
                 if (foxyStage_ == FoxyStage::Stage1_CurtainsClosed) {
@@ -1203,7 +1276,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 sf::Vector2f prevFoxy = foxyPos_;
                 moveWithCrowdAvoidance(3, foxyPos_, foxyYaw_, nextWp, runSpeed, dt, world, rng, false, &foxyGoal_, true);
                 float foxyMoved = dist2D(prevFoxy, foxyPos_);
-                foxyWalkCycle_ += (foxyMoved > 0.002f) ? (dt * 13.5f) : 0.f;
+                foxyWalkCycle_ += (foxyMoved > 0.002f) ? (foxyMoved * 2.85f) : 0.f;
                 foxyIsRunning = (foxyMoved > 0.002f);
                 foxyMoving = (foxyMoved > 0.002f);
 
@@ -1346,7 +1419,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     // ---------------------------------------------------------
     // 3. CHICA - FREE-ROAM, ALERT (2s), PURSUIT, REVERSE MUSIC BOX RETURN & CUPCAKE
     // ---------------------------------------------------------
-    if (!powerOutage_ && (activeDiff_.chica > 0)) {
+    if (!powerOutage_ && director_.isAnimatronicActive(2, currentHour)) {
         static const float kNightDrainMult[6] = {0.65f, 0.80f, 1.00f, 1.15f, 1.30f, 1.42f};
         float mult = kNightDrainMult[std::clamp(night, 1, 6) - 1];
         float diffFactor = 0.65f + (static_cast<float>(activeDiff_.chica) / 20.f) * 0.75f;
@@ -1402,7 +1475,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     bool chicaMoving = false;
     bool chicaChasing = false;
     float targetChicaArm = -8.f;
-    if (activeDiff_.chica > 0 || powerOutage_) {
+    if (director_.isAnimatronicActive(2, currentHour) || powerOutage_) {
         if (!powerOutage_ && !cupcakeTriggered_ && !cupcakeActive_ &&
             (chicaState_ == ChicaState::Roaming || chicaState_ == ChicaState::Hunting || chicaState_ == ChicaState::AggressivePursuit)) {
             const auto& doors = world.getDoors();
@@ -1447,8 +1520,16 @@ AIUpdateEvents AnimatronicManager::update(float dt,
                 chicaWatchTimer_ = 0.f;
                 chicaMovingInKitchen_ = false;
             } else {
-                chicaRoamTimer_ -= dt;
-                if (chicaRoamTimer_ <= 0.f) {
+                OpportunityContext cCtx;
+                cCtx.currentHour = currentHour;
+                cCtx.distToOffice = dist2D(chicaPos_, world.getOfficeCenter());
+                cCtx.crowdedNearby = (dist2D(chicaPos_, freddyPos_) < 6.0f);
+                cCtx.cameraWatched = cameraOpen && (currentCamIdx == 9); // CAM 6 Kitchen
+                cCtx.doorClosed = rightDoorClosedNow;
+                cCtx.isHighThreatAction = false;
+                cCtx.activeHighThreats = activeHighThreats;
+                cCtx.stateWeight = (musicBoxLevel < 40.f) ? 1.20f : 0.90f;
+                if (director_.evaluateOpportunity(2, dt, cCtx)) {
                     chicaState_ = ChicaState::Roaming;
                     chicaGoal_ = pickRandomSpot(roamSpots_, rng, chicaPos_, 5.0f);
                     chicaRoamTimer_ = std::max(14.f, 36.f - activeDiff_.chica * 1.1f);
@@ -1682,7 +1763,7 @@ AIUpdateEvents AnimatronicManager::update(float dt,
     // 4. WITHERED BONNIE - 4-STAGE BACKSTAGE OR POWER OUTAGE HUNT
     // ---------------------------------------------------------
     bool bonnieMoving = false;
-    if (activeDiff_.bonnie > 0 || powerOutage_) {
+    if (director_.isAnimatronicActive(1, currentHour) || powerOutage_) {
         if (bonnieStage_ == BonnieStage::ActiveHunt) {
             bonnieGoal_ = playerPos;
             sf::Vector2f nextWp = world.nextNavTarget(bonniePos_, playerPos, kAnimCollisionRadius);
@@ -1691,13 +1772,21 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             bool movedOk = moveWithCrowdAvoidance(1, bonniePos_, bonnieYaw_, nextWp, speed, dt, world, rng, false, &bonnieGoal_, true);
             float moved = dist2D(prevBonnie, bonniePos_);
             bonnieMoving = movedOk && (moved > 0.002f);
-            bonnieWalkCycle_ += bonnieMoving ? (dt * 8.6f) : 0.f;
+            bonnieWalkCycle_ += bonnieMoving ? (moved * 2.95f) : 0.f;
             recoverIfStuck(1, bonniePos_, bonnieGoal_, true, dt, world, rng);
         } else if (bonnieStage_ == BonnieStage::Stage1_HeadDown ||
                    bonnieStage_ == BonnieStage::Stage2_RedEyes ||
                    bonnieStage_ == BonnieStage::Stage3_ApproachingDoor) {
-            bonnieStageTimer_ -= dt;
-            if (bonnieStageTimer_ <= 0.f) {
+            OpportunityContext bCtx;
+            bCtx.currentHour = currentHour;
+            bCtx.distToOffice = dist2D(bonniePos_, world.getOfficeCenter());
+            bCtx.crowdedNearby = false;
+            bCtx.cameraWatched = cameraOpen && (currentCamIdx == 8); // CAM 5 Backstage
+            bCtx.doorClosed = leftDoorClosedNow;
+            bCtx.isHighThreatAction = (bonnieStage_ == BonnieStage::Stage3_ApproachingDoor);
+            bCtx.activeHighThreats = activeHighThreats;
+            bCtx.stateWeight = (bonnieStage_ == BonnieStage::Stage1_HeadDown) ? 0.92f : 1.0f;
+            if (director_.evaluateOpportunity(1, dt, bCtx)) {
                 std::uniform_real_distribution<float> jitter(-2.0f, 3.0f);
                 float baseT = std::max(10.f, 42.f - activeDiff_.bonnie * 1.45f);
                 if (bonnieStage_ == BonnieStage::Stage1_HeadDown) {
@@ -1769,9 +1858,10 @@ AIUpdateEvents AnimatronicManager::update(float dt,
         const bool canTeleportArr[4] = {
             freddyState_ == FreddyState::Hunting && !freddyTwitching_,
             bonnieStage_ == BonnieStage::ActiveHunt,
-            chicaState_ == ChicaState::Roaming || chicaState_ == ChicaState::Hunting || chicaState_ == ChicaState::ReturningToKitchen,
+            chicaState_ == ChicaState::Roaming || chicaState_ == ChicaState::Hunting, // Never teleport during ReturningToKitchen!
             foxyStage_ == FoxyStage::ReturningToCove
         };
+        float curYawArr[4] = {freddyYaw_, bonnieYaw_, chicaYaw_, foxyYaw_};
 
         for (int i = 0; i < 4; ++i) {
             float actualMoved = dist2D(prePos[i], *posPtr[i]);
@@ -1780,13 +1870,34 @@ AIUpdateEvents AnimatronicManager::update(float dt,
             if (activeArr[i] && wantsMoveArr[i] && actualSpeed <= 0.22f) {
                 unstickTeleportTimer_[i] += dt;
                 if (canTeleportArr[i] && unstickTeleportTimer_[i] > 4.5f) {
-                    unstickTeleportTimer_[i] = 0.f;
-                    *posPtr[i] = pickValidFreddySpawnChecked(world, playerPos, *posPtr[i], rng);
+                    bool visibleToPlayer = world.hasLineOfSight(posPtr[i]->x, posPtr[i]->y, playerPos.x, playerPos.y) &&
+                                           dist2D(*posPtr[i], playerPos) < 12.0f;
+                    if (!visibleToPlayer) {
+                        unstickTeleportTimer_[i] = 0.f;
+                        *posPtr[i] = pickValidFreddySpawnChecked(world, playerPos, *posPtr[i], rng);
+                    }
                 }
             } else {
                 unstickTeleportTimer_[i] = 0.f;
             }
             audio.updateAnimatronicWalkAudio(i, activeArr[i], trulyMoving, isRunArr[i], {posPtr[i]->x, 1.4f, posPtr[i]->y});
+
+            // Smooth turning bank & subtle intentional mechanical idle twitches
+            float dyaw = curYawArr[i] - prevYaw_[i];
+            while (dyaw > 180.f) dyaw -= 360.f;
+            while (dyaw < -180.f) dyaw += 360.f;
+            float targetBank = std::clamp(dyaw / std::max(dt, 1e-3f) * 0.045f, -9.f, 9.f);
+            turnBank_[i] += (targetBank - turnBank_[i]) * std::min(1.f, dt * 8.0f);
+            prevYaw_[i] = curYawArr[i];
+
+            twitchCooldown_[i] -= dt;
+            if (twitchCooldown_[i] <= 0.f) {
+                idleTwitch_[i] = 1.0f;
+                std::uniform_real_distribution<float> twDist(5.5f, 13.5f);
+                twitchCooldown_[i] = twDist(rng);
+            } else {
+                idleTwitch_[i] = std::max(0.f, idleTwitch_[i] - dt * 4.2f);
+            }
         }
     }
 
@@ -1848,6 +1959,9 @@ void AnimatronicManager::renderAll3D() const {
         p.walkCycle = freddyWalkCycle_;
         p.walkBlend = freddyWalkBlend_;
         p.chaseBlend = freddyChaseBlend_;
+        p.idlePhase = elapsedAi_;
+        p.turnBankDeg = turnBank_[0];
+        p.twitchAmp = freddyTwitching_ ? 0.f : idleTwitch_[0];
         p.armLPitchDeg = -16.f + std::sin(elapsedAi_ * 2.1f) * 4.f;
         p.armRPitchDeg = -16.f - std::sin(elapsedAi_ * 2.1f) * 4.f;
         p.armLSplayDeg = 3.f + std::cos(elapsedAi_ * 1.7f) * 2.f;
@@ -1873,6 +1987,9 @@ void AnimatronicManager::renderAll3D() const {
         p.walkCycle = bonnieWalkCycle_;
         p.walkBlend = bonnieWalkBlend_;
         p.chaseBlend = bonnieChaseBlend_;
+        p.idlePhase = elapsedAi_ + 1.7f;
+        p.turnBankDeg = turnBank_[1];
+        p.twitchAmp = idleTwitch_[1];
         p.headPitchDeg = bonnieHeadPitch_;
         p.armLPitchDeg = -6.f + std::sin(elapsedAi_ * 1.9f) * 3.5f;
         p.armRPitchDeg = bonnieArmRPitch_ - std::sin(elapsedAi_ * 1.9f) * 3.0f;
@@ -1891,6 +2008,9 @@ void AnimatronicManager::renderAll3D() const {
         p.walkCycle = chicaWalkCycle_;
         p.walkBlend = chicaWalkBlend_;
         p.chaseBlend = chicaChaseBlend_;
+        p.idlePhase = elapsedAi_ + 3.1f;
+        p.turnBankDeg = turnBank_[2];
+        p.twitchAmp = idleTwitch_[2];
         p.headPitchDeg = chicaLookPitch_;
         p.headYawDeg = chicaLookYaw_;
         p.armLPitchDeg = chicaArmRaise_;
@@ -1910,6 +2030,9 @@ void AnimatronicManager::renderAll3D() const {
         p.walkCycle = foxyWalkCycle_;
         p.walkBlend = foxyWalkBlend_;
         p.chaseBlend = foxyChaseBlend_;
+        p.idlePhase = elapsedAi_ + 4.9f;
+        p.turnBankDeg = turnBank_[3];
+        p.twitchAmp = (foxyStage_ == FoxyStage::Stage1_CurtainsClosed) ? 0.f : idleTwitch_[3];
         p.jawOpenDeg = foxyJawOpen_;
         p.armLPitchDeg = foxyArmLPitch_;
         p.armRPitchDeg = foxyArmRPitch_;

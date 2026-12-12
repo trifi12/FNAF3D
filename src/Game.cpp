@@ -47,7 +47,7 @@ Game::Game()
     loadSave();
     loadGraphicsSettings();
     logStage("Game::applyDisplayMode");
-    applyDisplayMode(DisplayMode::Windowed);
+    applyDisplayMode(displayMode_);
 
     fontLoaded_ = font_.openFromFile("assets/fonts/DejaVuSans-Bold.ttf");
     if (!fontLoaded_) fontLoaded_ = font_.openFromFile("assets/fonts/DejaVuSans.ttf");
@@ -93,9 +93,13 @@ Game::Game()
         sliderRects_[i] = sf::FloatRect({440.f, 145.f + static_cast<float>(i) * 44.f}, {380.f, 26.f});
     }
     for (size_t i = 0; i < 4; ++i) {
-        float y = 195.f + static_cast<float>(i) * 76.f;
-        customMinusRects_[i] = sf::FloatRect({650.f, y}, {44.f, 38.f});
-        customPlusRects_[i] = sf::FloatRect({820.f, y}, {44.f, 38.f});
+        float y = 212.f + static_cast<float>(i) * 68.f;
+        customToggleRects_[i] = sf::FloatRect({535.f, y}, {78.f, 36.f});
+        customMinusRects_[i]  = sf::FloatRect({635.f, y}, {44.f, 36.f});
+        customPlusRects_[i]   = sf::FloatRect({795.f, y}, {44.f, 36.f});
+    }
+    for (size_t i = 0; i < 5; ++i) {
+        customPresetRects_[i] = sf::FloatRect({110.f + static_cast<float>(i) * 214.f, 134.f}, {202.f, 44.f});
     }
 
     logStage("Game::ready");
@@ -151,7 +155,8 @@ void Game::loadGraphicsSettings() {
     applyGraphicsPreset(GraphicsQuality::High);
     std::ifstream in("save_graphics.dat");
     if (!in.is_open()) return;
-    int q = 2, refl = 1, bounce = 1, spec = 1, vs = 1, sf = 0;
+    int q = 2, refl = 1, bounce = 1, spec = 1, vs = 1, sf = 0, dm = 0;
+    float sens = 0.14f;
     if (in >> q) {
         graphics_.quality = static_cast<GraphicsQuality>(std::clamp(q, 0, 3));
     }
@@ -170,6 +175,12 @@ void Game::loadGraphicsSettings() {
     if (in >> sf) {
         graphics_.showFps = (sf == 1);
     }
+    if (in >> dm) {
+        displayMode_ = static_cast<DisplayMode>(std::clamp(dm, 0, 2));
+    }
+    if (in >> sens) {
+        mouseSens_ = std::clamp(sens, 0.05f, 0.40f);
+    }
 }
 
 void Game::saveGraphicsSettings() const {
@@ -179,7 +190,9 @@ void Game::saveGraphicsSettings() const {
         << (graphics_.bounceLighting ? 1 : 0) << " "
         << (graphics_.specularSheen ? 1 : 0) << " "
         << (graphics_.vsync ? 1 : 0) << " "
-        << (graphics_.showFps ? 1 : 0) << "\n";
+        << (graphics_.showFps ? 1 : 0) << " "
+        << static_cast<int>(displayMode_) << " "
+        << mouseSens_ << "\n";
 }
 
 void Game::applySyncSettings() {
@@ -323,6 +336,7 @@ std::string Game::getDisplayModeLabel() const {
 
 void Game::returnToMainMenu() {
     freddyRedOverlayAlpha_ = 0.f;
+    audio_.setPaused(false);
     audio_.stopLoopingEntitySounds();
     audio_.stopCameraAmbience();
     audio_.stopDoorSounds();
@@ -376,6 +390,11 @@ void Game::startNight(int night, bool custom) {
     flashlightOn_ = true;
     flashlightCooldown_ = 0.f;
     flashlightMalfunctionTimer_ = 0.f;
+    flashlightIntensity_ = 1.f;
+    flashlightSwayYaw_ = 0.f;
+    flashlightSwayPitch_ = 0.f;
+    smoothedBounceStr_ = 0.f;
+    freddyRepelsThisNight_ = 0;
     flashlightBattery_ = 100.f;
     flashlightPrevBars_ = 4;
     flashlightDropBarIdx_ = -1;
@@ -408,6 +427,7 @@ void Game::startNight(int night, bool custom) {
     }
 
     screen_ = Screen::Playing;
+    audio_.setPaused(false);
     audio_.stopLoopingEntitySounds();
     audio_.stopCameraAmbience();
     audio_.stopDoorSounds();
@@ -455,6 +475,8 @@ void Game::triggerShock() {
         jumpscareTimer_ = kJumpscareDuration;
         screen_ = Screen::Jumpscare;
         cameras_.close();
+        audio_.stopCameraAmbience();
+        audio_.stopDoorSounds();
         audio_.stopLoopingEntitySounds();
         audio_.stopMusicBox();
         audio_.stopAmbient();
@@ -511,6 +533,7 @@ void Game::processEvents() {
             if (kp->code == sf::Keyboard::Key::F11) {
                 int next = (static_cast<int>(displayMode_) + 1) % 3;
                 applyDisplayMode(static_cast<DisplayMode>(next));
+                saveGraphicsSettings();
                 continue;
             }
 
@@ -560,7 +583,9 @@ void Game::processEvents() {
                 } else if (kp->code == sf::Keyboard::Key::Right || kp->code == sf::Keyboard::Key::D) {
                     *vals[customRow_] = std::min(20, *vals[customRow_] + 1);
                 } else if (kp->code == sf::Keyboard::Key::Enter || kp->code == sf::Keyboard::Key::Space) {
-                    beginNightWithIntro(6, true);
+                    if (customDiff_.freddy + customDiff_.bonnie + customDiff_.chica + customDiff_.foxy > 0) {
+                        beginNightWithIntro(6, true);
+                    }
                 }
             } else if (screen_ == Screen::Settings) {
                 auto& s = audio_.settings();
@@ -583,6 +608,7 @@ void Game::processEvents() {
                         applyDisplayMode(static_cast<DisplayMode>(next));
                     } else if (settingsRow_ == 7) {
                         mouseSens_ = std::max(0.05f, mouseSens_ - 0.02f);
+                        saveGraphicsSettings();
                     } else if (settingsRow_ == 8) {
                         int nextQ = (static_cast<int>(graphics_.quality) + 3) % 4;
                         applyGraphicsPreset(static_cast<GraphicsQuality>(nextQ));
@@ -611,6 +637,7 @@ void Game::processEvents() {
                         applyDisplayMode(static_cast<DisplayMode>(next));
                     } else if (settingsRow_ == 7 && kp->code != sf::Keyboard::Key::Enter) {
                         mouseSens_ = std::min(0.40f, mouseSens_ + 0.02f);
+                        saveGraphicsSettings();
                     } else if (settingsRow_ == 8) {
                         int nextQ = (static_cast<int>(graphics_.quality) + 1) % 4;
                         applyGraphicsPreset(static_cast<GraphicsQuality>(nextQ));
@@ -641,6 +668,7 @@ void Game::processEvents() {
             } else if (screen_ == Screen::Playing) {
                 if (kp->code == sf::Keyboard::Key::Escape) {
                     screen_ = Screen::Paused;
+                    audio_.setPaused(true);
                     setMouseLocked(false);
                 } else if (kp->code == sf::Keyboard::Key::L || kp->code == sf::Keyboard::Key::Tab) {
                     setMouseLocked(!mouseLocked_);
@@ -798,6 +826,7 @@ void Game::processEvents() {
             } else if (screen_ == Screen::Paused) {
                 if (kp->code == sf::Keyboard::Key::Escape) {
                     screen_ = Screen::Playing;
+                    audio_.setPaused(false);
                     setMouseLocked(!cameras_.isOpen());
                 } else if (kp->code == sf::Keyboard::Key::Q) {
                     returnToMainMenu();
@@ -851,18 +880,71 @@ void Game::processEvents() {
                         ++tutorialPage_;
                     }
                 } else if (screen_ == Screen::CustomNight) {
+                    static constexpr std::array<std::array<int, 4>, 5> kCustomPresets = {{
+                        {{12, 12,  0,  0}}, // Nightmare Duo
+                        {{ 0,  8, 16, 10}}, // Ladies' Night
+                        {{10,  0, 14, 18}}, // Hallway Rush
+                        {{16, 16, 12,  0}}, // Silent Stalkers
+                        {{20, 20, 20, 20}}  // All-Out 20/20/20/20
+                    }};
                     int* vals[4] = {&customDiff_.freddy, &customDiff_.bonnie, &customDiff_.chica, &customDiff_.foxy};
-                    for (size_t i = 0; i < 4; ++i) {
-                        if (customMinusRects_[i].contains(uiPos)) {
-                            customRow_ = static_cast<int>(i);
-                            *vals[i] = std::max(0, *vals[i] - 1);
-                        } else if (customPlusRects_[i].contains(uiPos)) {
-                            customRow_ = static_cast<int>(i);
-                            *vals[i] = std::min(20, *vals[i] + 1);
+                    for (size_t p = 0; p < 5; ++p) {
+                        if (customPresetRects_[p].contains(uiPos)) {
+                            customPresetIdx_ = static_cast<int>(p);
+                            for (size_t k = 0; k < 4; ++k) {
+                                *vals[k] = kCustomPresets[p][k];
+                                if (*vals[k] > 0) customSavedVals_[k] = *vals[k];
+                            }
+                            audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.15f);
                         }
                     }
-                    if (customStartRect_.contains(uiPos)) {
-                        beginNightWithIntro(6, true);
+                    for (size_t i = 0; i < 4; ++i) {
+                        if (customToggleRects_[i].contains(uiPos)) {
+                            customRow_ = static_cast<int>(i);
+                            customPresetIdx_ = -1;
+                            if (*vals[i] > 0) {
+                                customSavedVals_[i] = *vals[i];
+                                *vals[i] = 0;
+                            } else {
+                                *vals[i] = std::clamp(customSavedVals_[i], 1, 20);
+                            }
+                        } else if (customMinusRects_[i].contains(uiPos)) {
+                            customRow_ = static_cast<int>(i);
+                            customPresetIdx_ = -1;
+                            *vals[i] = std::max(0, *vals[i] - 1);
+                            if (*vals[i] > 0) customSavedVals_[i] = *vals[i];
+                        } else if (customPlusRects_[i].contains(uiPos)) {
+                            customRow_ = static_cast<int>(i);
+                            customPresetIdx_ = -1;
+                            *vals[i] = std::min(20, *vals[i] + 1);
+                            if (*vals[i] > 0) customSavedVals_[i] = *vals[i];
+                        }
+                    }
+                    if (customRandomRect_.contains(uiPos)) {
+                        std::uniform_int_distribution<int> d(0, 20);
+                        int sum = 0;
+                        for (size_t i = 0; i < 4; ++i) {
+                            *vals[i] = d(rng_);
+                            sum += *vals[i];
+                            if (*vals[i] > 0) customSavedVals_[i] = *vals[i];
+                        }
+                        if (sum == 0) *vals[0] = 5;
+                        customPresetIdx_ = -1;
+                        audio_.play("cam_switch", AudioBus::SFX, 55.f, 1.25f);
+                    } else if (customResetRect_.contains(uiPos)) {
+                        for (size_t i = 0; i < 4; ++i) {
+                            *vals[i] = 10;
+                            customSavedVals_[i] = 10;
+                        }
+                        customPresetIdx_ = -1;
+                        audio_.play("cam_switch", AudioBus::SFX, 55.f, 0.95f);
+                    } else if (customStartRect_.contains(uiPos)) {
+                        int total = customDiff_.freddy + customDiff_.bonnie + customDiff_.chica + customDiff_.foxy;
+                        if (total > 0) {
+                            beginNightWithIntro(6, true);
+                        } else {
+                            audio_.play("cam_switch", AudioBus::SFX, 45.f, 0.65f);
+                        }
                     }
                 } else if (screen_ == Screen::Settings) {
                     bool hitSlider = false;
@@ -877,21 +959,36 @@ void Game::processEvents() {
                             break;
                         }
                     }
-                    if (!hitSlider) {
-                        if (uiPos.y >= 420.f && uiPos.y <= 454.f) {
+                    if (!hitSlider && uiPos.x >= 80.f && uiPos.x <= 1120.f) {
+                        if (uiPos.y >= 402.f && uiPos.y < 436.f) {
                             settingsRow_ = 6;
                             applyDisplayMode(static_cast<DisplayMode>((static_cast<int>(displayMode_) + 1) % 3));
-                        } else if (uiPos.y >= 494.f && uiPos.y <= 528.f) {
+                            saveGraphicsSettings();
+                        } else if (uiPos.y >= 436.f && uiPos.y < 470.f) {
+                            settingsRow_ = 7;
+                            mouseSens_ = (uiPos.x < 430.f) ? std::max(0.05f, mouseSens_ - 0.02f)
+                                                           : std::min(0.40f, mouseSens_ + 0.02f);
+                            saveGraphicsSettings();
+                        } else if (uiPos.y >= 470.f && uiPos.y < 504.f) {
                             settingsRow_ = 8;
                             applyGraphicsPreset(static_cast<GraphicsQuality>((static_cast<int>(graphics_.quality) + 1) % 4));
                             saveGraphicsSettings();
-                        } else if (uiPos.y >= 531.f && uiPos.y <= 565.f) {
+                        } else if (uiPos.y >= 504.f && uiPos.y < 538.f) {
                             settingsRow_ = 9;
                             graphics_.floorReflection = (graphics_.floorReflection + 1) % 3;
                             saveGraphicsSettings();
-                        } else if (uiPos.y >= 568.f && uiPos.y <= 602.f) {
+                        } else if (uiPos.y >= 538.f && uiPos.y < 572.f) {
                             settingsRow_ = 10;
                             graphics_.bounceLighting = !graphics_.bounceLighting;
+                            saveGraphicsSettings();
+                        } else if (uiPos.y >= 572.f && uiPos.y < 606.f) {
+                            settingsRow_ = 11;
+                            graphics_.vsync = !graphics_.vsync;
+                            applySyncSettings();
+                            saveGraphicsSettings();
+                        } else if (uiPos.y >= 606.f && uiPos.y <= 642.f) {
+                            settingsRow_ = 12;
+                            graphics_.showFps = !graphics_.showFps;
                             saveGraphicsSettings();
                         }
                     }
@@ -1039,8 +1136,12 @@ void Game::update(float dt) {
         sf::Vector2i mpos = sf::Mouse::getPosition(window_);
         sf::Vector2i delta = mpos - center;
         if (delta.x != 0 || delta.y != 0) {
-            playerYaw_ += static_cast<float>(delta.x) * mouseSens_;
-            playerPitch_ = std::clamp(playerPitch_ - static_cast<float>(delta.y) * mouseSens_, -78.f, 78.f);
+            float dyaw = static_cast<float>(delta.x) * mouseSens_;
+            float dpitch = -static_cast<float>(delta.y) * mouseSens_;
+            playerYaw_ += dyaw;
+            playerPitch_ = std::clamp(playerPitch_ + dpitch, -78.f, 78.f);
+            flashlightSwayYaw_   = std::clamp(flashlightSwayYaw_   - dyaw   * 0.22f, -5.5f, 5.5f);
+            flashlightSwayPitch_ = std::clamp(flashlightSwayPitch_ - dpitch * 0.22f, -4.5f, 4.5f);
             sf::Mouse::setPosition(center, window_);
         }
     }
@@ -1143,7 +1244,7 @@ void Game::update(float dt) {
                 }
             }
         }
-    } else if (!cameras_.isOpen()) {
+    } else if (!powerOutage_ && !cameras_.isOpen()) {
         const auto& doors = world_.getDoors();
         for (size_t i = 0; i < doors.size(); ++i) {
             sf::Vector3f ppos = world_.getDoorPanelPos(i);
@@ -1240,9 +1341,34 @@ void Game::update(float dt) {
         }
     }
 
+    // Smooth flashlight beam intensity & hand sway spring-return
+    {
+        float swayDecay = std::min(1.f, dt * 11.5f);
+        flashlightSwayYaw_   += (0.f - flashlightSwayYaw_)   * swayDecay;
+        flashlightSwayPitch_ += (0.f - flashlightSwayPitch_) * swayDecay;
+
+        float targetIntensity = (flashlightOn_ && flashlightBattery_ > 0.f && !cameras_.isOpen()) ? 1.0f : 0.0f;
+        if (targetIntensity > 0.f) {
+            if (flashlightMalfunctionTimer_ > 0.f) {
+                float w = 0.5f + 0.5f * std::sin(elapsed_ * 42.f) * std::cos(elapsed_ * 27.f);
+                targetIntensity = 0.22f + 0.78f * w;
+            } else if (animatronics_.isFlashlightFlickering()) {
+                float w = 0.5f + 0.5f * std::sin(elapsed_ * 34.f + std::cos(elapsed_ * 19.f));
+                targetIntensity = 0.28f + 0.72f * w;
+            } else if (animatronics_.isOfficeLightFlickering()) {
+                float w = 0.5f + 0.5f * std::sin(elapsed_ * 38.f) * std::cos(elapsed_ * 23.f);
+                targetIntensity = 0.35f + 0.65f * w;
+            }
+        }
+        float rampRate = (targetIntensity > flashlightIntensity_) ? 16.0f : 12.5f;
+        flashlightIntensity_ += (targetIntensity - flashlightIntensity_) * std::min(1.f, dt * rampRate);
+        if (flashlightIntensity_ < 0.004f && targetIntensity == 0.f) flashlightIntensity_ = 0.f;
+    }
+
     AIUpdateEvents ev = animatronics_.update(
         dt,
         currentNight_,
+        currentHour_,
         world_,
         playerPos_,
         playerYaw_,
@@ -1257,8 +1383,15 @@ void Game::update(float dt) {
         rng_
     );
 
+    const auto& dir = animatronics_.getDirector();
+    audio_.updateHeartbeat(dir.getHeartbeatIntensity(), true);
+    audio_.updateTenseBreathing(dir.getBreathingIntensity(), !cameras_.isOpen(), dt);
+
     if (ev.freddyRewardedHour) {
         currentHour_ += 1;
+        if (animatronics_.getDirector().isAnimatronicActive(0, std::max(0, currentHour_ - 1))) {
+            ++freddyRepelsThisNight_;
+        }
     }
 
     // Smooth horror red overlay while shining flashlight on Freddy
@@ -1339,7 +1472,7 @@ void Game::update(float dt) {
     }
 }
 
-void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode) {
+void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, float lightIntensity, bool cameraLightMode) {
     static bool s_logged3D = false;
     if (!s_logged3D) { logStage("Game::render3DWorld(first)"); s_logged3D = true; }
     window_.pushGLStates();
@@ -1398,46 +1531,74 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     GLfloat fogColor[] = {0.004f, 0.004f, 0.008f, 1.f};
     glFogfv(GL_FOG_COLOR, fogColor);
     glFogi(GL_FOG_MODE, GL_EXP2);
-    float fogDens = powerOutage_ ? 0.185f : (cameraLightMode ? (useFlashlight ? 0.052f : 0.115f) : (useFlashlight ? 0.105f : 0.145f));
+    const float li = std::clamp(lightIntensity, 0.f, 1.f);
+    const bool useFlashlight = (li > 0.01f);
+    float fogDens = powerOutage_ ? (0.185f - 0.025f * li)
+                  : (cameraLightMode ? (0.115f - 0.063f * li) : (0.145f - 0.040f * li));
     glFogf(GL_FOG_DENSITY, fogDens);
+
+    float swayYawRad = cameraLightMode ? 0.f : (flashlightSwayYaw_ * 0.45f * (kPi / 180.f));
+    float swayPitchRad = cameraLightMode ? 0.f : (flashlightSwayPitch_ * 0.45f * (kPi / 180.f));
+    float breathX = cameraLightMode ? 0.f : (std::cos(elapsed_ * 1.4f) * 0.006f);
+    float breathY = cameraLightMode ? 0.f : (std::sin(elapsed_ * 2.1f) * 0.005f);
 
     if (useFlashlight) {
         glEnable(GL_LIGHT1);
-        GLfloat flPos[] = {0.14f, -0.10f, 0.f, 1.f};
-        GLfloat flDir[] = {0.f, 0.f, -1.f};
-        GLfloat flDiff[] = {cameraLightMode ? 1.15f : 1.25f, cameraLightMode ? 1.18f : 1.15f, cameraLightMode ? 1.25f : 0.96f, 1.f};
-        GLfloat flSpec[] = {0.9f, 0.9f, 0.85f, 1.f};
+        GLfloat flPos[] = {0.14f + breathX, -0.10f + breathY, 0.f, 1.f};
+        GLfloat flDir[] = {std::sin(swayYawRad), std::sin(swayPitchRad), -std::cos(swayYawRad) * std::cos(swayPitchRad)};
+        GLfloat flDiff[] = {(cameraLightMode ? 1.15f : 1.28f) * li,
+                            (cameraLightMode ? 1.18f : 1.18f) * li,
+                            (cameraLightMode ? 1.25f : 0.98f) * li, 1.f};
+        GLfloat flSpec[] = {0.9f * li, 0.9f * li, 0.85f * li, 1.f};
         glLightfv(GL_LIGHT1, GL_POSITION, flPos);
         glLightfv(GL_LIGHT1, GL_SPOT_DIRECTION, flDir);
         glLightfv(GL_LIGHT1, GL_DIFFUSE, flDiff);
         glLightfv(GL_LIGHT1, GL_SPECULAR, flSpec);
-        glLightf(GL_LIGHT1, GL_SPOT_CUTOFF, cameraLightMode ? 33.0f : 27.5f);
-        glLightf(GL_LIGHT1, GL_SPOT_EXPONENT, cameraLightMode ? 14.0f : 22.0f);
+        glLightf(GL_LIGHT1, GL_SPOT_CUTOFF, cameraLightMode ? 34.0f : 31.0f);
+        glLightf(GL_LIGHT1, GL_SPOT_EXPONENT, cameraLightMode ? 12.0f : 15.5f);
         glLightf(GL_LIGHT1, GL_CONSTANT_ATTENUATION, 0.28f);
-        glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, cameraLightMode ? 0.030f : 0.052f);
-        glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, cameraLightMode ? 0.007f : 0.013f);
+        glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, cameraLightMode ? 0.030f : 0.048f);
+        glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, cameraLightMode ? 0.007f : 0.011f);
     } else {
         glDisable(GL_LIGHT1);
     }
 
-    // Ray-Style Indirect Bounce Light (GL_LIGHT2) from flashlight impact point
+    // Smooth Ray-Style Indirect Bounce Light (GL_LIGHT2) from flashlight impact point
     bool bounceActive = false;
     sf::Vector3f bounceHit{0.f, 0.f, 0.f};
     if (useFlashlight && graphics_.bounceLighting) {
-        float yr = camYaw * (3.14159265f / 180.f);
-        float pr = camPitch * (3.14159265f / 180.f);
+        float yr = (camYaw + (cameraLightMode ? 0.f : flashlightSwayYaw_ * 0.45f)) * (3.14159265f / 180.f);
+        float pr = (camPitch + (cameraLightMode ? 0.f : flashlightSwayPitch_ * 0.45f)) * (3.14159265f / 180.f);
         sf::Vector3f rayDir{std::sin(yr) * std::cos(pr), std::sin(pr), -std::cos(yr) * std::cos(pr)};
-        bounceActive = world_.raycastHit(camPos, rayDir, 15.0f, bounceHit);
+        if (world_.raycastHit(camPos, rayDir, 15.0f, bounceHit)) {
+            if (!cameraLightMode) {
+                if (smoothedBounceStr_ < 0.01f) smoothedBounceHit_ = bounceHit;
+                smoothedBounceHit_.x += (bounceHit.x - smoothedBounceHit_.x) * 0.24f;
+                smoothedBounceHit_.y += (bounceHit.y - smoothedBounceHit_.y) * 0.24f;
+                smoothedBounceHit_.z += (bounceHit.z - smoothedBounceHit_.z) * 0.24f;
+                bounceHit = smoothedBounceHit_;
+            }
+            bounceActive = true;
+        }
+    }
+    if (!cameraLightMode) {
+        float targetBStr = bounceActive ? li : 0.f;
+        smoothedBounceStr_ += (targetBStr - smoothedBounceStr_) * 0.22f;
+        if (smoothedBounceStr_ > 0.01f) {
+            bounceActive = true;
+            bounceHit = smoothedBounceHit_;
+        }
     }
 
     static bool s_loggedSteps = false;
     if (!s_loggedSteps) logStage("render3DWorld::flashlight");
     if (!cameraLightMode && flashlightModelLoaded_) {
-        float bobY = std::sin(headBob_) * 0.008f * walkBlend_;
+        float bobY = std::sin(headBob_) * 0.008f * walkBlend_ + breathY * 0.8f;
+        float bobX = std::cos(headBob_ * 0.5f) * 0.006f * walkBlend_ + breathX * 0.8f;
         glPushMatrix();
-        glTranslatef(0.22f, -0.18f + bobY, -0.36f);
-        glRotatef(172.f, 0.f, 1.f, 0.f);
-        glRotatef(-6.f, 1.f, 0.f, 0.f);
+        glTranslatef(0.22f + bobX, -0.18f + bobY, -0.36f);
+        glRotatef(172.f + flashlightSwayYaw_, 0.f, 1.f, 0.f);
+        glRotatef(-6.f + flashlightSwayPitch_, 1.f, 0.f, 0.f);
         flashlightModel_.renderProp(1.0f);
         glPopMatrix();
     }
@@ -1455,7 +1616,8 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     auto applyWorldBounceLight = [&]() {
         if (bounceActive) {
             glEnable(GL_LIGHT2);
-            float str = (graphics_.quality == GraphicsQuality::Ultra) ? 0.56f : 0.40f;
+            float baseStr = (graphics_.quality == GraphicsQuality::Ultra) ? 0.56f : 0.40f;
+            float str = baseStr * (cameraLightMode ? li : smoothedBounceStr_);
             GLfloat bPos[] = {bounceHit.x, bounceHit.y, bounceHit.z, 1.f};
             GLfloat bDiff[] = {str, str * 0.93f, str * 0.80f, 1.f};
             GLfloat bSpec[] = {str * 0.45f, str * 0.42f, str * 0.36f, 1.f};
@@ -1561,7 +1723,7 @@ void Game::render() {
     } else if (screen_ == Screen::Playing || screen_ == Screen::Paused) {
         if (cameras_.isOpen()) {
             const auto& node = cameras_.getCurrentNode();
-            render3DWorld(node.pos, node.yawDeg, node.pitchDeg, 68.f, cameras_.isFlashlightOn(), true);
+            render3DWorld(node.pos, node.yawDeg, node.pitchDeg, 68.f, cameras_.isFlashlightOn() ? 1.0f : 0.0f, true);
             if (fontLoaded_) {
                 cameras_.renderOverlay(window_, font_, musicBox_, windingMusicBox_, audio_.isReverseMusicBoxActive(), animatronics_.isChicaInKitchen(), animatronics_.isChicaReturning(), animatronics_.getChicaCurrentCamIndex(), animatronics_.getBonnieStage());
             }
@@ -1571,16 +1733,16 @@ void Game::render() {
             float rad = playerYaw_ * (kPi / 180.f);
             float sx = std::cos(rad) * bobX;
             float sz = std::sin(rad) * bobX;
-            bool flickerLit = true;
-            if (flashlightMalfunctionTimer_ > 0.f) {
-                flickerLit = (std::sin(elapsed_ * 55.f) + std::cos(elapsed_ * 83.f)) > 0.05f;
-            } else if (animatronics_.isFlashlightFlickering()) {
-                flickerLit = (std::sin(elapsed_ * 42.f) + std::cos(elapsed_ * 67.f)) > -0.15f;
-            } else if (animatronics_.isOfficeLightFlickering()) {
-                flickerLit = (std::sin(elapsed_ * 48.f) * std::cos(elapsed_ * 71.f)) > -0.1f;
+            render3DWorld({playerPos_.x + sx, eyeHeight_ + bobY, playerPos_.y + sz}, playerYaw_, playerPitch_, 70.f, flashlightIntensity_, false);
+            float vig = animatronics_.getDirector().getVignetteIntensity();
+            if (vig > 0.02f) {
+                window_.setView(uiView_);
+                std::uint8_t va = static_cast<std::uint8_t>(std::clamp(vig * 155.f, 0.f, 155.f));
+                sf::RectangleShape topV({1280.f, 88.f}); topV.setPosition({0.f, 0.f}); topV.setFillColor(sf::Color(4, 2, 4, va)); window_.draw(topV);
+                sf::RectangleShape botV({1280.f, 88.f}); botV.setPosition({0.f, 632.f}); botV.setFillColor(sf::Color(4, 2, 4, va)); window_.draw(botV);
+                sf::RectangleShape lftV({82.f, 544.f}); lftV.setPosition({0.f, 88.f}); lftV.setFillColor(sf::Color(4, 2, 4, static_cast<std::uint8_t>(va * 0.85f))); window_.draw(lftV);
+                sf::RectangleShape rgtV({82.f, 544.f}); rgtV.setPosition({1198.f, 88.f}); rgtV.setFillColor(sf::Color(4, 2, 4, static_cast<std::uint8_t>(va * 0.85f))); window_.draw(rgtV);
             }
-            bool useLight = flashlightOn_ && flickerLit;
-            render3DWorld({playerPos_.x + sx, eyeHeight_ + bobY, playerPos_.y + sz}, playerYaw_, playerPitch_, 70.f, useLight, false);
             if (freddyRedOverlayAlpha_ > 0.002f) {
                 window_.setView(uiView_);
                 sf::RectangleShape redOverlay({1280.f, 720.f});
@@ -1660,7 +1822,13 @@ void Game::render() {
     } else if (screen_ == Screen::SixAMSequence) {
         renderSixAMSequence();
     } else if (screen_ == Screen::GameOver) {
-        std::vector<std::string> goItems = {getDeathTip()};
+        int mins = static_cast<int>(nightElapsed_) / 60;
+        int secs = static_cast<int>(nightElapsed_) % 60;
+        std::ostringstream sumSs;
+        sumSs << "SURVIVED: " << mins << "m " << std::setw(2) << std::setfill('0') << secs
+              << "s   |   POWER: " << static_cast<int>(battery_)
+              << "%   |   FREDDY REPELS: " << freddyRepelsThisNight_;
+        std::vector<std::string> goItems = {sumSs.str(), getDeathTip()};
         if (!gameOverVoiceActive_) {
             goItems.push_back("");
             goItems.push_back("[ENTER / R]  RETRY");
@@ -1685,7 +1853,7 @@ void Game::render() {
         sf::Text fpsTxt(monoFont_, "FPS: " + std::to_string(fpsValue_), 14);
         fpsTxt.setFillColor(fpsValue_ >= 55 ? sf::Color(165, 235, 165, 220) : sf::Color(245, 200, 110, 220));
         sf::FloatRect fb = fpsTxt.getLocalBounds();
-        float fy = (screen_ == Screen::Playing) ? 88.f : 16.f;
+        float fy = (screen_ == Screen::Playing) ? 94.f : ((screen_ == Screen::MainMenu) ? 44.f : 16.f);
         fpsTxt.setPosition({1244.f - fb.size.x - fb.position.x, fy});
         window_.draw(fpsTxt);
     }
@@ -1840,7 +2008,7 @@ void Game::renderMainMenu() {
         window_.draw(item);
     }
 
-    sf::Text ver(monoFont_, "vBETA3", 16);
+    sf::Text ver(monoFont_, "vBETA4", 16);
     ver.setStyle(sf::Text::Bold);
     ver.setFillColor(sf::Color(225, 225, 232));
     ver.setPosition({28.f, 682.f});
@@ -1884,7 +2052,7 @@ void Game::renderPreNightIntro() {
         "SPACE - Monitor / Cameras",
         "X - Shock Bonnie (CAM 5)",
         "R / V - Wind / Reverse Music Box (CAM 6)",
-        "1 - 9, 0 - Quick Switch Cameras",
+        "1-9, 0 / CLICK MAP - Switch Cameras (CAM 1A-11)",
         "L / TAB - Lock / Unlock Aim",
         "ESC - Pause / Return to Menu"
     };
@@ -1930,12 +2098,12 @@ void Game::renderPreNightIntro() {
     for (int i = 1; i <= 9; ++i) {
         drawKey(kx + 54.f + static_cast<float>(i - 1) * 40.f, ky, 34.f, 34.f, std::to_string(i), true);
     }
-    drawKey(kx + 414.f, ky, 34.f, 34.f, "0", false);
+    drawKey(kx + 414.f, ky, 34.f, 34.f, "0", true);
     drawKey(kx + 454.f, ky, 68.f, 34.f, "BKSP", false);
 
     drawKey(kx, ky + 42.f, 52.f, 36.f, "TAB", true);
     const std::array<std::pair<std::string, bool>, 10> r1 = {{
-        {"Q", true}, {"W", true}, {"E", true}, {"R", true}, {"T", true},
+        {"Q", false}, {"W", true}, {"E", true}, {"R", true}, {"T", false},
         {"Y", false}, {"U", false}, {"I", false}, {"O", false}, {"P", false}
     }};
     for (size_t i = 0; i < r1.size(); ++i) {
@@ -2193,10 +2361,45 @@ void Game::renderCustomNight() {
     window_.draw(bg);
     if (!fontLoaded_) return;
 
-    sf::Text title(font_, "CUSTOM NIGHT  |  CONFIGURE AI DIFFICULTY (0 - 20)", 34);
+    sf::Text title(font_, "CUSTOM NIGHT  |  PRESETS & AI CONFIGURATION (0 - 20)", 32);
     title.setFillColor(sf::Color(245, 225, 225));
-    title.setPosition({130.f, 68.f});
+    title.setPosition({110.f, 52.f});
     window_.draw(title);
+
+    sf::Text pLbl(monoFont_, "PRESETS:", 14);
+    pLbl.setFillColor(sf::Color(185, 175, 185));
+    pLbl.setPosition({110.f, 108.f});
+    window_.draw(pLbl);
+
+    const std::array<std::string, 5> presetNames = {
+        "NIGHTMARE DUO", "LADIES' NIGHT", "HALLWAY RUSH", "SILENT STALKERS", "ALL-OUT 20/20"
+    };
+    const std::array<std::string, 5> presetSub = {
+        "12 / 12 / 0 / 0", "0 / 8 / 16 / 10", "10 / 0 / 14 / 18", "16 / 16 / 12 / 0", "20 / 20 / 20 / 20"
+    };
+    for (size_t p = 0; p < 5; ++p) {
+        bool activeP = (customPresetIdx_ == static_cast<int>(p));
+        sf::RectangleShape pb(customPresetRects_[p].size);
+        pb.setPosition(customPresetRects_[p].position);
+        pb.setFillColor(activeP ? sf::Color(110, 26, 30) : sf::Color(26, 18, 22));
+        pb.setOutlineThickness(activeP ? 2.f : 1.5f);
+        pb.setOutlineColor(activeP ? sf::Color(255, 125, 115) : sf::Color(125, 70, 75));
+        window_.draw(pb);
+
+        sf::Text pt(monoFont_, presetNames[p], 13);
+        pt.setFillColor(activeP ? sf::Color(255, 240, 200) : sf::Color(225, 220, 225));
+        sf::FloatRect ptb = pt.getLocalBounds();
+        pt.setPosition({customPresetRects_[p].position.x + (customPresetRects_[p].size.x - ptb.size.x) * 0.5f - ptb.position.x,
+                        customPresetRects_[p].position.y + 6.f});
+        window_.draw(pt);
+
+        sf::Text ps(monoFont_, presetSub[p], 11);
+        ps.setFillColor(sf::Color(180, 170, 180));
+        sf::FloatRect psb = ps.getLocalBounds();
+        ps.setPosition({customPresetRects_[p].position.x + (customPresetRects_[p].size.x - psb.size.x) * 0.5f - psb.position.x,
+                        customPresetRects_[p].position.y + 24.f});
+        window_.draw(ps);
+    }
 
     const std::array<std::string, 4> names = {
         "NIGHTMARE FREDDY", "WITHERED BONNIE", "NIGHTMARE CHICA", "NIGHTMARE FOXY"
@@ -2207,12 +2410,26 @@ void Game::renderCustomNight() {
 
     for (size_t i = 0; i < 4; ++i) {
         bool sel = (customRow_ == static_cast<int>(i));
-        float y = 195.f + static_cast<float>(i) * 76.f;
+        bool enabled = (vals[i] > 0);
+        float y = 212.f + static_cast<float>(i) * 68.f;
 
-        sf::Text nm(font_, (sel ? "> " : "  ") + names[i], 24);
-        nm.setFillColor(sel ? sf::Color(255, 210, 120) : sf::Color(220, 215, 225));
-        nm.setPosition({155.f, y + 4.f});
+        sf::Text nm(font_, (sel ? "> " : "  ") + names[i], 23);
+        nm.setFillColor(!enabled ? sf::Color(115, 105, 115) : (sel ? sf::Color(255, 210, 120) : sf::Color(225, 220, 230)));
+        nm.setPosition({110.f, y + 4.f});
         window_.draw(nm);
+
+        sf::RectangleShape tBtn(customToggleRects_[i].size);
+        tBtn.setPosition(customToggleRects_[i].position);
+        tBtn.setFillColor(enabled ? sf::Color(40, 88, 48) : sf::Color(48, 22, 26));
+        tBtn.setOutlineThickness(1.5f);
+        tBtn.setOutlineColor(enabled ? sf::Color(125, 220, 135) : sf::Color(145, 70, 75));
+        window_.draw(tBtn);
+        sf::Text tTxt(monoFont_, enabled ? "ON" : "OFF", 15);
+        tTxt.setFillColor(sf::Color(245, 245, 245));
+        sf::FloatRect tb = tTxt.getLocalBounds();
+        tTxt.setPosition({customToggleRects_[i].position.x + (customToggleRects_[i].size.x - tb.size.x) * 0.5f - tb.position.x,
+                          y + 8.f});
+        window_.draw(tTxt);
 
         sf::RectangleShape mBtn(customMinusRects_[i].size);
         mBtn.setPosition(customMinusRects_[i].position);
@@ -2220,15 +2437,15 @@ void Game::renderCustomNight() {
         mBtn.setOutlineThickness(1.5f);
         mBtn.setOutlineColor(sf::Color(170, 75, 75));
         window_.draw(mBtn);
-        sf::Text mTxt(font_, "-", 26);
+        sf::Text mTxt(font_, "-", 25);
         mTxt.setFillColor(sf::Color(245, 245, 245));
-        mTxt.setPosition({customMinusRects_[i].position.x + 16.f, y + 2.f});
+        mTxt.setPosition({customMinusRects_[i].position.x + 16.f, y + 1.f});
         window_.draw(mTxt);
 
         sf::Text vTxt(monoFont_, std::to_string(vals[i]), 24);
-        vTxt.setFillColor(sf::Color(255, 235, 160));
+        vTxt.setFillColor(enabled ? sf::Color(255, 235, 160) : sf::Color(120, 115, 125));
         sf::FloatRect vb = vTxt.getLocalBounds();
-        vTxt.setPosition({758.f - vb.size.x * 0.5f, y + 5.f});
+        vTxt.setPosition({738.f - vb.size.x * 0.5f, y + 4.f});
         window_.draw(vTxt);
 
         sf::RectangleShape pBtn(customPlusRects_[i].size);
@@ -2239,39 +2456,50 @@ void Game::renderCustomNight() {
         window_.draw(pBtn);
         sf::Text pTxt(font_, "+", 24);
         pTxt.setFillColor(sf::Color(245, 245, 245));
-        pTxt.setPosition({customPlusRects_[i].position.x + 14.f, y + 3.f});
+        pTxt.setPosition({customPlusRects_[i].position.x + 14.f, y + 2.f});
         window_.draw(pTxt);
 
-        sf::RectangleShape barBg({220.f, 14.f});
-        barBg.setPosition({900.f, y + 12.f});
+        sf::RectangleShape barBg({265.f, 14.f});
+        barBg.setPosition({875.f, y + 11.f});
         barBg.setFillColor(sf::Color(28, 20, 24));
         barBg.setOutlineThickness(1.f);
         barBg.setOutlineColor(sf::Color(90, 70, 75));
         window_.draw(barBg);
 
-        sf::RectangleShape barFill({220.f * (static_cast<float>(vals[i]) / 20.f), 14.f});
-        barFill.setPosition({900.f, y + 12.f});
+        sf::RectangleShape barFill({265.f * (static_cast<float>(vals[i]) / 20.f), 14.f});
+        barFill.setPosition({875.f, y + 11.f});
         barFill.setFillColor(vals[i] >= 15 ? sf::Color(235, 55, 55) : sf::Color(210, 145, 65));
         window_.draw(barFill);
     }
 
-    sf::RectangleShape sBtn(customStartRect_.size);
-    sBtn.setPosition(customStartRect_.position);
-    sBtn.setFillColor(sf::Color(145, 28, 28));
-    sBtn.setOutlineThickness(2.f);
-    sBtn.setOutlineColor(sf::Color(255, 110, 110));
-    window_.draw(sBtn);
+    int totalDiff = vals[0] + vals[1] + vals[2] + vals[3];
+    bool canStart = (totalDiff > 0);
 
-    sf::Text sTxt(font_, "START NIGHT", 24);
-    sTxt.setFillColor(sf::Color(255, 255, 255));
-    sf::FloatRect sb = sTxt.getLocalBounds();
-    sTxt.setPosition({customStartRect_.position.x + (customStartRect_.size.x - sb.size.x) * 0.5f,
-                      customStartRect_.position.y + 10.f});
-    window_.draw(sTxt);
+    auto drawActionBtn = [&](const sf::FloatRect& r, const std::string& label, sf::Color fill, sf::Color outline) {
+        sf::RectangleShape b(r.size);
+        b.setPosition(r.position);
+        b.setFillColor(fill);
+        b.setOutlineThickness(2.f);
+        b.setOutlineColor(outline);
+        window_.draw(b);
+        sf::Text t(monoFont_, label, 18);
+        t.setFillColor(sf::Color(245, 245, 248));
+        sf::FloatRect tb = t.getLocalBounds();
+        t.setPosition({r.position.x + (r.size.x - tb.size.x) * 0.5f - tb.position.x,
+                       r.position.y + (r.size.y - tb.size.y) * 0.5f - tb.position.y});
+        window_.draw(t);
+    };
 
-    sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or +/-] ADJUST   |   [ENTER] START   |   [ESC] BACK", 15);
+    drawActionBtn(customRandomRect_, "RANDOMIZE", sf::Color(42, 34, 62), sf::Color(150, 130, 210));
+    drawActionBtn(customResetRect_,  "RESET (10)", sf::Color(42, 32, 34), sf::Color(165, 115, 115));
+    drawActionBtn(customStartRect_,
+                  canStart ? "START NIGHT" : "ENABLE AT LEAST 1 AI",
+                  canStart ? sf::Color(145, 28, 28) : sf::Color(45, 35, 38),
+                  canStart ? sf::Color(255, 110, 110) : sf::Color(105, 85, 90));
+
+    sf::Text hint(monoFont_, "[UP/DOWN] SELECT   |   [LEFT/RIGHT or CLICK] ADJUST   |   [ENTER] START   |   [ESC] BACK", 15);
     hint.setFillColor(sf::Color(175, 165, 170));
-    hint.setPosition({155.f, 650.f});
+    hint.setPosition({130.f, 652.f});
     window_.draw(hint);
 }
 

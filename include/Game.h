@@ -106,6 +106,12 @@ private:
     bool flashlightOn_ = true;
     float flashlightCooldown_ = 0.f;
     float flashlightMalfunctionTimer_ = 0.f;
+    float flashlightIntensity_ = 1.f;
+    float flashlightSwayYaw_ = 0.f;
+    float flashlightSwayPitch_ = 0.f;
+    sf::Vector3f smoothedBounceHit_{15.f, 1.5f, 24.f};
+    float smoothedBounceStr_ = 0.f;
+    int freddyRepelsThisNight_ = 0;
     static constexpr float kFlashlightDrainPerSec = 0.15f; // ~50% (2 bars) remaining at 4 AM (~340s) if left ON continuously
     static constexpr float kBatteryAutoUseDelay = 1.50f;
     float flashlightBattery_ = 100.f;
@@ -168,9 +174,15 @@ private:
     sf::FloatRect introGoRect_{{1045.f, 555.f}, {175.f, 110.f}};
     sf::FloatRect tutorialPrevRect_{{95.f, 598.f}, {170.f, 44.f}};
     sf::FloatRect tutorialNextRect_{{1015.f, 598.f}, {170.f, 44.f}};
+    std::array<sf::FloatRect, 4> customToggleRects_;
     std::array<sf::FloatRect, 4> customMinusRects_;
     std::array<sf::FloatRect, 4> customPlusRects_;
-    sf::FloatRect customStartRect_{{490.f, 560.f}, {300.f, 52.f}};
+    std::array<int, 4> customSavedVals_{10, 10, 10, 10};
+    std::array<sf::FloatRect, 5> customPresetRects_;
+    int customPresetIdx_ = -1;
+    sf::FloatRect customRandomRect_{{230.f, 568.f}, {200.f, 46.f}};
+    sf::FloatRect customResetRect_{{450.f, 568.f}, {180.f, 46.f}};
+    sf::FloatRect customStartRect_{{650.f, 564.f}, {310.f, 52.f}};
 
     void loadSave();
     void saveProgress() const;
@@ -193,7 +205,7 @@ private:
     void processEvents();
     void update(float dt);
     void render();
-    void render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, bool useFlashlight, bool cameraLightMode);
+    void render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, float fovDeg, float lightIntensity, bool cameraLightMode);
     void renderMainMenu();
     void syncDiscordPresence();
     void renderPreNightIntro();

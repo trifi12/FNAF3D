@@ -149,6 +149,7 @@ void DiscordRPC::closePipe() {
     pipeHandle_ = nullptr;
 #endif
     connected_ = false;
+    handshakeReady_ = false;
 }
 
 void DiscordRPC::updatePresence(const std::string& details, const std::string& state) {

@@ -13,6 +13,7 @@ set(SOURCES
     src/Game.cpp
     src/ObjModel.cpp
     src/WorldMap.cpp
+    src/AIDirector.cpp
     src/Animatronics.cpp
     src/CameraSystem.cpp
     src/AudioManager.cpp

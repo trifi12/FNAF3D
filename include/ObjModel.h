@@ -49,6 +49,9 @@ struct AnimPose {
     float armRPitchDeg = 0.f;
     float armLSplayDeg = 0.f; // extra outward splay
     float armRSplayDeg = 0.f;
+    float idlePhase = 0.f;    // subtle mechanical idle & breathing phase
+    float turnBankDeg = 0.f;  // smooth turning body lean & head lead
+    float twitchAmp = 0.f;    // small intentional mechanical twitch
 };
 
 class ObjModel {

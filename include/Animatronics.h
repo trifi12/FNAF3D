@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AIDirector.h"
 #include "ObjModel.h"
 #include <SFML/Graphics.hpp>
 #include <random>
@@ -116,6 +117,7 @@ public:
 
     AIUpdateEvents update(float dt,
                           int night,
+                          int currentHour,
                           const WorldMap& world,
                           sf::Vector2f playerPos,
                           float playerYawDeg,
@@ -156,6 +158,8 @@ public:
     bool isFreddyBeingFlashed() const { return freddyTwitching_ && freddyState_ == FreddyState::Hunting; }
     float getFoxyFlashProgress() const { return foxyFlashTimer_ / kFlashRepelDuration; }
     float getChicaAlertTimer() const { return chicaAlertTimer_; }
+    const AIDirector& getDirector() const { return director_; }
+    AIDirector& getDirector() { return director_; }
 
 private:
     ObjModel freddyModel_, bonnieModel_, chicaModel_, foxyModel_, cupcakeModel_;
@@ -167,7 +171,13 @@ private:
     AnimatronicPalette palChica_{{168, 142, 34}, {205, 182, 85}, {225, 115, 25}, {255, 22, 22}};
     AnimatronicPalette palFoxy_{{132, 36, 32}, {175, 95, 80}, {140, 145, 155}, {255, 22, 22}};
 
+    AIDirector director_;
     CustomDifficulty activeDiff_{};
+    float fallbackHourTimer_ = kFreddyInterval;
+    float prevYaw_[4] = {0.f, 85.f, 0.f, 90.f};
+    float turnBank_[4] = {0.f, 0.f, 0.f, 0.f};
+    float idleTwitch_[4] = {0.f, 0.f, 0.f, 0.f};
+    float twitchCooldown_[4] = {6.f, 9.f, 7.5f, 11.f};
     bool powerOutage_ = false;
     float elapsedAi_ = 0.f;
 

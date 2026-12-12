@@ -66,7 +66,7 @@ bool AudioManager::loadAll(const std::string& audioDir) {
     }
 
     // Player footsteps, animatronic heavy walking, and killer voice lines
-    for (const char* extra : {"player_footsteps", "heavy_walking", "voice_freddy", "voice_chica", "voice_bonnie"}) {
+    for (const char* extra : {"player_footsteps", "heavy_walking", "voice_freddy", "voice_chica", "voice_bonnie", "heartbeat", "breathing"}) {
         sf::SoundBuffer eb;
         if (eb.loadFromFile(audioDir + "/" + extra + ".wav")) {
             buffers_[extra] = std::move(eb);
@@ -366,9 +366,148 @@ void AudioManager::stopLoopingEntitySounds() {
     if (freddlesSound_) freddlesSound_->stop();
     if (foxyRunSound_) foxyRunSound_->stop();
     if (playerFootstepSound_) playerFootstepSound_->stop();
+    if (heartbeatSound_) heartbeatSound_->stop();
+    if (tenseBreathSound_) tenseBreathSound_->stop();
+    if (animBreathSound_) animBreathSound_->stop();
+    breathBurstTimer_ = 0.f;
     for (auto& s : animWalkSounds_) {
         if (s) s->stop();
     }
+}
+
+void AudioManager::updateHeartbeat(float intensity, bool active) {
+    if (!active || muted_ || paused_ || intensity < 0.04f) {
+        if (heartbeatSound_ && heartbeatSound_->getStatus() == sf::Sound::Status::Playing) {
+            heartbeatSound_->stop();
+        }
+        return;
+    }
+    auto it = buffers_.find("heartbeat");
+    if (it == buffers_.end()) return;
+    if (!heartbeatSound_) {
+        heartbeatSound_.emplace(it->second);
+        heartbeatSound_->setLooping(true);
+        heartbeatSound_->setRelativeToListener(true);
+        heartbeatSound_->setPosition({0.f, 0.f, 0.f});
+    }
+    float clamped = std::clamp(intensity, 0.f, 1.f);
+    float baseVol = 16.f + clamped * 68.f;
+    float vol = effectiveVolume(AudioBus::Ambience, baseVol);
+    float pitch = 0.88f + clamped * 0.48f;
+    heartbeatSound_->setVolume(vol);
+    heartbeatSound_->setPitch(pitch);
+    if (vol > 0.25f && heartbeatSound_->getStatus() != sf::Sound::Status::Playing) {
+        heartbeatSound_->play();
+    } else if (vol <= 0.25f && heartbeatSound_->getStatus() == sf::Sound::Status::Playing) {
+        heartbeatSound_->stop();
+    }
+}
+
+void AudioManager::updateTenseBreathing(float tension, bool active, float dt) {
+    if (!active || muted_ || paused_ || tension < 0.28f) {
+        breathBurstTimer_ = 0.f;
+        if (tenseBreathSound_ && tenseBreathSound_->getStatus() == sf::Sound::Status::Playing) {
+            tenseBreathSound_->stop();
+        }
+        return;
+    }
+    auto it = buffers_.find("breathing");
+    if (it == buffers_.end()) return;
+    if (!tenseBreathSound_) {
+        tenseBreathSound_.emplace(it->second);
+        tenseBreathSound_->setLooping(true);
+        tenseBreathSound_->setRelativeToListener(true);
+        tenseBreathSound_->setPosition({0.f, 0.f, 0.f});
+    }
+
+    float t = std::clamp((tension - 0.28f) / 0.72f, 0.f, 1.f);
+    if (breathBurstTimer_ > 0.f) {
+        breathBurstTimer_ -= dt;
+        // Gentle fade envelope over each natural breathing burst
+        float env = std::min(1.f, breathBurstTimer_ / 0.8f);
+        float baseVol = (14.f + t * 34.f) * env;
+        float vol = effectiveVolume(AudioBus::Ambience, baseVol);
+        tenseBreathSound_->setVolume(vol);
+        if (breathBurstTimer_ <= 0.f && tenseBreathSound_->getStatus() == sf::Sound::Status::Playing) {
+            tenseBreathSound_->pause();
+            // Natural pause between breathing waves (non-mechanical, varies with tension)
+            breathCooldown_ = std::max(3.2f, 10.5f - t * 6.0f) + static_cast<float>((static_cast<int>(t * 1000.f) % 29)) * 0.12f;
+        }
+    } else {
+        breathCooldown_ -= dt;
+        if (breathCooldown_ <= 0.f) {
+            breathBurstTimer_ = 2.8f + t * 2.4f;
+            float pitch = 0.94f + t * 0.12f;
+            tenseBreathSound_->setPitch(pitch);
+            tenseBreathSound_->setVolume(effectiveVolume(AudioBus::Ambience, 16.f + t * 32.f));
+            if (tenseBreathSound_->getStatus() != sf::Sound::Status::Playing) {
+                tenseBreathSound_->play();
+            }
+        }
+    }
+}
+
+void AudioManager::updateAnimatronicBreathing3D(bool active, sf::Vector3f pos, float distToPlayer) {
+    if (!active || muted_ || paused_ || distToPlayer > 7.2f) {
+        if (animBreathSound_ && animBreathSound_->getStatus() == sf::Sound::Status::Playing) {
+            animBreathSound_->stop();
+        }
+        return;
+    }
+    auto it = buffers_.find("breathing");
+    if (it == buffers_.end()) return;
+    if (!animBreathSound_) {
+        animBreathSound_.emplace(it->second);
+        animBreathSound_->setLooping(true);
+        animBreathSound_->setRelativeToListener(false);
+        animBreathSound_->setMinDistance(2.4f);
+        animBreathSound_->setAttenuation(1.25f);
+    }
+    float prox = 1.f - std::clamp((distToPlayer - 1.5f) / 5.7f, 0.f, 1.f);
+    float vol = effectiveVolume(AudioBus::Animatronic, 18.f + prox * 62.f);
+    animBreathSound_->setPosition(pos);
+    animBreathSound_->setPitch(0.84f); // Deeper, heavier mechanical animatronic rasp
+    animBreathSound_->setVolume(vol);
+    if (vol > 0.25f && animBreathSound_->getStatus() != sf::Sound::Status::Playing) {
+        animBreathSound_->play();
+    } else if (vol <= 0.25f && animBreathSound_->getStatus() == sf::Sound::Status::Playing) {
+        animBreathSound_->stop();
+    }
+}
+
+void AudioManager::setPaused(bool paused) {
+    if (paused_ == paused) return;
+    paused_ = paused;
+    auto toggleMusic = [&](sf::Music& m, bool loaded, bool shouldBePlaying) {
+        if (!loaded) return;
+        if (paused_) {
+            if (m.getStatus() == sf::Sound::Status::Playing) m.pause();
+        } else if (shouldBePlaying && !muted_) {
+            if (m.getStatus() == sf::Sound::Status::Paused) m.play();
+        }
+    };
+    auto toggleOptSound = [&](std::optional<sf::Sound>& s) {
+        if (!s) return;
+        if (paused_) {
+            if (s->getStatus() == sf::Sound::Status::Playing) s->pause();
+        } else if (!muted_) {
+            if (s->getStatus() == sf::Sound::Status::Paused) s->play();
+        }
+    };
+
+    toggleMusic(ambient_, ambientLoaded_, true);
+    toggleMusic(musicBox_, musicBoxLoaded_, musicBoxAudible_ && !musicBoxReverseActive_ && !powerOutageMode_);
+    toggleMusic(musicBoxReverse_, musicBoxReverseLoaded_, musicBoxReverseActive_ && !powerOutageMode_);
+    toggleMusic(camAmbience_, camAmbienceLoaded_, camAmbienceActive_ && !powerOutageMode_);
+
+    toggleOptSound(freddlesSound_);
+    toggleOptSound(foxyRunSound_);
+    toggleOptSound(playerFootstepSound_);
+    toggleOptSound(heartbeatSound_);
+    toggleOptSound(tenseBreathSound_);
+    toggleOptSound(animBreathSound_);
+    for (auto& ds : doorSounds_) toggleOptSound(ds);
+    for (auto& aw : animWalkSounds_) toggleOptSound(aw);
 }
 
 void AudioManager::playFlashlightToggle(bool turnedOn, float baseVolume) {

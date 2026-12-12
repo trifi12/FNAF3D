@@ -58,6 +58,10 @@ public:
     void stopVoiceLine();
     void setPowerOutageAudioMode(bool out);
     void stopLoopingEntitySounds();
+    void updateHeartbeat(float intensity, bool active);
+    void updateTenseBreathing(float tension, bool active, float dt);
+    void updateAnimatronicBreathing3D(bool active, sf::Vector3f pos, float distToPlayer);
+    void setPaused(bool paused);
 
     void startMenuMusic();
     void ensureMenuMusicPlaying();
@@ -88,6 +92,12 @@ private:
     std::optional<sf::Sound> playerFootstepSound_;
     std::array<std::optional<sf::Sound>, 4> animWalkSounds_;
     std::optional<sf::Sound> voiceLineSound_;
+    std::optional<sf::Sound> heartbeatSound_;
+    std::optional<sf::Sound> tenseBreathSound_;
+    std::optional<sf::Sound> animBreathSound_;
+    float breathCooldown_ = 3.5f;
+    float breathBurstTimer_ = 0.f;
+    bool paused_ = false;
 
     sf::Music menuMusic_;
     sf::Music ambient_;

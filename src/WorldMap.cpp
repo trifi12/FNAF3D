@@ -30,6 +30,11 @@ bool WorldMap::loadTextures(const std::string& texDir) {
     texStage_.setRepeated(true);
     texDoor_.setRepeated(true);
     texTablecloth_.setRepeated(true);
+    for (sf::Texture* t : {&texFloor_, &texWall_, &texCeiling_, &texCurtain_, &texStage_,
+                           &texDoor_, &texTablecloth_, &texPoster_, &texOfficePhoto_}) {
+        t->setSmooth(true);
+        (void)t->generateMipmap();
+    }
     return ok;
 }
 
@@ -49,12 +54,13 @@ void WorldMap::addWallSegment(float x1, float z1, float x2, float z2, int texKin
 }
 
 void WorldMap::addWallPoster(float wallX, float wallZ, int normalX, int normalZ, float yBottom, float width, float height, int texKind) {
-    const float thick = 0.03f;
+    const float thick = 0.025f;
+    const float eps = 0.008f; // 8mm standoff prevents wall Z-fighting
     if (normalX != 0) {
-        float x = (normalX > 0) ? wallX : (wallX - thick);
+        float x = (normalX > 0) ? (wallX + eps) : (wallX - thick - eps);
         addBox(x, yBottom, wallZ - width * 0.5f, thick, height, width, texKind, false);
     } else {
-        float z = (normalZ > 0) ? wallZ : (wallZ - thick);
+        float z = (normalZ > 0) ? (wallZ + eps) : (wallZ - thick - eps);
         addBox(wallX - width * 0.5f, yBottom, z, width, height, thick, texKind, false);
     }
 }
@@ -284,8 +290,8 @@ void WorldMap::buildFNAF1Pizzeria() {
 
     // 1. SHOW STAGE (x: 11.5..20.5, z: 0.4..3.5)
     addWallSegment(11.2f, 0.1f, 20.8f, 0.4f, 1);
-    addWallSegment(11.2f, 0.4f, 11.5f, 3.5f, 1);
-    addWallSegment(20.5f, 0.4f, 20.8f, 3.5f, 1);
+    addWallSegment(11.2f, 0.4f, 11.5f, 3.2f, 1);
+    addWallSegment(20.5f, 0.4f, 20.8f, 3.2f, 1);
     addBox(11.5f, 0.f, 0.4f, 9.0f, 0.48f, 3.1f, 2, true);
     addBox(11.5f, 0.48f, 0.4f, 0.75f, 4.00f, 2.8f, 1, true);
     addBox(19.75f, 0.48f, 0.4f, 0.75f, 4.00f, 2.8f, 1, true);
@@ -331,17 +337,19 @@ void WorldMap::buildFNAF1Pizzeria() {
     // 5. CHILDREN'S PLAYROOM (x: 0.5..6.0, z: 16.8..24.8)
     addWallSegment(0.2f, 16.5f, 5.7f, 16.8f, 0);
     addWallSegment(0.2f, 16.8f, 0.5f, 25.1f, 0);
-    addWallSegment(0.5f, 24.8f, 6.2f, 25.1f, 0);
+    addWallSegment(0.5f, 24.8f, 4.2f, 25.1f, 0);
+    addWallSegment(4.5f, 24.8f, 6.2f, 25.1f, 0);
     addWallSegment(5.9f, 16.8f, 6.2f, 19.0f, 0);
-    addWallSegment(5.9f, 21.4f, 6.2f, 24.8f, 0);
+    addWallSegment(5.9f, 21.4f, 6.2f, 24.2f, 0);
+    addWallSegment(5.9f, 24.5f, 6.2f, 24.8f, 0);
     addBox(0.9f, 0.f, 17.5f, 3.0f, 0.55f, 2.6f, 1, true);
-    addBox(1.1f, 0.35f, 17.7f, 2.6f, 0.25f, 2.2f, 4, false);
+    addBox(1.1f, 0.552f, 17.7f, 2.6f, 0.06f, 2.2f, 4, false);
     addBox(1.0f, 0.f, 21.8f, 1.6f, 1.65f, 1.4f, 2, true);
     addDetailedTable(3.9f, 22.9f);
     addWallPoster(0.5f, 20.5f, 1, 0, 1.3f, 1.3f, 1.1f, 5);
 
     // 6. ARCADE ROOM (x: 26.3..36.5, z: 0.5..8.5)
-    addWallSegment(26.0f, 0.2f, 26.3f, 3.5f, 0); // Seal Arcade West Wall north of Dining Area
+    addWallSegment(26.0f, 0.2f, 26.3f, 3.2f, 0); // Seal Arcade West Wall north of Dining Area
     addWallSegment(26.3f, 0.2f, 36.8f, 0.5f, 0);
     addWallSegment(36.5f, 0.5f, 36.8f, 8.8f, 0);
     addWallSegment(26.3f, 8.5f, 36.5f, 8.8f, 0);
@@ -356,7 +364,7 @@ void WorldMap::buildFNAF1Pizzeria() {
 
     // 7. EXPANDED RESTROOMS (x: 26.3..36.5, z: 9.2..17.2)
     addWallSegment(26.3f, 8.9f, 36.8f, 9.2f, 0);
-    addWallSegment(36.5f, 9.2f, 36.8f, 17.5f, 0);
+    addWallSegment(36.5f, 9.2f, 36.8f, 17.2f, 0);
     addWallSegment(26.3f, 17.2f, 29.5f, 17.5f, 0);
     addBathroomStall(33.8f, 9.6f, 2.4f, 1.8f, true);
     addBathroomStall(33.8f, 11.7f, 2.4f, 1.8f, true);
@@ -365,7 +373,7 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallPoster(29.6f, 9.2f, 0, 1, 1.05f, 3.6f, 1.1f, 3);
 
     // 8. KITCHEN (x: 21.5..29.5, z: 16.8..24.0)
-    addWallSegment(21.2f, 16.8f, 21.5f, 24.3f, 0);
+    // Kitchen West Wall shared seamlessly with East Hall East Wall (x=21.2..21.5, z=16.8..26.0)
     addWallSegment(29.5f, 16.8f, 29.8f, 20.0f, 0);
     addWallSegment(29.5f, 22.3f, 29.8f, 24.3f, 0);
     addWallSegment(21.5f, 24.0f, 29.5f, 24.3f, 0);
@@ -375,7 +383,7 @@ void WorldMap::buildFNAF1Pizzeria() {
     // 9. STORAGE WAREHOUSE (x: 29.8..40.5, z: 17.5..27.5)
     addWallSegment(29.8f, 17.2f, 32.2f, 17.5f, 0);
     addWallSegment(34.6f, 17.2f, 40.8f, 17.5f, 0);
-    addWallSegment(40.5f, 17.5f, 40.8f, 27.8f, 0);
+    addWallSegment(40.5f, 17.5f, 40.8f, 27.5f, 0);
     addWallSegment(29.8f, 27.5f, 40.8f, 27.8f, 0);
     addWallSegment(29.5f, 24.3f, 29.8f, 27.5f, 0);
     addBox(31.2f, 0.f, 24.8f, 3.8f, 2.4f, 0.9f, 3, true);
@@ -391,7 +399,7 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallSegment(11.8f, 16.8f, 12.1f, 27.1f, 0);
     addWallSegment(11.8f, 29.5f, 12.1f, 33.2f, 0);
     addWallSegment(11.8f, 35.8f, 12.1f, 36.8f, 0); // Doorway to Power Room at z=33.2..35.8
-    addWallSegment(8.5f, 36.8f, 12.1f, 37.1f, 0);  // West Hall South End
+    addWallSegment(8.5f, 36.8f, 11.8f, 37.1f, 0);  // West Hall South End
     // Supply Closet (x: 4.5..8.5, z: 24.5..30.5)
     addWallSegment(4.2f, 24.2f, 8.5f, 24.5f, 0);
     addWallSegment(4.2f, 24.5f, 4.5f, 30.8f, 0);
@@ -405,10 +413,10 @@ void WorldMap::buildFNAF1Pizzeria() {
     addWallSegment(17.9f, 35.8f, 18.2f, 36.8f, 0); // Doorway to Power Room at z=33.2..35.8
     addWallSegment(21.2f, 16.8f, 21.5f, 26.0f, 0);
     addWallSegment(21.2f, 28.4f, 21.5f, 36.8f, 0);
-    addWallSegment(17.9f, 36.8f, 21.5f, 37.1f, 0); // East Hall South End
+    addWallSegment(18.2f, 36.8f, 21.5f, 37.1f, 0); // East Hall South End
     addWallPoster(21.2f, 22.0f, -1, 0, 1.4f, 1.0f, 1.3f, 5);
     // Party & Maintenance Room (x: 21.5..29.5, z: 24.8..32.5)
-    addWallSegment(21.5f, 24.5f, 29.8f, 24.8f, 0);
+    addWallSegment(21.5f, 24.5f, 29.5f, 24.8f, 0);
     addWallSegment(29.5f, 27.5f, 29.8f, 32.8f, 0);
     addWallSegment(21.5f, 32.5f, 29.5f, 32.8f, 0);
     addDetailedTable(25.5f, 28.8f);

@@ -389,25 +389,41 @@ void ObjModel::render(const AnimatronicPalette& palette,
     const float noEmit[4] = {0.f, 0.f, 0.f, 1.f};
     const auto& glp = getGLBufferProcs();
 
-    // Heavy mechanical robotic gait: weighty stride, body sway, and torso counter-twist
-    float steppedCycle = std::floor(pose.walkCycle * 4.0f) / 4.0f * 0.25f + pose.walkCycle * 0.75f;
-    float strideAmp = 23.f + pose.chaseBlend * 14.f;
+    // Heavy mechanical robotic gait: weighty foot-plant, secondary follow-through & subtle idle life
+    float idleWeight = 1.f - std::clamp(pose.walkBlend, 0.f, 1.f);
+    float steppedCycle = std::floor(pose.walkCycle * 6.0f) / 6.0f * 0.14f + pose.walkCycle * 0.86f;
+    float armPhase = steppedCycle - 0.24f;   // natural shoulder/arm delay behind hip stride
+    float headPhase = steppedCycle - 0.42f;  // subtle head inertia behind torso
+
+    float strideAmp = 24.f + pose.chaseBlend * 13.f;
     float legSwing = std::sin(steppedCycle) * strideAmp * pose.walkBlend;
-    float armSwing = std::sin(steppedCycle) * (16.f + pose.chaseBlend * 13.f) * pose.walkBlend;
-    float hipSwayRoll = std::sin(steppedCycle) * (2.4f + pose.chaseBlend * 1.8f) * pose.walkBlend;
-    float hipTwistYaw = std::cos(steppedCycle) * (3.5f + pose.chaseBlend * 2.5f) * pose.walkBlend;
-    float headTilt = std::sin(steppedCycle * 0.7f) * (3.0f + pose.chaseBlend * 4.5f) * pose.walkBlend + pose.headRollDeg;
+    float armSwing = std::sin(armPhase) * (15.5f + pose.chaseBlend * 12.5f) * pose.walkBlend;
+    float hipSwayRoll = std::sin(steppedCycle) * (2.6f + pose.chaseBlend * 1.6f) * pose.walkBlend;
+    float hipTwistYaw = std::cos(steppedCycle) * (3.6f + pose.chaseBlend * 2.4f) * pose.walkBlend;
+
+    // Weighty vertical settle on each foot-plant (never floats; drops slightly into heavy steps)
+    float stepBobY = -std::abs(std::sin(steppedCycle)) * (0.032f + pose.chaseBlend * 0.022f) * pose.walkBlend;
+    float idleBreathPitch = std::sin(pose.idlePhase * 1.45f) * 1.35f * idleWeight;
+    float idleSwayRoll = std::sin(pose.idlePhase * 0.85f) * 1.10f * idleWeight;
+    float idleHeadMicroYaw = std::sin(pose.idlePhase * 0.62f) * 3.8f * idleWeight;
+    float idleHeadMicroPitch = std::cos(pose.idlePhase * 1.15f) * 1.6f * idleWeight;
+    float twitchRoll = std::sin(pose.idlePhase * 37.f) * pose.twitchAmp * 5.5f;
+    float twitchYaw = std::cos(pose.idlePhase * 29.f) * pose.twitchAmp * 4.2f;
+
+    float headTilt = std::sin(headPhase * 0.7f) * (2.8f + pose.chaseBlend * 4.0f) * pose.walkBlend
+                   + pose.headRollDeg + twitchRoll + pose.turnBankDeg * 0.35f;
 
     const bool fogWasEnabled = (glIsEnabled(GL_FOG) == GL_TRUE);
     const bool normalizeWasEnabled = (glIsEnabled(GL_NORMALIZE) == GL_TRUE);
     if (!normalizeWasEnabled) glEnable(GL_NORMALIZE);
 
     glPushMatrix();
+    if (std::abs(stepBobY) > 0.0005f) glTranslatef(0.f, stepBobY, 0.f);
     glScalef(scaleXZ, scaleY, scaleXZ);
 
     float totalYaw = pose.torsoYawDeg + hipTwistYaw;
-    float totalPitch = pose.torsoPitchDeg + pose.chaseBlend * 7.5f;
-    float totalRoll = pose.torsoRollDeg + hipSwayRoll;
+    float totalPitch = pose.torsoPitchDeg + pose.chaseBlend * 7.5f + idleBreathPitch;
+    float totalRoll = pose.torsoRollDeg + hipSwayRoll + idleSwayRoll + pose.turnBankDeg * 0.45f;
     if (std::abs(totalYaw) > 0.05f) glRotatef(totalYaw, 0.f, 1.f, 0.f);
     if (std::abs(totalPitch) > 0.05f) glRotatef(totalPitch, 1.f, 0.f, 0.f);
     if (std::abs(totalRoll) > 0.05f) glRotatef(totalRoll, 0.f, 0.f, 1.f);
@@ -436,7 +452,8 @@ void ObjModel::render(const AnimatronicPalette& palette,
         } else if (batch.part == "arm_l") {
             // Multi-axis shoulder/arm articulation (pitch + outward flare + pronation twist)
             float baseDropZ = armLTpose_ ? -74.f : 0.f;
-            float splayWave = (std::sin(steppedCycle * 0.5f) * 3.5f + std::cos(steppedCycle) * 2.2f) * pose.walkBlend;
+            float splayWave = (std::sin(armPhase * 0.5f) * 3.5f + std::cos(armPhase) * 2.2f) * pose.walkBlend
+                            + std::sin(pose.idlePhase * 1.1f) * 1.4f * idleWeight;
             float splayZ = baseDropZ - pose.armLSplayDeg + splayWave;
             float swingX = -armSwing + pose.armLPitchDeg - pose.chaseBlend * 48.f;
             float twistY = std::sin(steppedCycle) * (8.0f + pose.chaseBlend * 5.0f) * pose.walkBlend;
@@ -447,7 +464,8 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glTranslatef(-armLPivotX_, -armLPivotY_, -armLPivotZ_);
         } else if (batch.part == "arm_r") {
             float baseDropZ = armRTpose_ ? 74.f : 0.f;
-            float splayWave = (std::sin(steppedCycle * 0.5f + 1.57f) * 3.5f + std::cos(steppedCycle) * 2.2f) * pose.walkBlend;
+            float splayWave = (std::sin(armPhase * 0.5f + 1.57f) * 3.5f + std::cos(armPhase) * 2.2f) * pose.walkBlend
+                            + std::sin(pose.idlePhase * 1.1f + 1.2f) * 1.4f * idleWeight;
             float splayZ = baseDropZ + pose.armRSplayDeg - splayWave;
             float swingX = armSwing + pose.armRPitchDeg - pose.chaseBlend * 48.f;
             float twistY = -std::sin(steppedCycle) * (8.0f + pose.chaseBlend * 5.0f) * pose.walkBlend;
@@ -458,8 +476,9 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glTranslatef(-armRPivotX_, -armRPivotY_, -armRPivotZ_);
         } else if (batch.part == "head") {
             glTranslatef(0.f, headPivotY_, 0.f);
-            glRotatef(pose.headYawDeg, 0.f, 1.f, 0.f);
-            glRotatef(pose.headPitchDeg, 1.f, 0.f, 0.f);
+            float headCounterYaw = -hipTwistYaw * 0.42f + pose.turnBankDeg * 0.55f + idleHeadMicroYaw + twitchYaw;
+            glRotatef(pose.headYawDeg + headCounterYaw, 0.f, 1.f, 0.f);
+            glRotatef(pose.headPitchDeg + idleHeadMicroPitch, 1.f, 0.f, 0.f);
             glRotatef(headTilt, 0.f, 0.f, 1.f);
             if (pose.jawOpenDeg > 0.1f) {
                 glRotatef(std::sin(pose.jawOpenDeg * 0.25f) * 2.5f, 1.f, 0.f, 0.f);
