@@ -4,13 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
-    paths:
-      - '**/CMakeLists.txt'
-      - '**/src/**'
-      - '**/include/**'
-      - '**/ios/**'
-      - '**/scripts/build_ios_ipa.sh'
-      - '.github/workflows/ios-ipa.yml'
 
 jobs:
   build-ios-ipa:
