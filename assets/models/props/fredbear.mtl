@@ -1,0 +1,11 @@
+newmtl mat_eye
+Kd 0.9800 0.0800 0.0800
+
+newmtl fredbear_0_Endo_Nightmare_FredB
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/fredbear_img0.png
+
+newmtl fredbear_1_Nightmare_FredBear
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/fredbear_img5.png
+

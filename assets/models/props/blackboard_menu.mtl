@@ -1,0 +1,4 @@
+newmtl piz_m41
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/piz_img26.png
+

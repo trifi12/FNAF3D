@@ -1,0 +1,7 @@
+newmtl vend_m2
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/vend_img3.png
+
+newmtl vend_m1
+Kd 0.4714 0.5365 0.5481
+

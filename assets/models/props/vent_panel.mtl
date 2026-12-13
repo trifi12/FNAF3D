@@ -1,0 +1,4 @@
+newmtl vent_m0
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/vent_img0.jpg
+

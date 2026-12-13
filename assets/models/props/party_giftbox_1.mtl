@@ -1,0 +1,9 @@
+newmtl party_m0
+Kd 0.0500 0.0500 0.0500
+
+newmtl party_m1
+Kd 0.0500 0.3619 0.9040
+
+newmtl party_m2
+Kd 1.0000 1.0000 1.0000
+

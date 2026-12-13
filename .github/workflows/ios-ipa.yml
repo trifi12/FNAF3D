@@ -1,0 +1,47 @@
+name: Build iOS IPA (FNAN)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - '**/CMakeLists.txt'
+      - '**/src/**'
+      - '**/include/**'
+      - '**/ios/**'
+      - '**/scripts/build_ios_ipa.sh'
+      - '.github/workflows/ios-ipa.yml'
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest Xcode & verify tools
+        run: |
+          xcodebuild -version
+          cmake --version
+
+      - name: Locate project directory
+        id: paths
+        run: |
+          if [ -f "FiveNightsAtNightmares/CMakeLists.txt" ]; then
+            echo "proj_dir=FiveNightsAtNightmares" >> "$GITHUB_OUTPUT"
+          else
+            echo "proj_dir=." >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build unsigned arm64 FNAN_iOS.ipa
+        run: |
+          chmod +x "${{ steps.paths.outputs.proj_dir }}/scripts/build_ios_ipa.sh"
+          "${{ steps.paths.outputs.proj_dir }}/scripts/build_ios_ipa.sh"
+
+      - name: Upload FNAN_iOS.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FNAN_iOS_v1.0
+          path: ${{ steps.paths.outputs.proj_dir }}/dist-ios/FNAN_iOS.ipa
+          retention-days: 30

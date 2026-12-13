@@ -1,0 +1,8 @@
+newmtl vent_4_MI_MetalDetailTrimA_
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/vent_img0.png
+
+newmtl vent_6_MI_MetalDetailTrimA_
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/vent_img0.png
+

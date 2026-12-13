@@ -1,0 +1,78 @@
+newmtl hutao_0_material
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img0.png
+
+newmtl hutao_1_material_1
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img1.png
+
+newmtl hutao_2_material_2
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img1.png
+
+newmtl hutao_3_material_3
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img1.png
+
+newmtl hutao_4_material_4
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img1.png
+
+newmtl hutao_5_material_5
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img1.png
+
+newmtl hutao_6_material_6
+Kd 1.0000 1.0000 1.0000
+
+newmtl hutao_7_material_7
+Kd 1.0000 1.0000 1.0000
+
+newmtl hutao_8_material_8
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img0.png
+
+newmtl hutao_10_material_10
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img0.png
+
+newmtl hutao_11_material_11
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img0.png
+
+newmtl hutao_12_material_12
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img2.png
+
+newmtl hutao_13_material_13
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img2.png
+
+newmtl hutao_14_material_14
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img2.png
+
+newmtl hutao_15_shirt
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img3.png
+
+newmtl hutao_16_lower
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img4.png
+
+newmtl hutao_18_Deco
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img5.png
+
+newmtl hutao_19_body
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img6.png
+
+newmtl hutao_20_material_20
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img2.png
+
+newmtl hutao_21_material_21
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/hutao_img2.png
+
