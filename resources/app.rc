@@ -2,8 +2,8 @@
 IDI_ICON1 ICON "icon.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,3,0,0
-PRODUCTVERSION 1,3,0,0
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -16,12 +16,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "TREETIFY"
             VALUE "FileDescription", "FIVE NIGHTS AT NIGHTMARES"
-            VALUE "FileVersion", "1.3.0.0"
+            VALUE "FileVersion", "1.0.0.0"
             VALUE "InternalName", "FiveNightsAtNightmares"
             VALUE "LegalCopyright", "Copyright (C) 2026 TREETIFY"
             VALUE "OriginalFilename", "FiveNightsAtNightmares.exe"
             VALUE "ProductName", "FIVE NIGHTS AT NIGHTMARES"
-            VALUE "ProductVersion", "vBETA3"
+            VALUE "ProductVersion", "1.0"
         END
     END
     BLOCK "VarFileInfo"

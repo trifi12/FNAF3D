@@ -1,0 +1,4 @@
+newmtl ballpit_m1
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/ballpit_img2.png
+

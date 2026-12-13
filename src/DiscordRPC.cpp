@@ -67,6 +67,7 @@ bool DiscordRPC::tryConnect() {
             pipeHandle_ = h;
             connected_ = true;
             handshakeReady_ = false;
+            handshakeWaitSec_ = 0.f;
             std::ostringstream hs;
             hs << "{\"v\":1,\"client_id\":\"" << escapeJson(appId_) << "\"}";
             if (!sendFrame(0, hs.str())) {
@@ -111,30 +112,50 @@ void DiscordRPC::drainIncoming() {
 #ifdef _WIN32
     if (!connected_ || pipeHandle_ == nullptr || pipeHandle_ == INVALID_HANDLE_VALUE) return;
     HANDLE h = static_cast<HANDLE>(pipeHandle_);
-    DWORD avail = 0;
-    while (PeekNamedPipe(h, nullptr, 0, nullptr, &avail, nullptr) && avail >= 8) {
+    while (true) {
+        DWORD avail = 0;
+        if (!PeekNamedPipe(h, nullptr, 0, nullptr, &avail, nullptr)) {
+            // Broken/closed pipe (e.g. Discord restarted or timed out) -> close & auto-reconnect!
+            closePipe();
+            return;
+        }
+        if (avail < 8) break;
+
         std::uint32_t hdr[2] = {0, 0};
         DWORD rd = 0;
         if (!ReadFile(h, hdr, 8, &rd, nullptr) || rd != 8) {
             closePipe();
             return;
         }
-        std::uint32_t len = hdr[1];
+        const std::uint32_t op = hdr[0];
+        const std::uint32_t len = hdr[1];
         if (len > 65536) {
             closePipe();
             return;
         }
+        std::string buf;
         if (len > 0) {
-            std::string buf(len, '\0');
+            buf.resize(len, '\0');
             if (!ReadFile(h, &buf[0], len, &rd, nullptr) || rd != len) {
                 closePipe();
                 return;
             }
-            if (!handshakeReady_ && buf.find("\"READY\"") != std::string::npos) {
-                handshakeReady_ = true;
-                if (!lastDetails_.empty() || !lastState_.empty()) {
-                    dirty_ = true;
-                }
+        }
+        if (op == 2) {
+            // Discord CLOSE opcode -> drop pipe so reconnect loop recovers cleanly
+            closePipe();
+            return;
+        }
+        if (op == 3) {
+            // Discord PING opcode -> reply with PONG (opcode 4) to keep session alive!
+            sendFrame(4, buf);
+            continue;
+        }
+        if (!handshakeReady_ && (buf.find("\"READY\"") != std::string::npos || buf.find("\"DISPATCH\"") != std::string::npos)) {
+            handshakeReady_ = true;
+            handshakeWaitSec_ = 0.f;
+            if (!lastDetails_.empty() || !lastState_.empty()) {
+                dirty_ = true;
             }
         }
     }
@@ -166,13 +187,22 @@ void DiscordRPC::tick(float dt) {
     if (!connected_) {
         reconnectCooldown_ -= dt;
         if (reconnectCooldown_ <= 0.f) {
-            reconnectCooldown_ = 10.f;
+            reconnectCooldown_ = 3.0f;
             tryConnect();
         }
     }
 
     if (connected_) {
         drainIncoming();
+        if (connected_ && !handshakeReady_) {
+            handshakeWaitSec_ += dt;
+            if (handshakeWaitSec_ >= 5.0f) {
+                // Handshake stalled/dropped -> reset & reconnect cleanly
+                closePipe();
+                reconnectCooldown_ = 2.0f;
+                return;
+            }
+        }
         if (handshakeReady_ && dirty_) {
             dirty_ = false;
             std::ostringstream js;

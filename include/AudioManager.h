@@ -3,6 +3,7 @@
 #include <SFML/Audio.hpp>
 #include <SFML/System/Vector3.hpp>
 #include <array>
+#include <cstdint>
 #include <list>
 #include <optional>
 #include <string>
@@ -20,11 +21,8 @@ enum class AudioBus {
 
 struct AudioSettings {
     float master = 100.f;      // 0..100
-    float ambience = 35.f;     // Default 35% (FNAF 4 Ambience)
-    float music = 35.f;        // Default 35% (Menu Music / Gameplay Music)
-    float sfx = 35.f;          // Default 35% (Environmental SFX)
-    float animatronic = 65.f;  // Default 65% (Animatronic cues)
-    float musicBox = 14.f;     // Default 14% (Clear yet subtle, below ambience)
+    float music = 42.f;        // 0..100 (Menu & Music Box)
+    float sfxAmbience = 65.f;  // 0..100 (SFX, Ambience & Animatronics)
 };
 
 class AudioManager {
@@ -38,6 +36,11 @@ public:
     void play3D(const std::string& id, AudioBus bus, sf::Vector3f worldPos, float baseVolume = 90.f, float pitch = 1.f);
     void playFlashlightToggle(bool turnedOn, float baseVolume = 85.f);
     void playCamSwitch();
+    void playMenuHover(int buttonId);
+    void playMenuClick();
+    void playMenuLocked();
+    void playMenuLightSpark(float intensity = 0.7f);
+    void resetMenuHoverTracking();
     bool startDoorCloseSound(size_t doorIdx, sf::Vector3f pos);
     bool startDoorOpenSound(size_t doorIdx, sf::Vector3f pos);
     bool isDoorSoundPlaying(size_t doorIdx) const;
@@ -47,9 +50,24 @@ public:
     void playJumpscare();
     void startJumpscareFadeOut(float durationSec = 1.35f);
     void stopJumpscare();
+    void playWinChime();
+    void distortWinChime(float progress01, float elapsed);
+    void stopWinChime();
     void update(float dt);
 
     void updateFreddlesAudio(bool active, sf::Vector3f freddyPos, float distToPlayer);
+    void playFreddyLaugh3D(sf::Vector3f worldPos, float pitch = 1.0f);
+    void updateFreddyLaughPos(sf::Vector3f worldPos);
+    bool isFreddyLaughPlaying() const;
+    void stopFreddyLaugh();
+    void playFredbearLaugh3D(sf::Vector3f worldPos, float pitch = 1.0f);
+    void updateFredbearLaughPos(sf::Vector3f worldPos);
+    bool isFredbearLaughPlaying() const;
+    void stopFredbearLaugh();
+    void updateVentCrawlAudio(bool inVent, bool crawling);
+    void stopVentCrawlAudio();
+    void setForestAmbienceActive(bool active);
+    void stopForestAmbience();
     void setFoxyRunningAudio(bool running, sf::Vector3f foxyPos);
     void updatePlayerFootsteps(bool activeGameplay, bool moving, bool sprinting, bool crouching);
     void updateAnimatronicWalkAudio(int idx, bool active, bool moving, bool running, sf::Vector3f pos);
@@ -85,9 +103,20 @@ private:
     std::unordered_map<std::string, sf::SoundBuffer> buffers_;
     std::list<sf::Sound> activeSounds_;
     std::optional<sf::Sound> jumpscareSound_;
+    std::optional<sf::Sound> winChimeSound_;
     std::optional<sf::Sound> freddlesSound_;
+    std::optional<sf::Sound> freddyLaughSound_;
+    std::optional<sf::Sound> fredbearLaughSound_;
+    std::optional<sf::Sound> ventCrawlSound_;
+    std::optional<sf::Sound> forestAmbienceSound_;
     std::optional<sf::Sound> foxyRunSound_;
     std::optional<sf::Sound> camSwitchSound_;
+    std::optional<sf::Sound> uiHoverSound_;
+    std::optional<sf::Sound> uiFeedbackSound_;
+    std::optional<sf::Sound> menuSparkSound_;
+    float hoverDebounceTimer_ = 0.f;
+    int lastHoverButtonId_ = -1;
+    float lastDt_ = 1.f / 60.f;
     std::array<std::optional<sf::Sound>, 2> doorSounds_;
     std::optional<sf::Sound> playerFootstepSound_;
     std::array<std::optional<sf::Sound>, 4> animWalkSounds_;
@@ -98,6 +127,8 @@ private:
     float breathCooldown_ = 3.5f;
     float breathBurstTimer_ = 0.f;
     bool paused_ = false;
+    std::uint32_t pausedSoundMask_ = 0u;
+    std::uint32_t pausedMusicMask_ = 0u;
 
     sf::Music menuMusic_;
     sf::Music ambient_;
@@ -121,7 +152,10 @@ private:
 
     AudioSettings settings_;
 
+    int countActiveVoices() const;
     float effectiveVolume(AudioBus bus, float baseVolume) const;
+    void rampSoundToTarget(std::optional<sf::Sound>& snd, float targetVol, float rampRate, bool pauseInsteadOfStop = false);
+    void buildProceduralUiBuffers();
 };
 
 } // namespace fnn

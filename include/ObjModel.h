@@ -19,6 +19,7 @@ struct ObjMaterialBatch {
     std::vector<ObjVertex> vertices;
     mutable unsigned int vboId = 0;
     mutable unsigned int vboEpoch = 0;
+    mutable size_t vboVertexCount = 0;
 };
 
 struct ObjMtlInfo {
@@ -49,11 +50,31 @@ struct AnimPose {
     float armRPitchDeg = 0.f;
     float armLSplayDeg = 0.f; // extra outward splay
     float armRSplayDeg = 0.f;
+    float armLElbowDeg = 0.f; // anatomical forward elbow flexion (deg >= 0)
+    float armRElbowDeg = 0.f;
+    float armLTwistDeg = 0.f; // shoulder/forearm pronation twist
+    float armRTwistDeg = 0.f;
+    float legLPitchDeg = 0.f; // explicit hip pitch offset (e.g., lunge stance)
+    float legRPitchDeg = 0.f;
+    float legLKneeDeg = 0.f;  // anatomical backward knee flexion (deg >= 0)
+    float legRKneeDeg = 0.f;
+    float shoulderLiftDeg = 0.f; // subtle shoulder elevation for tense/hostile states
     float idlePhase = 0.f;    // subtle mechanical idle & breathing phase
     float turnBankDeg = 0.f;  // smooth turning body lean & head lead
     float twitchAmp = 0.f;    // small intentional mechanical twitch
     float eyeGlow = 1.0f;     // 0.0 = shut/unlit, 0.01..1.0 = progressive crimson glow inside eye sockets
     float idleScale = 1.0f;   // 0.0 = powered-down stillness, 1.0 = full idle life
+    bool hideHead = false;    // True in First-Person player view (hides Hu Tao head/hair; full body on CCTV/Mirror)
+    bool hideRightArm = false;// True in First-Person world body pass when camera-space FP gripping arm is rendered
+    float crouchDropY = 0.f;  // Anatomical pelvis/hip vertical drop in meters during crouch (feet stay planted at y=0)
+    // Secondary motion / damped spring cloth & twin-tail physics (Part 2.2)
+    float clothSwingPitchDeg = 0.f; // Front/back inertia tilt of skirt & coat tails
+    float clothSwingRollDeg  = 0.f; // Left/right sway from turning & strafing
+    float clothFlareScale    = 1.f; // Outward flare during sprint/crouch (prevents leg clipping)
+    float clothWaveAmp       = 0.f; // Smooth fabric hem ripple amplitude (settles to 0 at rest)
+    float clothTimeSec       = 0.f; // Fabric ripple phase
+    float hairSwingPitchDeg  = 0.f; // Back twin-tails secondary motion pitch
+    float hairSwingRollDeg   = 0.f; // Back twin-tails secondary motion roll
 };
 
 class ObjModel {
@@ -65,12 +86,36 @@ public:
                 const sf::Texture* furTex,
                 const AnimPose& pose,
                 float scaleXZ = 1.0f,
-                float scaleY = 1.0f) const;
+                float scaleY = 1.0f,
+                const ObjModel* rightHandProp = nullptr,
+                float rightHandPropScale = 0.90f,
+                float rightHandPropPitchDeg = 0.f,
+                float rightHandPropYawDeg = 0.f) const;
     void renderProp(float uniformScale = 1.0f) const;
+    void renderProp(float scaleX, float scaleY, float scaleZ, bool alphaBlend = false) const;
+    void renderClothProp(float scaleX, float scaleY, float scaleZ, float timeSec, float phaseOffset) const;
+    void renderFirstPersonRightArm(const ObjModel* flashlightProp,
+                                   float flScale,
+                                   float walkBob,
+                                   float walkBlend,
+                                   float swayYaw,
+                                   float swayPitch,
+                                   float raiseBlend,
+                                   float crouchBlend,
+                                   float tremorX = 0.f,
+                                   float tremorY = 0.f,
+                                   float camPitchDeg = 0.f,
+                                   float sprintBlend = 0.f,
+                                   float elapsedSec = 0.f) const;
+    void applyAnisotropy(float maxAniso) const;
     size_t getTriangleCount() const { return triCount_; }
     float getHeight() const { return height_; }
     float getStandingWidth() const { return standingWidth_; }
+    float getLegPivotY() const { return legPivotY_; }
+    sf::Vector3f getArmRPivot() const { return {armRPivotX_, armRPivotY_, armRPivotZ_}; }
+    sf::Vector3f getArmLPivot() const { return {armLPivotX_, armLPivotY_, armLPivotZ_}; }
     static void bumpContextEpoch();
+    static void bindWhiteTexture();
 
 private:
     std::vector<ObjMaterialBatch> batches_;
@@ -90,7 +135,27 @@ private:
     float armRSocketOffsetX_ = 0.f;
     bool armLTpose_ = false;
     bool armRTpose_ = false;
+    bool hasForearmL_ = false;
+    float elbowLPivotX_ = 0.f;
+    float elbowLPivotY_ = 0.f;
+    float elbowLPivotZ_ = 0.f;
+    bool hasForearmR_ = false;
+    float elbowRPivotX_ = 0.f;
+    float elbowRPivotY_ = 0.f;
+    float elbowRPivotZ_ = 0.f;
+    bool hasShinL_ = false;
+    float kneeLPivotX_ = 0.f;
+    float kneeLPivotY_ = 0.f;
+    float kneeLPivotZ_ = 0.f;
+    bool hasShinR_ = false;
+    float kneeRPivotX_ = 0.f;
+    float kneeRPivotY_ = 0.f;
+    float kneeRPivotZ_ = 0.f;
     float headPivotY_ = 1.75f;
+    float clothPivotY_ = 1.26f;
+    float clothMinY_ = 0.78f;
+    float hairPivotY_ = 1.78f;
+    sf::Vector3f handRPos_{-0.30f, 0.90f, 0.08f};
 
     void loadMtlFile(const std::string& mtlPath, const std::string& objDir);
     void ensureBatchVBO(const ObjMaterialBatch& batch) const;

@@ -1,0 +1,24 @@
+newmtl maint_m0
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/maint_img0.png
+
+newmtl maint_m1
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/maint_img0.png
+
+newmtl maint_m2
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/maint_img0.png
+
+newmtl maint_m3
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/maint_img0.png
+
+newmtl maint_m4
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/maint_img0.png
+
+newmtl maint_m5
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/maint_img1.png
+

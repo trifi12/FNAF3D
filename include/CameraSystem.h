@@ -49,8 +49,13 @@ public:
     void update(float dt);
 
     void triggerBlackout(float durationSec = 2.0f);
+    void triggerShockFlash(float durationSec = 0.22f);
+    void triggerInterference(float durationSec = 0.35f);
+    void setDynamicInterference(float level, int closestAnimIdx = -1);
+    float getDynamicInterference() const { return dynamicInterference_; }
     bool isBlackedOut() const { return blackoutTimer_ > 0.f; }
     float getBlackoutTimer() const { return blackoutTimer_; }
+    float getAnimatedYaw() const;
 
     void toggleFlashlight();
     void setFlashlight(bool on);
@@ -68,16 +73,26 @@ public:
                        bool chicaInKitchen,
                        bool chicaReturning,
                        int chicaCamIdx,
-                       BonnieStage bonnieStage) const;
+                       BonnieStage bonnieStage,
+                       bool leftDoorClosed,
+                       bool rightDoorClosed) const;
 
 private:
     bool open_ = false;
     bool flashlightOn_ = false;
     CamId currentCam_ = CamId::CAM_1A;
     float switchStaticTimer_ = 0.f;
+    float interferenceTimer_ = 0.f;
+    float dynamicInterference_ = 0.f;
+    float targetDynamicInterference_ = 0.f;
+    int dynamicInterfAnimIdx_ = -1;
+    float dynamicGlitchTimer_ = 0.f;
+    float dynamicGlitchCooldown_ = 1.2f;
+    float panPhase_ = 0.f;
     float staticScroll_ = 0.f;
     float recBlink_ = 0.f;
     float flashPulse_ = 0.f;
+    float shockFlashTimer_ = 0.f;
     float blackoutTimer_ = 0.f;
 
     sf::Texture staticTex_;

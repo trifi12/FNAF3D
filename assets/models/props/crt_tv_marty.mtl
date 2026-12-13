@@ -1,0 +1,10 @@
+newmtl spons_m16
+Kd 0.3741 0.3741 0.3741
+
+newmtl spons_m17
+Kd 0.1918 0.1918 0.1918
+
+newmtl spons_m18
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/spons_img0.png
+

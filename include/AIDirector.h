@@ -89,9 +89,12 @@ public:
     int getLastEscalator() const { return lastMajorEventIdx_; }
 
     static NightAIConfig buildNightConfig(int night, const std::array<int, 4>* customLevels = nullptr);
+    static int getHourlyAIBoost(int night, int animIdx, int currentHour);
 
 private:
     NightAIConfig config_{};
+    std::array<int, 4> baseAiLevels_{};
+    int lastAppliedHour_ = 0;
     std::array<MovementSlot, 4> slots_{};
     std::mt19937 rng_;
     bool useDebugSeed_ = false;
@@ -116,6 +119,7 @@ private:
 
     float randomRange(float lo, float hi);
     void configureSlotBounds(int idx);
+    void applyHourlyEscalation(int currentHour);
 };
 
 } // namespace fnn

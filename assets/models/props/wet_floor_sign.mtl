@@ -1,0 +1,4 @@
+newmtl wetfloor_m0
+Kd 0.9600 0.9600 0.9600
+map_Kd textures/wetfloor_img0.jpg
+

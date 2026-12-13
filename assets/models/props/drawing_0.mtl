@@ -1,0 +1,4 @@
+newmtl draw_m0
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/draw_img0.png
+

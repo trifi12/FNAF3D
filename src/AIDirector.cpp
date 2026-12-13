@@ -45,26 +45,26 @@ NightAIConfig AIDirector::buildNightConfig(int night, const std::array<int, 4>* 
     int n = std::clamp(night, 1, 6);
     switch (n) {
         case 1:
-            // Night 1 — Learning Night: Bonnie wakes at 1 AM, Chica at 2 AM, Freddy late at 3 AM (mild), Foxy inactive
-            cfg.aiLevels       = {2, 3, 2, 0};
-            cfg.activationHour = {3, 1, 2, 99};
+            // Night 1 — Learning Night: Freddy INACTIVE (0 all night), Bonnie 3->6, Chica 2->4, Foxy 0
+            cfg.aiLevels       = {0, 3, 2, 0};
+            cfg.activationHour = {99, 1, 2, 99};
             cfg.maxSimultaneousThreats = 1;
             cfg.cooldownScale = 1.48f;
             cfg.opportunityScale = 0.58f;
             cfg.antiSyncWindowSec = 9.0f;
             break;
         case 2:
-            // Night 2 — Introduction of Pressure: Bonnie & Chica active, Freddy late, Foxy minimal late activity
-            cfg.aiLevels       = {5, 6, 5, 2};
-            cfg.activationHour = {2, 0, 1, 3};
+            // Night 2 — Introduction of Pressure: Freddy INACTIVE (0 all night; wakes on Night 3!), Bonnie 5->8, Chica 4->7, Foxy 2->4
+            cfg.aiLevels       = {0, 5, 4, 2};
+            cfg.activationHour = {99, 0, 1, 3};
             cfg.maxSimultaneousThreats = 2;
             cfg.cooldownScale = 1.18f;
             cfg.opportunityScale = 0.76f;
             cfg.antiSyncWindowSec = 7.2f;
             break;
         case 3:
-            // Night 3 — Multiple Threats: All 4 active with staggered activation
-            cfg.aiLevels       = {9, 9, 8, 8};
+            // Night 3 — Multiple Threats (escalates at 2/3/4 AM up to 11/12/11/10)
+            cfg.aiLevels       = {7, 8, 7, 6};
             cfg.activationHour = {1, 0, 0, 1};
             cfg.maxSimultaneousThreats = 2;
             cfg.cooldownScale = 1.00f;
@@ -72,8 +72,8 @@ NightAIConfig AIDirector::buildNightConfig(int night, const std::array<int, 4>* 
             cfg.antiSyncWindowSec = 5.6f;
             break;
         case 4:
-            // Night 4 — High Pressure: All 4 active early, shorter cooldowns, cross-pressure allowed
-            cfg.aiLevels       = {13, 13, 12, 12};
+            // Night 4 — High Pressure (escalates at 2/3/4 AM up to 16/15/15/15)
+            cfg.aiLevels       = {10, 11, 10, 10};
             cfg.activationHour = {0, 0, 0, 0};
             cfg.maxSimultaneousThreats = 3;
             cfg.cooldownScale = 0.87f;
@@ -81,8 +81,8 @@ NightAIConfig AIDirector::buildNightConfig(int night, const std::array<int, 4>* 
             cfg.antiSyncWindowSec = 4.4f;
             break;
         case 5:
-            // Night 5 — Extreme Difficulty: High agency, fast reactions, still fair via threat budget
-            cfg.aiLevels       = {16, 16, 16, 16};
+            // Night 5 — Extreme Difficulty (escalates at 2/3/4 AM up to 19/19/19/19)
+            cfg.aiLevels       = {13, 14, 13, 13};
             cfg.activationHour = {0, 0, 0, 0};
             cfg.maxSimultaneousThreats = 3;
             cfg.cooldownScale = 0.78f;
@@ -90,8 +90,8 @@ NightAIConfig AIDirector::buildNightConfig(int night, const std::array<int, 4>* 
             cfg.antiSyncWindowSec = 3.5f;
             break;
         default:
-            // Night 6 — Final Challenge: Maximum standard difficulty with controlled unpredictability
-            cfg.aiLevels       = {19, 19, 19, 19};
+            // Night 6 — Final Challenge (escalates at 2 AM -> 18/19/18/18, 3 AM -> 20/20/20/20)
+            cfg.aiLevels       = {16, 17, 16, 16};
             cfg.activationHour = {0, 0, 0, 0};
             cfg.maxSimultaneousThreats = 3;
             cfg.cooldownScale = 0.72f;
@@ -100,6 +100,67 @@ NightAIConfig AIDirector::buildNightConfig(int night, const std::array<int, 4>* 
             break;
     }
     return cfg;
+}
+
+int AIDirector::getHourlyAIBoost(int night, int animIdx, int currentHour) {
+    if (animIdx < 0 || animIdx >= 4) return 0;
+    int h = std::clamp(currentHour, 0, 5);
+    int n = std::clamp(night, 1, 6);
+    int boost = 0;
+    switch (n) {
+        case 1:
+            if (animIdx == 1) { if (h >= 2) boost += 1; if (h >= 3) boost += 1; if (h >= 4) boost += 1; }      // Bonnie: 3 -> 4 -> 5 -> 6
+            else if (animIdx == 2) { if (h >= 3) boost += 1; if (h >= 4) boost += 1; }                         // Chica: 2 -> 3 -> 4
+            break;
+        case 2:
+            if (animIdx == 1) { if (h >= 2) boost += 1; if (h >= 3) boost += 1; if (h >= 4) boost += 1; }      // Bonnie: 5 -> 6 -> 7 -> 8
+            else if (animIdx == 2) { if (h >= 2) boost += 1; if (h >= 3) boost += 1; if (h >= 4) boost += 1; } // Chica: 4 -> 5 -> 6 -> 7
+            else if (animIdx == 3) { if (h >= 4) boost += 2; }                                                  // Foxy: 2 -> 4
+            break;
+        case 3:
+            if (animIdx == 0) { if (h >= 2) boost += 1; if (h >= 3) boost += 2; if (h >= 4) boost += 1; } // Freddy: 7 -> 8 -> 10 -> 11
+            else if (animIdx == 1) { if (h >= 2) boost += 1; if (h >= 3) boost += 1; if (h >= 4) boost += 2; } // Bonnie: 8 -> 9 -> 10 -> 12
+            else if (animIdx == 2) { if (h >= 2) boost += 1; if (h >= 3) boost += 1; if (h >= 4) boost += 2; } // Chica: 7 -> 8 -> 9 -> 11
+            else if (animIdx == 3) { if (h >= 2) boost += 1; if (h >= 3) boost += 2; if (h >= 4) boost += 1; } // Foxy: 6 -> 7 -> 9 -> 10
+            break;
+        case 4:
+            if (animIdx == 0) { if (h >= 2) boost += 2; if (h >= 3) boost += 2; if (h >= 4) boost += 2; } // Freddy: 10 -> 12 -> 14 -> 16
+            else if (animIdx == 1) { if (h >= 2) boost += 1; if (h >= 3) boost += 2; if (h >= 4) boost += 1; } // Bonnie: 11 -> 12 -> 14 -> 15
+            else if (animIdx == 2) { if (h >= 2) boost += 1; if (h >= 3) boost += 2; if (h >= 4) boost += 2; } // Chica: 10 -> 11 -> 13 -> 15
+            else if (animIdx == 3) { if (h >= 2) boost += 1; if (h >= 3) boost += 2; if (h >= 4) boost += 2; } // Foxy: 10 -> 11 -> 13 -> 15
+            break;
+        case 5:
+            if (animIdx == 0) { if (h >= 2) boost += 2; if (h >= 3) boost += 2; if (h >= 4) boost += 2; } // Freddy: 13 -> 15 -> 17 -> 19
+            else if (animIdx == 1) { if (h >= 2) boost += 2; if (h >= 3) boost += 2; if (h >= 4) boost += 1; } // Bonnie: 14 -> 16 -> 18 -> 19
+            else if (animIdx == 2) { if (h >= 2) boost += 2; if (h >= 3) boost += 2; if (h >= 4) boost += 2; } // Chica: 13 -> 15 -> 17 -> 19
+            else if (animIdx == 3) { if (h >= 2) boost += 2; if (h >= 3) boost += 2; if (h >= 4) boost += 2; } // Foxy: 13 -> 15 -> 17 -> 19
+            break;
+        default:
+            // Night 6: +2 at 2 AM, +4 at 3 AM (reaches full 20/20/20/20 from 3 AM onward)
+            if (h >= 2) boost += 2;
+            if (h >= 3) boost += 2;
+            break;
+    }
+    return boost;
+}
+
+void AIDirector::applyHourlyEscalation(int currentHour) {
+    if (isCustom_) return; // Custom Night strictly preserves player-chosen AI 0..20
+    int h = std::clamp(currentHour, 0, 5);
+    if (h == lastAppliedHour_) return;
+    lastAppliedHour_ = h;
+    for (int i = 0; i < 4; ++i) {
+        size_t idx = static_cast<size_t>(i);
+        if (baseAiLevels_[idx] <= 0) {
+            config_.aiLevels[idx] = 0;
+            continue;
+        }
+        int boosted = std::clamp(baseAiLevels_[idx] + getHourlyAIBoost(currentNight_, i, h), 0, 20);
+        if (config_.aiLevels[idx] != boosted) {
+            config_.aiLevels[idx] = boosted;
+            configureSlotBounds(i);
+        }
+    }
 }
 
 float AIDirector::randomRange(float lo, float hi) {
@@ -147,6 +208,8 @@ void AIDirector::resetForNight(int night, const std::array<int, 4>* customLevels
     }
 
     config_ = buildNightConfig(currentNight_, customLevels);
+    baseAiLevels_ = config_.aiLevels;
+    lastAppliedHour_ = 0;
     globalStaggerTimer_ = 0.f;
     lastMajorEventIdx_ = -1;
 
@@ -200,6 +263,7 @@ void AIDirector::update(float dt,
                         bool playerCrouching,
                         bool cameraOpen) {
     (void)cameraOpen;
+    applyHourlyEscalation(currentHour);
     if (globalStaggerTimer_ > 0.f) {
         globalStaggerTimer_ = std::max(0.f, globalStaggerTimer_ - dt);
     }

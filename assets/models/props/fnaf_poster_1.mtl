@@ -1,0 +1,4 @@
+newmtl piz_m30
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/piz_img22.jpg
+

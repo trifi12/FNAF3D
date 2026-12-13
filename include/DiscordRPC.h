@@ -33,6 +33,7 @@ private:
     bool handshakeReady_ = false;
     bool dirty_ = false;
     float reconnectCooldown_ = 0.f;
+    float handshakeWaitSec_ = 0.f;
     std::int64_t sessionStartEpoch_ = 0;
     std::uint64_t nonceCounter_ = 1;
 

@@ -1,0 +1,10 @@
+newmtl party_m26
+Kd 0.0500 0.0500 0.0500
+
+newmtl party_m27
+Kd 0.9036 0.0500 0.5938
+
+newmtl party_m28
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/party_img4.png
+

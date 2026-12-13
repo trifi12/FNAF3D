@@ -1,0 +1,4 @@
+newmtl cove_m4
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/cove_img12.png
+

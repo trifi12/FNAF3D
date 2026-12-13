@@ -1,7 +1,10 @@
 build/
+build-ios/
+dist-ios/
 *.o
 *.exe
-!assets/models/*.obj
+*.ipa
+!assets/models/**/*.obj
 FiveNightsAtNightmares
 crash_log.txt
 savegame.dat
@@ -10,3 +13,5 @@ savegame.dat
 .DS_Store
 save_progress.dat
 save_settings.dat
+save_graphics.dat
+save_audio.dat

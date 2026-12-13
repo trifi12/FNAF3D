@@ -1,0 +1,8 @@
+newmtl tree_2_branches_010
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/tree_img3.png
+
+newmtl tree_3_leaves_010
+Kd 1.0000 1.0000 1.0000
+map_Kd textures/tree_img5.png
+

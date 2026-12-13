@@ -1,0 +1,4 @@
+newmtl fridge_body
+Kd 0.9200 0.9500 0.9800
+map_Kd textures/fridge_steel.png
+
