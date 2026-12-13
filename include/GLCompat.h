@@ -2,25 +2,12 @@
 
 #include "Platform.h"
 
-#if defined(FNN_IOS)
-    #ifndef GLES_SILENCE_DEPRECATION
-        #define GLES_SILENCE_DEPRECATION 1
-    #endif
-    #include <OpenGLES/ES1/gl.h>
-    #include <OpenGLES/ES1/glext.h>
-    #define FNN_GL_API
-#else
-    #ifdef _WIN32
-        #ifndef NOMINMAX
-            #define NOMINMAX
-        #endif
-        #include <windows.h>
-        #define FNN_GL_API APIENTRY
-    #else
-        #define FNN_GL_API
-    #endif
-    #include <GL/gl.h>
+#ifndef GLES_SILENCE_DEPRECATION
+    #define GLES_SILENCE_DEPRECATION 1
 #endif
+#include <OpenGLES/ES1/gl.h>
+#include <OpenGLES/ES1/glext.h>
+#define FNN_GL_API
 
 #include <cmath>
 #include <cstdint>
@@ -36,40 +23,20 @@ inline void color4f(float r, float g, float b, float a) {
 }
 
 inline void frustum(float left, float right, float bottom, float top, float nearVal, float farVal) {
-#if defined(FNN_IOS)
     glFrustumf(left, right, bottom, top, nearVal, farVal);
-#else
-    glFrustum(static_cast<double>(left), static_cast<double>(right),
-              static_cast<double>(bottom), static_cast<double>(top),
-              static_cast<double>(nearVal), static_cast<double>(farVal));
-#endif
 }
 
 inline void clearDepth(float d) {
-#if defined(FNN_IOS)
     glClearDepthf(d);
-#else
-    glClearDepth(static_cast<double>(d));
-#endif
 }
 
 inline void depthRange(float nearVal, float farVal) {
-#if defined(FNN_IOS)
     glDepthRangef(nearVal, farVal);
-#else
-    glDepthRange(static_cast<double>(nearVal), static_cast<double>(farVal));
-#endif
 }
 
 inline void clipPlane0(float a, float b, float c, float d) {
-#if defined(FNN_IOS)
     const GLfloat eq[4] = {a, b, c, d};
     glClipPlanef(GL_CLIP_PLANE0, eq);
-#else
-    const GLdouble eq[4] = {static_cast<double>(a), static_cast<double>(b),
-                            static_cast<double>(c), static_cast<double>(d)};
-    glClipPlane(GL_CLIP_PLANE0, eq);
-#endif
 }
 
 inline void setPerspective(float fovDeg, float aspect, float nearZ, float farZ) {
@@ -79,7 +46,6 @@ inline void setPerspective(float fovDeg, float aspect, float nearZ, float farZ) 
     frustum(-right, right, -top, top, nearZ, farZ);
 }
 
-// Universal GLES1 + Desktop GL helper: draw a textured quad as 2 triangles via glDrawArrays
 inline void drawTexturedQuad(float nx, float ny, float nz,
                              float x0, float y0, float z0, float u0, float v0,
                              float x1, float y1, float z1, float u1, float v1,
@@ -110,7 +76,6 @@ inline void drawTexturedQuad(float nx, float ny, float nz,
     glDisableClientState(GL_VERTEX_ARRAY);
 }
 
-// Universal GLES1 + Desktop GL helper: draw an untextured solid quad as 2 triangles via glDrawArrays
 inline void drawSolidQuad(float nx, float ny, float nz,
                           float x0, float y0, float z0,
                           float x1, float y1, float z1,
@@ -135,7 +100,6 @@ inline void drawSolidQuad(float nx, float ny, float nz,
     glDisableClientState(GL_VERTEX_ARRAY);
 }
 
-// Universal GLES1 + Desktop GL helper: draw an untextured axis-aligned box via glDrawArrays
 inline void drawSolidBox(float x, float y, float z, float sx, float sy, float sz) {
     const float x2 = x + sx, y2 = y + sy, z2 = z + sz;
     drawSolidQuad(0.f, 0.f,  1.f, x,  y,  z2, x2, y,  z2, x2, y2, z2, x,  y2, z2);
@@ -146,7 +110,6 @@ inline void drawSolidBox(float x, float y, float z, float sx, float sy, float sz
     drawSolidQuad(0.f, -1.f, 0.f, x,  y,  z,  x2, y,  z,  x2, y,  z2, x,  y,  z2);
 }
 
-// Universal GLES1 + Desktop GL helper: draw a textured axis-aligned box via glDrawArrays
 inline void drawTexturedBox(float x, float y, float z, float sx, float sy, float sz,
                             float uScale = 1.f, float vScale = 1.f) {
     const float x2 = x + sx, y2 = y + sy, z2 = z + sz;
@@ -161,7 +124,6 @@ inline void drawTexturedBox(float x, float y, float z, float sx, float sy, float
     drawTexturedQuad(0.f, -1.f, 0.f, x,  y,  z,  0.f, uz,  x2, y,  z,  ux, uz,  x2, y,  z2, ux, 0.f, x,  y,  z2, 0.f, 0.f);
 }
 
-// Universal GLES1 + Desktop GL helper: draw an untextured billboard/disc (for glowing eyes, dust motes, spotlights)
 inline void drawSolidSphereApprox(float radius, int slices = 10, int stacks = 7) {
     constexpr float kPiL = 3.14159265358979323846f;
     float verts[10 * 7 * 6 * 3];

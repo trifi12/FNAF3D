@@ -2,7 +2,6 @@
 
 #include "Animatronics.h"
 #include "AudioManager.h"
-#include "DiscordRPC.h"
 #include "CameraSystem.h"
 #include "ObjModel.h"
 #include "ShaderProgram.h"
@@ -121,7 +120,6 @@ private:
     bool fontLoaded_ = false;
     bool monoLoaded_ = false;
     sf::Texture menuBgTex_;
-    DiscordRPC discordRpc_;
     int fpsValue_ = 0;
     float fpsAccum_ = 0.f;
     int fpsFrames_ = 0;
@@ -442,7 +440,6 @@ private:
     void renderSplash();
     void renderMainMenu();
     void renderChapters();
-    void syncDiscordPresence();
     void renderPreNightIntro();
     void renderNightIntro();
     void renderSettings();

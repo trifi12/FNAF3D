@@ -361,9 +361,7 @@ Game::Game()
         customPresetRects_[i] = sf::FloatRect({96.f + static_cast<float>(i) * 220.f, 84.f}, {208.f, 40.f});
     }
 
-    syncDiscordPresence();
-    discordRpc_.init();
-    discordRpc_.tick(0.016f);
+    // Audio & Models ready for iOS
     logStage("Game::ready");
     screen_ = Screen::Splash;
     splashTimer_ = kSplashDuration;
@@ -606,81 +604,33 @@ void Game::applyDisplayMode(DisplayMode mode) {
     displayMode_ = mode;
     sf::ContextSettings ctx;
     ctx.depthBits = 24;
-    ctx.stencilBits = 8; // Hardware depth24+stencil8 on both Desktop & iOS (required for real-time Restrooms Mirror)
-    ctx.antiAliasingLevel = Platform::isIOS() ? 0 : 4;
+    ctx.stencilBits = 8; // Hardware depth24+stencil8 on iOS (required for real-time Restrooms Mirror)
+    ctx.antiAliasingLevel = 0;
 
-#if defined(FNN_IOS)
-    {
-        auto desktop = sf::VideoMode::getDesktopMode();
-        auto bestMode = desktop;
-        const auto modes = sf::VideoMode::getFullscreenModes();
-        for (const auto& m : modes) {
-            if (static_cast<std::uint64_t>(m.size.x) * m.size.y >
-                static_cast<std::uint64_t>(bestMode.size.x) * bestMode.size.y) {
-                bestMode = m;
-            }
+    auto desktop = sf::VideoMode::getDesktopMode();
+    auto bestMode = desktop;
+    const auto modes = sf::VideoMode::getFullscreenModes();
+    for (const auto& m : modes) {
+        if (static_cast<std::uint64_t>(m.size.x) * m.size.y >
+            static_cast<std::uint64_t>(bestMode.size.x) * bestMode.size.y) {
+            bestMode = m;
         }
-        if (bestMode.size.x < bestMode.size.y) {
-            std::swap(bestMode.size.x, bestMode.size.y);
-        }
-        window_.create(bestMode, "FIVE NIGHTS AT NIGHTMARES", sf::Style::None, sf::State::Fullscreen, ctx);
     }
-#else
-    if (mode == DisplayMode::Windowed) {
-        window_.create(sf::VideoMode({1280u, 720u}), "FIVE NIGHTS AT NIGHTMARES", sf::Style::Default, sf::State::Windowed, ctx);
-    } else if (mode == DisplayMode::WindowedFullscreen) {
-        auto desktop = sf::VideoMode::getDesktopMode();
-        window_.create(desktop, "FIVE NIGHTS AT NIGHTMARES", sf::Style::None, sf::State::Windowed, ctx);
-        window_.setPosition({0, 0});
-    } else {
-        auto desktop = sf::VideoMode::getDesktopMode();
-        window_.create(desktop, "FIVE NIGHTS AT NIGHTMARES", sf::Style::Default, sf::State::Fullscreen, ctx);
+    if (bestMode.size.x < bestMode.size.y) {
+        std::swap(bestMode.size.x, bestMode.size.y);
     }
-#endif
+    window_.create(bestMode, "FIVE NIGHTS AT NIGHTMARES", sf::Style::None, sf::State::Fullscreen, ctx);
 
     ObjModel::bumpContextEpoch();
     WorldMap::bumpContextEpoch();
     ShaderProgram::bumpContextEpoch();
     applyAnisotropySettings();
-#if defined(_WIN32) && !defined(FNN_IOS)
-    {
-        HWND hwnd = static_cast<HWND>(window_.getNativeHandle());
-        HINSTANCE hInst = GetModuleHandleW(nullptr);
-        if (hwnd != nullptr && hInst != nullptr) {
-            // Temporarily hide so Windows 11 Taskbar registers the window AFTER both Class & Window icons are bound
-            ShowWindow(hwnd, SW_HIDE);
-            // Load crisp high-DPI icons directly from embedded IDI_ICON1 (resource ID 1)
-            HICON hBig = static_cast<HICON>(LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, 48, 48, LR_DEFAULTCOLOR | LR_SHARED));
-            if (hBig == nullptr) {
-                hBig = static_cast<HICON>(LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR | LR_SHARED));
-            }
-            HICON hSmall = static_cast<HICON>(LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR | LR_SHARED));
-            if (hBig != nullptr) {
-                SetClassLongPtrW(hwnd, GCLP_HICON, reinterpret_cast<LONG_PTR>(hBig));
-                SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hBig));
-            }
-            if (hSmall != nullptr) {
-                SetClassLongPtrW(hwnd, GCLP_HICONSM, reinterpret_cast<LONG_PTR>(hSmall));
-                SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmall));
-            }
-            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-            ShowWindow(hwnd, SW_SHOW);
-            SetForegroundWindow(hwnd);
-        }
-    }
-#elif !defined(FNN_IOS)
-    {
-        sf::Image appIcon;
-        if (appIcon.loadFromFile(Platform::assetPath("assets/textures/app_icon.png"))) window_.setIcon(appIcon);
-    }
-#endif
     applySyncSettings();
     window_.setKeyRepeatEnabled(false);
     Platform::configureNativeWindow();
     setupViewport();
     updateSafeAreaTouchLayout();
-    setMouseLocked(screen_ == Screen::Playing && !cameras_.isOpen() && mouseLocked_);
+    setMouseLocked(false);
 }
 
 sf::Vector2u Game::getDrawableSize() const {
@@ -1282,11 +1232,8 @@ void Game::run() {
         float dt = std::min(0.05f, rawDt);
         processEvents();
         update(dt);
-        syncDiscordPresence();
-        discordRpc_.tick(dt);
         render();
     }
-    discordRpc_.shutdown();
 }
 
 bool Game::isMenuItemLocked(int idx) const {
@@ -6747,7 +6694,7 @@ void Game::renderChapters() {
         bool playable;
     };
     std::string ch1Status = night5Completed_ ? "COMPLETED" : "AVAILABLE";
-    std::string ch1Footer = "NIGHT " + std::to_string(std::min(5, highestUnlockedNight_)) + " / 5  |  CLICK TO PLAY";
+    std::string ch1Footer = "NIGHT " + std::to_string(std::min(5, highestUnlockedNight_)) + " / 5  |  TAP TO PLAY";
     const std::array<ChapterCardInfo, 3> cards = {{
         {"CHAPTER 01", "THE PIZZERIA", ch1Status.c_str(), "SECTOR A // ABANDONED DINER",
          "Survive five nights inside the shuttered\npizzeria. Monitor CCTV, conserve power,\nand survive when the animatronics glitch\nand force your escape through the vents.",
@@ -6942,11 +6889,11 @@ void Game::renderExtras() {
     backBtn.setOutlineThickness(1.5f);
     backBtn.setOutlineColor(sf::Color(86, 98, 116));
     window_.draw(backBtn);
-    sf::Text backLbl(monoFont_, "[ESC] BACK", 14);
+    sf::Text backLbl = makeCrispText(monoFont_, "BACK", 16);
     backLbl.setFillColor(sf::Color(218, 226, 236));
-    sf::FloatRect bb = backLbl.getLocalBounds();
-    backLbl.setPosition({extrasBackRect_.position.x + (extrasBackRect_.size.x - bb.size.x) * 0.5f - bb.position.x,
-                         extrasBackRect_.position.y + 9.f});
+    sf::FloatRect bb = backLbl.getGlobalBounds();
+    backLbl.setPosition({extrasBackRect_.position.x + (extrasBackRect_.size.x - bb.size.x) * 0.5f,
+                         extrasBackRect_.position.y + (extrasBackRect_.size.y - bb.size.y) * 0.5f - 2.f});
     window_.draw(backLbl);
 
     // 5 Character Tabs
@@ -7085,10 +7032,10 @@ void Game::renderExtras() {
         t.setPosition({r.position.x + 12.f, r.position.y + 10.f});
         window_.draw(t);
     };
-    drawCtrl(extrasPoseRect_,  std::string("[P] POSE: ") + poseLabels[extrasPoseMode_]);
-    drawCtrl(extrasLightRect_, std::string("[L] LIGHT: ") + lightLabels[extrasLightMode_]);
+    drawCtrl(extrasPoseRect_,  std::string("POSE: ") + poseLabels[extrasPoseMode_]);
+    drawCtrl(extrasLightRect_, std::string("LIGHT: ") + lightLabels[extrasLightMode_]);
 
-    sf::Text dragHint(monoFont_, "DRAG MODEL OR [A / D] TO ROTATE 360 DEG", 12);
+    sf::Text dragHint = makeCrispText(monoFont_, "DRAG MODEL TO ROTATE 360 DEG", 13);
     dragHint.setFillColor(sf::Color(125, 136, 154));
     dragHint.setPosition({64.f, 646.f});
     window_.draw(dragHint);
@@ -7119,16 +7066,16 @@ void Game::renderExtras() {
          "Lurks inside Backstage (CAM 5), progressing through 4 increasingly\nhostile postures toward the surveillance lens.",
          "> Stage 1-3: Dormant -> Awareness -> Threatening advance.",
          "> Stage 4 Warning: Flashlight flickers & CAM 5 flashes warning (!).",
-         "> Press [X] Shock ONLY at Stage 4. Early shock triggers instant attack."},
+         "> Tap SHOCK BONNIE ONLY at Stage 4. Early shock triggers instant attack."},
         {"UNIT-03 // NIGHTMARE CHICA", "CLASS-A // SHUTDOWN & MUSIC BOX",
          "Remains powered down in the Kitchen corner until activated. Awakens\nin 5 smooth phases and roams freely when Music Box drains.",
-         "> Wind Music Box on CAM 6 [R] or trigger [V] Reverse Recall.",
+         "> Hold WIND MUSIC BOX on CAM 6 or tap REVERSE MUSIC BOX.",
          "> If illuminated while roaming, turn flashlight OFF within 2.0s.",
          "> Never rely on Right Door against Chica (deploys Nightmare Cupcake)."},
         {"UNIT-04 // NIGHTMARE FOXY", "CLASS-S // PIRATE COVE INTERCEPT",
          "Stalks behind solid Pirate Cove curtains (CAM 1C) across 4 expressive\nstages before sprinting full-speed down West Hall.",
          "> Stage 1-4: Hidden -> Observing -> Pulling Curtains -> Coiled Lunge.",
-         "> Close Left Door [E] before arrival to force a retreat.",
+         "> Tap DOOR at Left Door panel before arrival to force a retreat.",
          "> If inside Office, shine flashlight 3.0s to repel (costs 25% power)."},
         {"UNIT-05 // NIGHTMARE CUPCAKE", "CLASS-B // SECONDARY OFFICE HAZARD",
          "Deployed automatically if the Right Blast Door is shut to block\nNightmare Chica during pursuit or active roaming.",
@@ -7223,7 +7170,7 @@ void Game::renderExtras() {
         n6Btn.setOutlineColor(extrasNight6Hover_ ? sf::Color(255, 104, 112) : sf::Color(196, 46, 54));
         window_.draw(n6Btn);
 
-        sf::Text n6Top = makeCrispText(monoFont_, "CHAPTER 1 BONUS SHIFT // [6] OR CLICK TO LAUNCH", 11);
+        sf::Text n6Top = makeCrispText(monoFont_, "CHAPTER 1 BONUS SHIFT // TAP TO LAUNCH", 11);
         n6Top.setFillColor(sf::Color(245, 178, 62));
         n6Top.setPosition({extrasNight6Rect_.position.x + 18.f, extrasNight6Rect_.position.y + 8.f});
         window_.draw(n6Top);
@@ -7449,151 +7396,6 @@ void Game::renderPreNightIntro() {
         drawCrtOverlay(28, 130);
         return;
     }
-
-    sf::Text hdrTag(monoFont_, "SHIFT_BRIEFING // FIELD OPERATOR CONTROLS", 12);
-    hdrTag.setFillColor(sf::Color(225, 92, 98));
-    hdrTag.setPosition({92.f, 24.f});
-    window_.draw(hdrTag);
-
-    sf::RectangleShape topRule({1096.f, 1.f});
-    topRule.setPosition({92.f, 46.f});
-    topRule.setFillColor(sf::Color(44, 52, 66));
-    window_.draw(topRule);
-
-    sf::RectangleShape ctrlPanel({1096.f, 304.f});
-    ctrlPanel.setPosition({92.f, 58.f});
-    ctrlPanel.setFillColor(sf::Color(11, 13, 18, 238));
-    ctrlPanel.setOutlineThickness(1.2f);
-    ctrlPanel.setOutlineColor(sf::Color(46, 54, 70));
-    window_.draw(ctrlPanel);
-
-    const std::array<std::pair<std::string, std::string>, 6> leftCol = {{
-        {"W A S D",  "Move through facility"},
-        {"SHIFT",    "Sprint (drains stamina)"},
-        {"C / CTRL", "Crouch & stay hidden"},
-        {"E",        "Doors / Pick up Battery & Fuse"},
-        {"F",        "Flashlight ON / OFF"},
-        {"MOUSE",    "Look around (360 deg)"}
-    }};
-    const std::array<std::pair<std::string, std::string>, 6> rightCol = {{
-        {"SPACE",    "Open / Close CCTV Monitor"},
-        {"X",        "Shock Bonnie (CAM 5 Stage 4)"},
-        {"R / V",    "Wind / Reverse Music Box (CAM 6)"},
-        {"1-9, 0",   "Switch Cameras (CAM 1A-11)"},
-        {"L / TAB",  "Lock / Unlock Mouse Aim"},
-        {"ESC",      "Pause Shift / Return to Menu"}
-    }};
-
-    auto drawCtrlRow = [&](float x, float y, const std::string& keyStr, const std::string& desc) {
-        sf::RectangleShape cap({96.f, 30.f});
-        cap.setPosition({x, y});
-        cap.setFillColor(sf::Color(22, 26, 36));
-        cap.setOutlineThickness(1.2f);
-        cap.setOutlineColor(sf::Color(168, 118, 38));
-        window_.draw(cap);
-
-        sf::Text kt(monoFont_, keyStr, 12);
-        kt.setFillColor(sf::Color(248, 195, 78));
-        sf::FloatRect kb = kt.getLocalBounds();
-        kt.setPosition({x + (96.f - kb.size.x) * 0.5f - kb.position.x, y + 7.f});
-        window_.draw(kt);
-
-        sf::Text dt(monoFont_, desc, 16);
-        dt.setFillColor(sf::Color(218, 226, 238));
-        dt.setPosition({x + 114.f, y + 5.f});
-        window_.draw(dt);
-    };
-
-    for (size_t i = 0; i < leftCol.size(); ++i) {
-        drawCtrlRow(122.f, 82.f + static_cast<float>(i) * 44.f, leftCol[i].first, leftCol[i].second);
-    }
-    for (size_t i = 0; i < rightCol.size(); ++i) {
-        drawCtrlRow(656.f, 82.f + static_cast<float>(i) * 44.f, rightCol[i].first, rightCol[i].second);
-    }
-
-    const float kx = 345.f;
-    const float ky = 414.f;
-    sf::RectangleShape kbFrame({556.f, 232.f});
-    kbFrame.setPosition({kx - 16.f, ky - 16.f});
-    kbFrame.setFillColor(sf::Color(12, 14, 20));
-    kbFrame.setOutlineThickness(1.5f);
-    kbFrame.setOutlineColor(sf::Color(58, 68, 86));
-    window_.draw(kbFrame);
-
-    auto drawKey = [&](float x, float y, float w, float h, const std::string& label, bool active) {
-        sf::RectangleShape key({w, h});
-        key.setPosition({x, y});
-        key.setFillColor(active ? sf::Color(196, 138, 36) : sf::Color(22, 26, 34));
-        key.setOutlineThickness(1.2f);
-        key.setOutlineColor(active ? sf::Color(250, 212, 112) : sf::Color(62, 70, 86));
-        window_.draw(key);
-
-        sf::Text kt(monoFont_, label, label.size() > 2 ? 10u : 13u);
-        kt.setFillColor(active ? sf::Color(14, 12, 8) : sf::Color(168, 178, 194));
-        sf::FloatRect kb = kt.getLocalBounds();
-        kt.setPosition({x + (w - kb.size.x) * 0.5f - kb.position.x, y + (h - kb.size.y) * 0.5f - kb.position.y});
-        window_.draw(kt);
-    };
-
-    drawKey(kx, ky, 46.f, 34.f, "ESC", true);
-    for (int i = 1; i <= 9; ++i) {
-        drawKey(kx + 54.f + static_cast<float>(i - 1) * 40.f, ky, 34.f, 34.f, std::to_string(i), true);
-    }
-    drawKey(kx + 414.f, ky, 34.f, 34.f, "0", true);
-    drawKey(kx + 454.f, ky, 68.f, 34.f, "BKSP", false);
-
-    drawKey(kx, ky + 42.f, 52.f, 36.f, "TAB", true);
-    const std::array<std::pair<std::string, bool>, 10> r1 = {{
-        {"Q", false}, {"W", true}, {"E", true}, {"R", true}, {"T", false},
-        {"Y", false}, {"U", false}, {"I", false}, {"O", false}, {"P", false}
-    }};
-    for (size_t i = 0; i < r1.size(); ++i) {
-        drawKey(kx + 58.f + static_cast<float>(i) * 42.f, ky + 42.f, 36.f, 36.f, r1[i].first, r1[i].second);
-    }
-
-    drawKey(kx, ky + 84.f, 64.f, 36.f, "CAPS", false);
-    const std::array<std::pair<std::string, bool>, 9> r2 = {{
-        {"A", true}, {"S", true}, {"D", true}, {"F", true}, {"G", false},
-        {"H", false}, {"J", false}, {"K", false}, {"L", true}
-    }};
-    for (size_t i = 0; i < r2.size(); ++i) {
-        drawKey(kx + 70.f + static_cast<float>(i) * 42.f, ky + 84.f, 36.f, 36.f, r2[i].first, r2[i].second);
-    }
-
-    drawKey(kx, ky + 126.f, 82.f, 36.f, "SHIFT", true);
-    const std::array<std::pair<std::string, bool>, 7> r3 = {{
-        {"Z", false}, {"X", true}, {"C", true}, {"V", true}, {"B", false}, {"N", false}, {"M", false}
-    }};
-    for (size_t i = 0; i < r3.size(); ++i) {
-        drawKey(kx + 88.f + static_cast<float>(i) * 42.f, ky + 126.f, 36.f, 36.f, r3[i].first, r3[i].second);
-    }
-
-    drawKey(kx, ky + 168.f, 58.f, 34.f, "CTRL", true);
-    drawKey(kx + 64.f, ky + 168.f, 48.f, 34.f, "ALT", false);
-    drawKey(kx + 118.f, ky + 168.f, 250.f, 34.f, "SPACE", true);
-
-    sf::RectangleShape goBtn(introGoRect_.size);
-    goBtn.setPosition(introGoRect_.position);
-    goBtn.setFillColor(sf::Color(22, 78, 52));
-    goBtn.setOutlineThickness(2.f);
-    goBtn.setOutlineColor(sf::Color(52, 211, 153));
-    window_.draw(goBtn);
-
-    sf::Text goTxt(font_, "BEGIN", 34);
-    goTxt.setFillColor(sf::Color(242, 252, 246));
-    sf::FloatRect gb = goTxt.getLocalBounds();
-    goTxt.setPosition({introGoRect_.position.x + (introGoRect_.size.x - gb.size.x) * 0.5f - gb.position.x,
-                       introGoRect_.position.y + 24.f});
-    window_.draw(goTxt);
-
-    sf::Text goSub(monoFont_, "[ENTER]", 12);
-    goSub.setFillColor(sf::Color(156, 238, 198));
-    sf::FloatRect gsb = goSub.getLocalBounds();
-    goSub.setPosition({introGoRect_.position.x + (introGoRect_.size.x - gsb.size.x) * 0.5f - gsb.position.x,
-                       introGoRect_.position.y + 72.f});
-    window_.draw(goSub);
-
-    drawCrtOverlay(34, 145);
 }
 
 void Game::renderSettings() {
@@ -8164,34 +7966,22 @@ void Game::renderTutorial() {
         leftBar.setFillColor(sf::Color(245, 168, 42));
         window_.draw(leftBar);
 
-        sf::Text cHdr(monoFont_, "FIELD OPERATOR KEYBINDS", 14);
+        sf::Text cHdr(monoFont_, "FIELD OPERATOR TOUCH CONTROLS", 14);
         cHdr.setFillColor(sf::Color(245, 168, 42));
         cHdr.setPosition({86.f, 186.f});
         window_.draw(cHdr);
 
-        const std::array<std::pair<std::string, std::string>, 9> bindsDesktop = {{
-            {"W A S D",   "Move through pizzeria rooms"},
-            {"SHIFT",     "Sprint (uses stamina gauge)"},
-            {"C / CTRL",  "Crouch & stay low in shadows"},
-            {"F",         "Toggle Flashlight (4-bar battery)"},
-            {"E",         "Blast Doors / Batteries / Fuses"},
-            {"SPACE",     "Open / Close CCTV Security Monitor"},
-            {"1-9, 0",    "Switch CCTV Feeds (CAM 1A - 11)"},
-            {"X",         "High-Voltage Shock (CAM 5 Bonnie)"},
-            {"R  /  V",   "Wind / Reverse Music Box (CAM 6)"}
-        }};
-        const std::array<std::pair<std::string, std::string>, 9> bindsTouch = {{
+        const std::array<std::pair<std::string, std::string>, 9> binds = {{
             {"L-STICK",   "Floating left thumbstick (360 move)"},
             {"PUSH MAX",  "Push thumbstick outer ring to sprint"},
             {"RIGHT PAD", "Drag right half of screen to look"},
             {"LIGHT",     "Toggle Flashlight ON / OFF"},
-            {"INTERACT",  "Close Doors / Pick up Battery & Fuse"},
+            {"DOOR/USE",  "Close Doors / Pick up Battery & Fuse"},
             {"CROUCH",    "Toggle crouch to hide during blackout"},
             {"CAM",       "Open / Close CCTV Security Tablet"},
             {"MAP TAP",   "Tap cameras on mini-map to switch"},
             {"HOLD WIND", "Hold WIND / tap SHOCK or REVERSE"}
         }};
-        const auto& binds = Platform::isTouchControlsEnabled() ? bindsTouch : bindsDesktop;
         for (size_t i = 0; i < binds.size(); ++i) {
             float ry = 222.f + static_cast<float>(i) * 40.f;
             sf::RectangleShape kCap({96.f, 28.f});
@@ -8233,9 +8023,9 @@ void Game::renderTutorial() {
 
         sf::Text pBody(monoFont_,
             "> Shift runs 12 AM to 6 AM (60s per hour / 6-minute night).\n"
-            "> Blast Doors [E] & CCTV Monitor [SPACE] drain Office Power.\n"
+            "> Blast Doors (DOOR) & CCTV Monitor (CAM) drain Office Power.\n"
             "> Flashlight runs on an independent 4-bar battery (100%).\n"
-            "> Spare batteries spawn every 3 minutes - grab with [E].", 14);
+            "> Spare batteries spawn every 3 minutes - tap USE to grab.", 14);
         pBody.setLineSpacing(1.55f);
         pBody.setFillColor(sf::Color(204, 214, 228));
         pBody.setPosition({668.f, 218.f});
@@ -8262,9 +8052,9 @@ void Game::renderTutorial() {
         sf::Text bBody(monoFont_,
             "At 0% Power (or random outage), Doors open, CCTV fails,\n"
             "and ALL FOUR animatronics enter stealth Hunt Mode:\n"
-            "  01. Crouch [C] to stay quiet. Cut light within 2.0s if seen.\n"
-            "  02. Locate and pick up 3 glowing Fuses across the map [E].\n"
-            "  03. Install all 3 Fuses at the Power Room Fuse Box [E].", 14);
+            "  01. Tap CROUCH to stay quiet. Cut LIGHT in 2.0s if seen.\n"
+            "  02. Locate and tap USE on 3 glowing Fuses across the map.\n"
+            "  03. Tap USE at the Power Room Fuse Box to restore power.", 14);
         bBody.setLineSpacing(1.48f);
         bBody.setFillColor(sf::Color(220, 210, 216));
         bBody.setPosition({668.f, 434.f});
@@ -8302,7 +8092,7 @@ void Game::renderTutorial() {
                 "Watch his posture and camera stage indicator.",
                 "When he hits Stage 4 (flashlight flickers +\n"
                 "CAM 5 flashes warning), switch to CAM 5 and\n"
-                "press [X] or click SHOCK to reset him.",
+                "tap SHOCK BONNIE to reset him.",
                 "NEVER shock Bonnie on Stages 1, 2, or 3 -\n"
                 "premature shock triggers an instant jumpscare!"
             };
@@ -8313,7 +8103,7 @@ void Game::renderTutorial() {
                 "Starts shut down in the Kitchen corner. Awakens\n"
                 "when active or if the Music Box drains, then\n"
                 "roams freely through the pizzeria halls.",
-                "Wind Music Box on CAM 6 [R] or trigger [V]\n"
+                "Hold WIND MUSIC BOX on CAM 6 or tap\n"
                 "REVERSE MUSIC BOX to recall her to Kitchen.\n"
                 "If your beam hits her, cut flashlight in 2.0s!",
                 "Do NOT close the Right Door to block Chica -\n"
@@ -8325,7 +8115,7 @@ void Game::renderTutorial() {
                 "Monitors from inside Pirate Cove (CAM 1C),\n"
                 "advancing through Stages 1-4 (peeking, gripping\n"
                 "curtain, stepping off stage) before sprinting.",
-                "Close the Left Blast Door [E] at the door panel\n"
+                "Tap DOOR at the Left Blast Door panel\n"
                 "before he reaches the Office to force retreat.\n"
                 "Check CAM 1C regularly to track his stage.",
                 "If Foxy slips inside the Office, shine your\n"
@@ -8852,10 +8642,13 @@ void Game::renderHUD() {
             window_.draw(pr);
         }
 
-        // 4-Bar Flashlight Battery Indicator (top-left corner with safe margin)
+        // 4-Bar Flashlight Battery Indicator (top-left iOS Safe Area, next to Pause button)
         {
-            const float bx = 24.f;
-            const float by = mouseLocked_ ? 22.f : 54.f;
+            SafeAreaInsets sa = Platform::getSafeAreaInsets();
+            const float fullW = std::max(1.f, uiRight_ - uiLeft_);
+            const float fullH = std::max(1.f, uiBottom_ - uiTop_);
+            const float bx = uiLeft_ + std::max(28.f, sa.left * fullW + 18.f);
+            const float by = uiTop_  + std::max(18.f, sa.top  * fullH + 12.f);
             const float bw = 92.f;
             const float bh = 36.f;
 
@@ -8919,13 +8712,6 @@ void Game::renderHUD() {
                 invTxt.setPosition({bx, by + bh + 6.f});
                 window_.draw(invTxt);
             }
-        }
-
-        if (!mouseLocked_ && !Platform::isTouchControlsEnabled()) {
-            sf::Text ml(monoFont_, "CURSOR UNLOCKED - PRESS [L] OR [TAB] TO LOCK AIM", 14);
-            ml.setFillColor(sf::Color(255, 185, 95));
-            ml.setPosition({24.f, 22.f});
-            window_.draw(ml);
         }
     }
 
@@ -9046,74 +8832,31 @@ std::string Game::getDeathTip() const {
     static const std::array<std::array<const char*, 3>, 4> kTips = {{
         {{
             "TIP: Watch Show Stage (CAM 1A) periodically to stall Freddy's descent.",
-            "TIP: Listen for Freddles in East Hall and shut the Right Door [E] before Freddy breaches.",
-            "TIP: If you run into Freddy outside the Office, turn OFF your flashlight within 3.0s!"
+            "TIP: Listen for Freddles in East Hall and tap DOOR at the Right Door before Freddy breaches.",
+            "TIP: If you run into Freddy outside the Office, tap LIGHT OFF within 3.0s!"
         }},
         {{
             "TIP: Monitor Bonnie's Stage Indicator on the security camera feed (Stage 1 to 4).",
-            "TIP: Shock Bonnie on CAM 5 [X] only when he reaches Stage 4 and your light flickers.",
+            "TIP: Tap SHOCK BONNIE on CAM 5 only when he reaches Stage 4 and your light flickers.",
             "TIP: Shocking Bonnie too early on Stages 1-3 triggers an instant jumpscare."
         }},
         {{
-            "TIP: Turn OFF your flashlight within 2.0s if you shine it on Chica while she roams.",
-            "TIP: Use REVERSE MUSIC BOX [V] on CAM 6 to recall Chica back to the Kitchen.",
+            "TIP: Tap LIGHT OFF within 2.0s if you shine your flashlight on Chica while she roams.",
+            "TIP: Tap REVERSE MUSIC BOX on CAM 6 to recall Chica back to the Kitchen.",
             "TIP: Do not rely on the Right Door against Chica - her Cupcake can slip inside."
         }},
         {{
             "TIP: Watch Pirate Cove (CAM 1C) - when curtains open fully, Foxy is about to sprint.",
-            "TIP: Shut the Left Door [E] at the door panel before Nightmare Foxy reaches the Office.",
+            "TIP: Tap DOOR at the Left Door panel before Nightmare Foxy reaches the Office.",
             "TIP: If Foxy enters the Office, shine your flashlight on him for 3.0s (costs 25% power)."
         }}
     }};
     if (killerIdx_ == 4) {
-        return "TIP: Close the Left Door [E] if Nightmare Cupcake slips out of the Dining Area!";
+        return "TIP: Tap DOOR to close the Left Door if Nightmare Cupcake slips out of the Dining Area!";
     }
     int who = std::clamp(killerIdx_, 0, 3);
     int idx = std::max(0, deathTipCount_ - 1) % 3;
     return kTips[static_cast<size_t>(who)][static_cast<size_t>(idx)];
-}
-
-void Game::syncDiscordPresence() {
-    std::string details = "FIVE NIGHTS AT NIGHTMARES";
-    std::string state = "In Main Menu";
-    switch (screen_) {
-        case Screen::Splash:
-        case Screen::MainMenu:
-        case Screen::Tutorial:
-        case Screen::Settings:
-            state = "In Main Menu";
-            break;
-        case Screen::Chapters:
-            state = "Selecting Chapter";
-            break;
-        case Screen::CustomNight:
-            state = "Configuring Custom Night";
-            break;
-        case Screen::Extras:
-            state = "Inspecting 3D Dossiers";
-            break;
-        case Screen::Paused:
-            state = isCustomNight_ ? "Paused (Custom Night)" : ("Paused (Night " + std::to_string(currentNight_) + ")");
-            break;
-        case Screen::PreNightIntro:
-        case Screen::NightIntro:
-        case Screen::Playing:
-        case Screen::Jumpscare:
-            state = isCustomNight_ ? "Playing Custom Night" : ("Playing Night " + std::to_string(currentNight_));
-            break;
-        case Screen::GameOver:
-            state = "Game Over";
-            break;
-        case Screen::SixAMSequence:
-        case Screen::NightCompleted:
-        case Screen::FinalVictory:
-            state = isCustomNight_ ? "Victory - Custom Night" : ("Victory - Night " + std::to_string(currentNight_));
-            break;
-        case Screen::Chapter1Ending:
-            state = "Chapter 1 Finale - Escaping";
-            break;
-    }
-    discordRpc_.updatePresence(details, state);
 }
 
 void Game::renderEndScreen(const std::string& title, const std::string& sub, const std::vector<std::string>& items) {
