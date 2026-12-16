@@ -89,6 +89,12 @@ struct GLShaderProcs {
 
 const GLShaderProcs& getGLShaderProcs() {
     static GLShaderProcs p;
+#if defined(FNN_GLES)
+    p.epoch = g_shaderContextEpoch;
+    p.supported = false;
+    p.fboSupported = false;
+    return p;
+#else
     if (p.epoch != g_shaderContextEpoch) {
         p.epoch = g_shaderContextEpoch;
         auto fCS  = sf::Context::getFunction("glCreateShader");
@@ -163,6 +169,7 @@ const GLShaderProcs& getGLShaderProcs() {
         }
     }
     return p;
+#endif
 }
 
 void logShaderError(const char* stage, const std::string& log) {
@@ -286,8 +293,12 @@ void ShaderProgram::bind() const {
 }
 
 void ShaderProgram::unbind() {
+#if defined(FNN_GLES)
+    return;
+#else
     const auto& glp = getGLShaderProcs();
     if (glp.supported) glp.useProgram(0);
+#endif
 }
 
 int ShaderProgram::getUniformLoc(const char* name) const {

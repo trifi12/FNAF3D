@@ -82,6 +82,10 @@ public:
 
     // Diagnostic logging (logcat on Android + crash_log.txt)
     static void logMessage(const std::string& tag, const std::string& message);
+
+    // Async-signal-safe crash breadcrumb & last crash summary (Android)
+    static void setCrashStage(const char* stage);
+    static std::string consumeLastCrashSummary();
 };
 
 } // namespace fnn

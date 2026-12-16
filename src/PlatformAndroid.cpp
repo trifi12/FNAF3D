@@ -9,16 +9,61 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace fnn {
 
 namespace {
 std::string g_internalDataDir;
+char g_crashFilePath[512] = {};
+char g_crashStage[128] = "boot";
+bool g_signalHandlersInstalled = false;
+
+void fnnAndroidSignalHandler(int sig) {
+    const char* sigName = "SIGNAL";
+    switch (sig) {
+        case SIGSEGV: sigName = "SIGSEGV"; break;
+        case SIGABRT: sigName = "SIGABRT"; break;
+        case SIGBUS:  sigName = "SIGBUS";  break;
+        case SIGFPE:  sigName = "SIGFPE";  break;
+        default: break;
+    }
+    __android_log_print(ANDROID_LOG_FATAL, "FNAN", "CRASH %s @ %s", sigName, g_crashStage);
+    if (g_crashFilePath[0] != '\0') {
+        int fd = ::open(g_crashFilePath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            (void)::write(fd, sigName, std::strlen(sigName));
+            (void)::write(fd, " @ ", 3);
+            (void)::write(fd, g_crashStage, std::strlen(g_crashStage));
+            (void)::write(fd, "\n", 1);
+            ::close(fd);
+        }
+    }
+    std::signal(sig, SIG_DFL);
+    std::raise(sig);
+}
+
+void installAndroidCrashHandlers() {
+    if (g_signalHandlersInstalled) return;
+    g_signalHandlersInstalled = true;
+    struct sigaction sa {};
+    sa.sa_handler = fnnAndroidSignalHandler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESETHAND;
+    sigaction(SIGSEGV, &sa, nullptr);
+    sigaction(SIGABRT, &sa, nullptr);
+    sigaction(SIGBUS,  &sa, nullptr);
+    sigaction(SIGFPE,  &sa, nullptr);
+}
 
 ANativeActivity* getActivity() {
     return sf::getNativeActivity();
@@ -98,7 +143,10 @@ void ensureDataDirResolved() {
     if (!g_internalDataDir.empty()) {
         std::error_code ec;
         std::filesystem::create_directories(g_internalDataDir, ec);
+        std::string cp = g_internalDataDir + "/last_crash.txt";
+        std::snprintf(g_crashFilePath, sizeof(g_crashFilePath), "%s", cp.c_str());
     }
+    installAndroidCrashHandlers();
 }
 
 void callVoidActivityMethod(const char* methodName) {
@@ -325,6 +373,27 @@ void Platform::logMessage(const std::string& tag, const std::string& message) {
     if (out.is_open()) {
         out << "[" << tag << "] " << message << "\n";
     }
+}
+
+void Platform::setCrashStage(const char* stage) {
+    if (!stage) return;
+    size_t i = 0;
+    for (; i + 1 < sizeof(g_crashStage) && stage[i] != '\0'; ++i) {
+        g_crashStage[i] = stage[i];
+    }
+    g_crashStage[i] = '\0';
+}
+
+std::string Platform::consumeLastCrashSummary() {
+    ensureDataDirResolved();
+    std::string path = savePath("last_crash.txt");
+    std::ifstream in(path);
+    if (!in.is_open()) return {};
+    std::string line;
+    std::getline(in, line);
+    in.close();
+    ::unlink(path.c_str());
+    return line;
 }
 
 } // namespace fnn

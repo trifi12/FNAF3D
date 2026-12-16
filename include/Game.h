@@ -477,6 +477,8 @@ private:
     void handleUiPointerMove(sf::Vector2f uiPos, bool fromTouch);
     void handleUiPrimaryRelease();
     void renderTouchControlsHUD();
+
+    std::string lastCrashBanner_;
 };
 
 } // namespace fnn

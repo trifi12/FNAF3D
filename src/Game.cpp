@@ -24,6 +24,7 @@ void setPerspective(float fovDeg, float aspect, float zNear, float zFar) {
 }
 
 void logStage(const char* stage) {
+    Platform::setCrashStage(stage);
     Platform::logMessage("STAGE", stage);
 }
 
@@ -264,6 +265,10 @@ void main() {
 
 Game::Game()
     : rng_(std::random_device{}()) {
+    lastCrashBanner_ = Platform::consumeLastCrashSummary();
+    if (!lastCrashBanner_.empty()) {
+        Platform::logMessage("PREV_CRASH", lastCrashBanner_);
+    }
     logStage("Game::loadSave");
     loadSave();
     loadGraphicsSettings();
@@ -1221,10 +1226,13 @@ void Game::beginNightWithIntro(int night, bool custom) {
 }
 
 void Game::startNight(int night, bool custom) {
-    logStage("Game::startNight");
+    logStage("Game::startNight::begin");
     isCustomNight_ = custom;
     currentNight_ = std::clamp(night, 1, 6);
+    (void)window_.setActive(true);
+    logStage("Game::startNight::buildWorld");
     world_.buildFNAF1Pizzeria();
+    logStage("Game::startNight::resetEntities");
     world_.clearBatteries();
     world_.clearFlashlightBatteries();
     cameras_.reset();
@@ -1309,9 +1317,11 @@ void Game::startNight(int night, bool custom) {
     audio_.stopWinChime();
     audio_.stopVoiceLine();
     audio_.setPowerOutageAudioMode(false);
+    logStage("Game::startNight::audio");
     audio_.startAmbient();
     auto mb = world_.getMusicBoxPos();
     audio_.startMusicBox({mb.x, 1.0f, mb.y}, currentNight_);
+    logStage("Game::startNight::done");
     touchCrouchToggled_ = false;
     resetTouchState();
     updateSafeAreaTouchLayout();
@@ -4198,7 +4208,11 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     };
 
     if (!s_loggedSteps) logStage("render3DWorld::world");
+#if defined(FNN_ANDROID)
+    const bool canReflect = false;
+#else
     const bool canReflect = (graphics_.floorReflection > 0) && (window_.getSettings().stencilBits > 0);
+#endif
     if (canReflect) {
         // 1. Mark floor pixels in stencil buffer (fixed-function, no shader needed)
         ShaderProgram::unbind();
@@ -4437,6 +4451,9 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
             dVerts.push_back({m.x, m.y, m.z, 0.68f + inBeam * 0.30f, 0.66f + inBeam * 0.26f, 0.64f + inBeam * 0.16f, alpha});
         }
         if (!dVerts.empty()) {
+#if defined(FNN_GLES)
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+#endif
             glEnableClientState(GL_VERTEX_ARRAY);
             glEnableClientState(GL_COLOR_ARRAY);
             glVertexPointer(3, GL_FLOAT, sizeof(DustVert), &dVerts[0].x);
@@ -6837,6 +6854,15 @@ void Game::renderMainMenu() {
         sf::FloatRect pb = pub.getLocalBounds();
         pub.setPosition({1244.f - pb.size.x, 684.f});
         window_.draw(pub);
+#if defined(FNN_ANDROID)
+        if (!lastCrashBanner_.empty()) {
+            sf::Text crashTxt = makeCrispText(monoFont_, "LAST CRASH: " + lastCrashBanner_, 11);
+            crashTxt.setFillColor(sf::Color(245, 165, 72));
+            sf::FloatRect cb = crashTxt.getGlobalBounds();
+            crashTxt.setPosition({640.f - cb.size.x * 0.5f, 684.f});
+            window_.draw(crashTxt);
+        }
+#endif
     }
 
     // 9. CRT Scanlines, Occasional VHS Tape Tear & Deep Radial Vignette (edge-to-edge)

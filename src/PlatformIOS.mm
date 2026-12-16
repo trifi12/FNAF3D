@@ -366,6 +366,13 @@ void Platform::logMessage(const std::string& tag, const std::string& message) {
     }
 }
 
+void Platform::setCrashStage(const char* /*stage*/) {
+}
+
+std::string Platform::consumeLastCrashSummary() {
+    return {};
+}
+
 } // namespace fnn
 
 #endif // defined(FNN_IOS)
