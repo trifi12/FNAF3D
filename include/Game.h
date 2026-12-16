@@ -235,9 +235,13 @@ private:
     sf::Vector2f touchLookLast_{0.f, 0.f};
     int touchWindFinger_ = -1;
     bool touchCrouchToggled_ = false;
+    bool touchRunToggled_ = false;
+    float touchBtnScale_ = 1.0f;
+    float touchBtnAlpha_ = 0.88f;
     sf::FloatRect touchFlashRect_{{1086.f, 534.f}, {92.f, 92.f}};
     sf::FloatRect touchInteractRect_{{974.f, 488.f}, {96.f, 74.f}};
     sf::FloatRect touchCrouchRect_{{974.f, 574.f}, {96.f, 58.f}};
+    sf::FloatRect touchRunRect_{{974.f, 396.f}, {96.f, 74.f}};
     sf::FloatRect touchCamRect_{{1086.f, 444.f}, {92.f, 76.f}};
     sf::FloatRect touchPauseRect_{{1168.f, 22.f}, {66.f, 46.f}};
     sf::FloatRect touchCamCloseRect_{{520.f, 622.f}, {240.f, 54.f}};

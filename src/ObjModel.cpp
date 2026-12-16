@@ -21,7 +21,7 @@ constexpr GLenum kGLTextureMaxAnisotropyExt = 0x84FE;
 constexpr GLenum kGLMaxTextureMaxAnisotropyExt = 0x84FF;
 
 using PFN_GenBuffers    = void(FNN_GL_API*)(GLsizei, GLuint*);
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
 using PFN_BindBuffer    = void(FNN_GL_API*)(GLenum, GLuint);
 using PFN_BufferData    = void(FNN_GL_API*)(GLenum, GLsizeiptr, const GLvoid*, GLenum);
 #else
@@ -50,7 +50,7 @@ const GLBufferProcs& getGLBufferProcs() {
     static GLBufferProcs procs;
     if (procs.epoch != g_glContextEpoch) {
         procs.epoch = g_glContextEpoch;
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
         procs.genBuffers    = &glGenBuffers;
         procs.bindBuffer    = &glBindBuffer;
         procs.bufferData    = &glBufferData;
@@ -84,8 +84,8 @@ std::string dirOf(const std::string& path) {
     return (pos == std::string::npos) ? "." : path.substr(0, pos);
 }
 
-#if defined(FNN_IOS)
-bool loadTextureCappedIOS(sf::Texture& tex, const std::string& path, unsigned int maxDim) {
+#if defined(FNN_MOBILE)
+bool loadTextureCappedMobile(sf::Texture& tex, const std::string& path, unsigned int maxDim) {
     sf::Image img;
     if (!img.loadFromFile(path)) return false;
     while (img.getSize().x > maxDim || img.getSize().y > maxDim) {
@@ -214,8 +214,9 @@ void ObjModel::ensureBatchVBO(const ObjMaterialBatch& batch) const {
 }
 
 void ObjModel::loadMtlFile(const std::string& mtlPath, const std::string& objDir) {
-    std::ifstream in(mtlPath);
-    if (!in.is_open()) return;
+    std::string mtlBytes;
+    if (!Platform::readAssetFile(mtlPath, mtlBytes)) return;
+    std::istringstream in(mtlBytes);
 
     std::string line;
     std::string curMat;
@@ -242,13 +243,13 @@ void ObjModel::loadMtlFile(const std::string& mtlPath, const std::string& objDir
             texRel = trimLeft(texRel);
             if (!texRel.empty() && texRel.back() == '\r') texRel.pop_back();
             std::string fullPath = objDir + "/" + texRel;
-#if defined(FNN_IOS)
-            // Cap texture dimensions on iOS (1024px for hero characters, 512px for props/wires/foliage) -> prevents 1GB+ Jetsam OOM!
+#if defined(FNN_MOBILE)
+            // Cap texture dimensions on iOS/Android (1024px for hero characters, 512px for props/wires/foliage) -> prevents mobile OOM!
             const bool isHeroTex = (fullPath.find("hutao") != std::string::npos ||
                                     fullPath.find("fredbear") != std::string::npos ||
                                     fullPath.find("kuromi") != std::string::npos);
-            const unsigned int iosCap = isHeroTex ? 1024u : 512u;
-            if (loadTextureCappedIOS(materials_[curMat].texture, fullPath, iosCap)) {
+            const unsigned int mobileCap = isHeroTex ? 1024u : 512u;
+            if (loadTextureCappedMobile(materials_[curMat].texture, fullPath, mobileCap)) {
 #else
             if (materials_[curMat].texture.loadFromFile(fullPath)) {
 #endif
@@ -264,8 +265,9 @@ void ObjModel::loadMtlFile(const std::string& mtlPath, const std::string& objDir
 bool ObjModel::loadFromFile(const std::string& path) {
     releaseVBOs();
 
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open()) return false;
+    std::string objBytes;
+    if (!Platform::readAssetFile(path, objBytes)) return false;
+    std::istringstream in(objBytes);
 
     std::string objDir = dirOf(path);
 
@@ -837,7 +839,7 @@ void ObjModel::render(const AnimatronicPalette& palette,
     };
 
     glDisableClientState(GL_COLOR_ARRAY);
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
     glDisableClientState(GL_INDEX_ARRAY);
     glDisableClientState(GL_EDGE_FLAG_ARRAY);
 #endif
@@ -1097,7 +1099,7 @@ void ObjModel::renderProp(float scaleX, float scaleY, float scaleZ, bool alphaBl
     glScalef(scaleX, scaleY, scaleZ);
 
     glDisableClientState(GL_COLOR_ARRAY);
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
     glDisableClientState(GL_INDEX_ARRAY);
     glDisableClientState(GL_EDGE_FLAG_ARRAY);
 #endif
@@ -1174,7 +1176,7 @@ void ObjModel::renderClothProp(float scaleX, float scaleY, float scaleZ, float t
     glScalef(scaleX, scaleY, scaleZ);
 
     glDisableClientState(GL_COLOR_ARRAY);
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
     glDisableClientState(GL_INDEX_ARRAY);
     glDisableClientState(GL_EDGE_FLAG_ARRAY);
 #endif
@@ -1326,7 +1328,7 @@ void ObjModel::renderFirstPersonRightArm(const ObjModel* flashlightProp,
     glTranslatef(-handRPos_.x, -handRPos_.y, -handRPos_.z);
 
     glDisableClientState(GL_COLOR_ARRAY);
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
     glDisableClientState(GL_INDEX_ARRAY);
     glDisableClientState(GL_EDGE_FLAG_ARRAY);
 #endif

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 namespace fnn {
 
@@ -129,6 +130,14 @@ bool Platform::isIOS() {
     return true;
 }
 
+bool Platform::isAndroid() {
+    return false;
+}
+
+bool Platform::isMobile() {
+    return true;
+}
+
 bool Platform::isTouchControlsEnabled() {
     return true;
 }
@@ -142,6 +151,16 @@ std::string Platform::assetPath(const std::string& relativePath) {
     if (relativePath.empty() || relativePath[0] == '/') return relativePath;
     if (g_bundleResourceDir.empty()) return relativePath;
     return g_bundleResourceDir + "/" + relativePath;
+}
+
+bool Platform::readAssetFile(const std::string& path, std::string& outBytes) {
+    outBytes.clear();
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) return false;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    outBytes = ss.str();
+    return true;
 }
 
 std::string Platform::savePath(const std::string& filename) {
@@ -338,6 +357,13 @@ bool Platform::getBackingPixelSize(unsigned int& outW, unsigned int& outH) {
 
 bool Platform::isBackingScaleSynced() {
     return g_backingScaleSynced;
+}
+
+void Platform::logMessage(const std::string& tag, const std::string& message) {
+    std::ofstream out(savePath("crash_log.txt"), std::ios::app);
+    if (out.is_open()) {
+        out << "[" << tag << "] " << message << "\n";
+    }
 }
 
 } // namespace fnn

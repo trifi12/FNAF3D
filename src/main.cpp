@@ -4,7 +4,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
-#if defined(FNN_IOS)
+#if defined(FNN_IOS) || defined(FNN_ANDROID)
 #include <SFML/Main.hpp>
 #endif
 

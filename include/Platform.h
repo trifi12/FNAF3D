@@ -9,6 +9,15 @@
 #endif
 #endif
 
+#if defined(__ANDROID__)
+#define FNN_ANDROID 1
+#endif
+
+#if defined(FNN_IOS) || defined(FNN_ANDROID)
+#define FNN_MOBILE 1
+#define FNN_GLES 1
+#endif
+
 namespace fnn {
 
 struct SafeAreaInsets {
@@ -31,40 +40,48 @@ public:
     // Called once at startup before creating the window or loading audio/assets
     static void initialize();
 
-    // Configure AVAudioSession on iOS (Playback / SoloAmbient + interruption handling)
+    // Configure audio session / audio focus (AVAudioSession on iOS, AudioManager on Android)
     static void initAudioSession();
 
-    // True when running natively on iOS (or when Touch Preview mode is toggled on desktop)
+    // Platform queries
     static bool isIOS();
+    static bool isAndroid();
+    static bool isMobile();
     static bool isTouchControlsEnabled();
     static void setDesktopTouchPreview(bool enabled);
 
-    // Resolve read-only asset path (App Bundle resource dir on iOS, relative on desktop)
+    // Resolve read-only asset path (App Bundle on iOS, APK relative path on Android, relative on desktop)
     static std::string assetPath(const std::string& relativePath);
 
-    // Resolve writable save/config path (Documents/ sandbox on iOS, working dir on desktop)
+    // Read an asset file into memory (uses AAssetManager on Android, std::ifstream on iOS/desktop)
+    static bool readAssetFile(const std::string& path, std::string& outBytes);
+
+    // Resolve writable save/config path (Documents/ on iOS, internalDataPath on Android, working dir on desktop)
     static std::string savePath(const std::string& filename);
 
-    // Safe area insets for iPhone Notch / Dynamic Island / Home Indicator
+    // Safe area insets for Notch / Dynamic Island / Punch-hole camera / Navigation bar
     static SafeAreaInsets getSafeAreaInsets();
 
-    // Trigger iOS UIImpactFeedbackGenerator / UINotificationFeedbackGenerator haptics
+    // Trigger platform haptics (UIImpactFeedbackGenerator on iOS, VibrationEffect on Android)
     static void triggerHaptic(HapticKind kind);
 
-    // Hide/dim iOS home indicator & keep screen awake during active survival nights
+    // Keep screen awake during active survival nights
     static void setIdleTimerDisabled(bool disabled);
 
-    // Enforce Retina nativeScale, full-screen edge-to-edge layout, hidden status bar & auto-hidden home bar on iOS
+    // Enforce native fullscreen, edge-to-edge layout, cutout mode & hidden system bars on mobile
     static void configureNativeWindow();
 
-    // Native backing pixel scale factor (e.g. 2.0 or 3.0 on iPhone Retina, 1.0 on standard desktop)
+    // Native display density / backing scale factor
     static float getDisplayScale();
 
-    // True backing framebuffer pixel dimensions on iOS (e.g. 2556x1179 on iPhone 3x Retina)
+    // True backing framebuffer pixel dimensions on mobile
     static bool getBackingPixelSize(unsigned int& outW, unsigned int& outH);
 
-    // True once SFAppDelegate.backingScaleFactor has been synchronized to nativeScale on iOS
+    // True once backing scale has been synchronized with the native view
     static bool isBackingScaleSynced();
+
+    // Diagnostic logging (logcat on Android + crash_log.txt)
+    static void logMessage(const std::string& tag, const std::string& message);
 };
 
 } // namespace fnn

@@ -11,6 +11,11 @@ if(IOS OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     enable_language(OBJCXX)
 endif()
 
+set(FNN_IS_ANDROID FALSE)
+if(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Android")
+    set(FNN_IS_ANDROID TRUE)
+endif()
+
 set(SOURCES
     src/main.cpp
     src/Game.cpp
@@ -99,6 +104,44 @@ if(FNN_IS_IOS)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_SOURCE_DIR}/assets"
         "$<TARGET_BUNDLE_CONTENT_DIR:FiveNightsAtNightmares>/assets"
+    )
+elseif(FNN_IS_ANDROID)
+    list(APPEND SOURCES src/PlatformAndroid.cpp)
+
+    find_package(SFML 3 COMPONENTS Main Graphics Audio Window System QUIET)
+    if(NOT SFML_FOUND)
+        include(FetchContent)
+        set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+        set(SFML_BUILD_NETWORK OFF CACHE BOOL "" FORCE)
+        set(SFML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(SFML_BUILD_TEST_SUITE OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(
+            SFML
+            GIT_REPOSITORY https://github.com/SFML/SFML.git
+            GIT_TAG 3.0.1
+            GIT_SHALLOW ON
+        )
+        FetchContent_MakeAvailable(SFML)
+    endif()
+
+    add_library(fnan SHARED ${SOURCES})
+
+    target_include_directories(fnan PRIVATE include)
+    target_compile_definitions(fnan PRIVATE FNN_ANDROID=1)
+    target_compile_options(fnan PRIVATE -Wall -Wextra -O2)
+    target_link_options(fnan PRIVATE -Wl,-u,ANativeActivity_onCreate)
+
+    target_link_libraries(fnan PRIVATE
+        SFML::Main
+        SFML::Graphics
+        SFML::Audio
+        SFML::Window
+        SFML::System
+        android
+        log
+        EGL
+        GLESv1_CM
+        OpenSLES
     )
 else()
     list(APPEND SOURCES src/PlatformDesktop.cpp)

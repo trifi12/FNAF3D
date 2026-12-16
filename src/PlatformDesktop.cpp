@@ -1,8 +1,9 @@
 #include "Platform.h"
 
-#if !defined(FNN_IOS)
+#if !defined(FNN_IOS) && !defined(FNN_ANDROID)
 
-#include <filesystem>
+#include <fstream>
+#include <sstream>
 
 namespace fnn {
 
@@ -11,14 +12,22 @@ bool g_desktopTouchPreview = false;
 }
 
 void Platform::initialize() {
-    // Desktop working directory is configured in main.cpp
+    // Desktop requires no special OS session bootstrap
 }
 
 void Platform::initAudioSession() {
-    // No-op on desktop; SFML Audio / miniaudio handles WASAPI/CoreAudio/PulseAudio directly
+    // Desktop OpenAL/miniaudio initializes directly
 }
 
 bool Platform::isIOS() {
+    return false;
+}
+
+bool Platform::isAndroid() {
+    return false;
+}
+
+bool Platform::isMobile() {
     return false;
 }
 
@@ -34,28 +43,40 @@ std::string Platform::assetPath(const std::string& relativePath) {
     return relativePath;
 }
 
+bool Platform::readAssetFile(const std::string& path, std::string& outBytes) {
+    outBytes.clear();
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) return false;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    outBytes = ss.str();
+    return true;
+}
+
 std::string Platform::savePath(const std::string& filename) {
     return filename;
 }
 
 SafeAreaInsets Platform::getSafeAreaInsets() {
+    SafeAreaInsets out{};
     if (g_desktopTouchPreview) {
-        // Simulate subtle modern iPhone landscape safe area when previewing touch HUD on desktop
-        return {0.035f, 0.035f, 0.01f, 0.03f};
+        out.left = 0.03f;
+        out.right = 0.03f;
+        out.bottom = 0.03f;
     }
-    return {0.f, 0.f, 0.f, 0.f};
+    return out;
 }
 
 void Platform::triggerHaptic(HapticKind /*kind*/) {
-    // Desktop has no UIImpactFeedbackGenerator
+    // No haptic motor on desktop
 }
 
 void Platform::setIdleTimerDisabled(bool /*disabled*/) {
-    // No-op on desktop
+    // Managed by OS on desktop
 }
 
 void Platform::configureNativeWindow() {
-    // Desktop windowing handled in Game::applyDisplayMode
+    // Managed by SFML window creation on desktop
 }
 
 float Platform::getDisplayScale() {
@@ -67,9 +88,16 @@ bool Platform::getBackingPixelSize(unsigned int& /*outW*/, unsigned int& /*outH*
 }
 
 bool Platform::isBackingScaleSynced() {
-    return false;
+    return true;
+}
+
+void Platform::logMessage(const std::string& tag, const std::string& message) {
+    std::ofstream out(savePath("crash_log.txt"), std::ios::app);
+    if (out.is_open()) {
+        out << "[" << tag << "] " << message << "\n";
+    }
 }
 
 } // namespace fnn
 
-#endif // !defined(FNN_IOS)
+#endif // !defined(FNN_IOS) && !defined(FNN_ANDROID)

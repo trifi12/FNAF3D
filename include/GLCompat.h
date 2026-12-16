@@ -9,6 +9,10 @@
     #include <OpenGLES/ES1/gl.h>
     #include <OpenGLES/ES1/glext.h>
     #define FNN_GL_API
+#elif defined(FNN_ANDROID)
+    #include <GLES/gl.h>
+    #include <GLES/glext.h>
+    #define FNN_GL_API
 #else
     #ifdef _WIN32
         #ifndef NOMINMAX
@@ -36,7 +40,7 @@ inline void color4f(float r, float g, float b, float a) {
 }
 
 inline void frustum(float left, float right, float bottom, float top, float nearVal, float farVal) {
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
     glFrustumf(left, right, bottom, top, nearVal, farVal);
 #else
     glFrustum(static_cast<double>(left), static_cast<double>(right),
@@ -46,7 +50,7 @@ inline void frustum(float left, float right, float bottom, float top, float near
 }
 
 inline void clearDepth(float d) {
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
     glClearDepthf(d);
 #else
     glClearDepth(static_cast<double>(d));
@@ -54,7 +58,7 @@ inline void clearDepth(float d) {
 }
 
 inline void depthRange(float nearVal, float farVal) {
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
     glDepthRangef(nearVal, farVal);
 #else
     glDepthRange(static_cast<double>(nearVal), static_cast<double>(farVal));
@@ -62,7 +66,7 @@ inline void depthRange(float nearVal, float farVal) {
 }
 
 inline void clipPlane0(float a, float b, float c, float d) {
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
     const GLfloat eq[4] = {a, b, c, d};
     glClipPlanef(GL_CLIP_PLANE0, eq);
 #else
@@ -102,7 +106,7 @@ inline void drawTexturedQuad(float nx, float ny, float nz,
     glEnableClientState(GL_NORMAL_ARRAY);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
     glVertexPointer(3, GL_FLOAT, 0, pos);
-    glNormalPointer(GL_FLOAT, 0, nrm);
+    glNormalPointer(3, GL_FLOAT, 0, nrm);
     glTexCoordPointer(2, GL_FLOAT, 0, uv);
     glDrawArrays(GL_TRIANGLES, 0, 6);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -129,7 +133,7 @@ inline void drawSolidQuad(float nx, float ny, float nz,
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
     glVertexPointer(3, GL_FLOAT, 0, pos);
-    glNormalPointer(GL_FLOAT, 0, nrm);
+    glNormalPointer(3, GL_FLOAT, 0, nrm);
     glDrawArrays(GL_TRIANGLES, 0, 6);
     glDisableClientState(GL_NORMAL_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);
@@ -203,7 +207,7 @@ inline void drawSolidSphereApprox(float radius, int slices = 10, int stacks = 7)
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
     glVertexPointer(3, GL_FLOAT, 0, verts);
-    glNormalPointer(GL_FLOAT, 0, norms);
+    glNormalPointer(3, GL_FLOAT, 0, norms);
     glDrawArrays(GL_TRIANGLES, 0, n);
     glDisableClientState(GL_NORMAL_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);

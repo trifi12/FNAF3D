@@ -199,7 +199,7 @@ void ShaderProgram::release() {
 }
 
 bool ShaderProgram::ensureBuilt(const char* vertexSrc, const char* fragmentSrc) {
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
     (void)vertexSrc;
     (void)fragmentSrc;
     builtEpoch_ = g_shaderContextEpoch;
@@ -356,7 +356,7 @@ void ShadowMap::release() {
 }
 
 bool ShadowMap::ensureCreated(int resolution) {
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
     (void)resolution;
     builtEpoch_ = g_shaderContextEpoch;
     attemptedThisEpoch_ = true;

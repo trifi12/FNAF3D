@@ -20,7 +20,7 @@ constexpr GLenum kGLTextureMaxAnisotropyExt = 0x84FE;
 constexpr GLenum kGLMaxTextureMaxAnisotropyExt = 0x84FF;
 
 using PFN_GenBuffers    = void(FNN_GL_API*)(GLsizei, GLuint*);
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
 using PFN_BindBuffer    = void(FNN_GL_API*)(GLenum, GLuint);
 using PFN_BufferData    = void(FNN_GL_API*)(GLenum, GLsizeiptr, const GLvoid*, GLenum);
 #else
@@ -52,7 +52,7 @@ WorldGLProcs& getWorldGLProcs() {
     static WorldGLProcs p;
     if (p.epoch != g_worldContextEpoch) {
         p.epoch = g_worldContextEpoch;
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
         p.genBuffers    = &glGenBuffers;
         p.bindBuffer    = &glBindBuffer;
         p.bufferData    = &glBufferData;
@@ -105,7 +105,7 @@ void applyAnisoToTexture(const sf::Texture& tex, float maxAniso) {
     glTexParameterf(GL_TEXTURE_2D, kGLTextureMaxAnisotropyExt, clamped);
 }
 bool loadWorldTex(sf::Texture& tex, const std::string& path) {
-#if defined(FNN_IOS)
+#if defined(FNN_MOBILE)
     sf::Image img;
     if (!img.loadFromFile(path)) return false;
     constexpr unsigned int kMaxWorldTexDim = 1024u;
@@ -222,7 +222,7 @@ void WorldMap::drawBatch(const WorldVboBatch& batch, bool useVertexColor) const 
     ensureBatchVBO(batch);
     const auto& glp = getWorldGLProcs();
 
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
     glDisableClientState(GL_INDEX_ARRAY);
     glDisableClientState(GL_EDGE_FLAG_ARRAY);
 #endif

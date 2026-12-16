@@ -417,9 +417,9 @@ void Game::saveProgress() const {
 }
 
 void Game::loadGraphicsSettings() {
-    applyGraphicsPreset(Platform::isIOS() ? GraphicsQuality::Medium : GraphicsQuality::High);
-    if (Platform::isIOS()) {
-        graphics_.fpsCapMode = 1; // 60 FPS default on iOS to prevent thermal throttling
+    applyGraphicsPreset(Platform::isMobile() ? GraphicsQuality::Medium : GraphicsQuality::High);
+    if (Platform::isMobile()) {
+        graphics_.fpsCapMode = 1; // 60 FPS default on mobile to prevent thermal throttling
         graphics_.floorReflection = 0;
     }
     std::ifstream in(Platform::savePath("save_graphics.dat"));
@@ -464,13 +464,21 @@ void Game::loadGraphicsSettings() {
     if (in >> fov) {
         graphics_.baseFov = std::clamp(fov, 60.f, 100.f);
     }
-    int capMode = Platform::isIOS() ? 1 : 0;
+    int capMode = Platform::isMobile() ? 1 : 0;
     if (in >> capMode) {
         graphics_.fpsCapMode = std::clamp(capMode, 0, 2);
     }
     float tSens = 0.24f;
     if (in >> tSens) {
         touchSens_ = std::clamp(tSens, 0.08f, 0.55f);
+    }
+    float tScale = 1.0f;
+    if (in >> tScale) {
+        touchBtnScale_ = std::clamp(tScale, 0.75f, 1.25f);
+    }
+    float tAlpha = 0.88f;
+    if (in >> tAlpha) {
+        touchBtnAlpha_ = std::clamp(tAlpha, 0.45f, 1.0f);
     }
 }
 
@@ -489,7 +497,9 @@ void Game::saveGraphicsSettings() const {
         << (graphics_.reactiveAnimIdle ? 1 : 0) << " "
         << graphics_.baseFov << " "
         << std::clamp(graphics_.fpsCapMode, 0, 2) << " "
-        << touchSens_ << "\n";
+        << touchSens_ << " "
+        << touchBtnScale_ << " "
+        << touchBtnAlpha_ << "\n";
 }
 
 std::string Game::getFpsCapLabel() const {
@@ -607,9 +617,9 @@ void Game::applyDisplayMode(DisplayMode mode) {
     sf::ContextSettings ctx;
     ctx.depthBits = 24;
     ctx.stencilBits = 8; // Hardware depth24+stencil8 on both Desktop & iOS (required for real-time Restrooms Mirror)
-    ctx.antiAliasingLevel = Platform::isIOS() ? 0 : 4;
+    ctx.antiAliasingLevel = Platform::isMobile() ? 0 : 4;
 
-#if defined(FNN_IOS)
+#if defined(FNN_MOBILE)
     {
         auto desktop = sf::VideoMode::getDesktopMode();
         auto bestMode = desktop;
@@ -642,7 +652,7 @@ void Game::applyDisplayMode(DisplayMode mode) {
     WorldMap::bumpContextEpoch();
     ShaderProgram::bumpContextEpoch();
     applyAnisotropySettings();
-#if defined(_WIN32) && !defined(FNN_IOS)
+#if defined(_WIN32) && !defined(FNN_MOBILE)
     {
         HWND hwnd = static_cast<HWND>(window_.getNativeHandle());
         HINSTANCE hInst = GetModuleHandleW(nullptr);
@@ -669,7 +679,7 @@ void Game::applyDisplayMode(DisplayMode mode) {
             SetForegroundWindow(hwnd);
         }
     }
-#elif !defined(FNN_IOS)
+#elif !defined(FNN_MOBILE)
     {
         sf::Image appIcon;
         if (appIcon.loadFromFile(Platform::assetPath("assets/textures/app_icon.png"))) window_.setIcon(appIcon);
@@ -710,6 +720,15 @@ sf::Vector2u Game::getDrawableSize() const {
                 return {static_cast<unsigned int>(rbW), static_cast<unsigned int>(rbH)};
             }
         }
+    }
+    unsigned int bw = 0, bh = 0;
+    if (Platform::getBackingPixelSize(bw, bh) && bw > 0 && bh > 0) {
+        return {bw, bh};
+    }
+#elif defined(FNN_ANDROID)
+    auto ws = window_.getSize();
+    if (ws.x > 0 && ws.y > 0) {
+        return ws;
     }
     unsigned int bw = 0, bh = 0;
     if (Platform::getBackingPixelSize(bw, bh) && bw > 0 && bh > 0) {
@@ -789,7 +808,7 @@ void Game::setMouseLocked(bool locked) {
 
 void Game::unbindSfmlGLState() {
     (void)window_.setActive(true);
-#if defined(FNN_IOS)
+#if defined(FNN_GLES)
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glDisableClientState(GL_VERTEX_ARRAY);
@@ -841,12 +860,22 @@ void Game::updateSafeAreaTouchLayout() {
     const float topEdge   = uiTop_ + padT;
     const float botEdge   = uiBottom_ - padB;
 
+    const float s = std::clamp(touchBtnScale_, 0.75f, 1.25f);
+    const float gap = 14.f * s;
+    const float flashW = 102.f * s, flashH = 102.f * s;
+    const float camW   = 102.f * s, camH   = 84.f * s;
+    const float intW   = 104.f * s, intH   = 84.f * s;
+    const float crW    = 104.f * s, crH    = 70.f * s;
+    const float runW   = 104.f * s, runH   = 68.f * s;
+    const float pW     = 78.f * s,  pH     = 52.f * s;
+
     touchStickOrigin_  = {leftEdge + 112.f, botEdge - 108.f};
-    touchFlashRect_    = sf::FloatRect({rightEdge - 102.f, botEdge - 102.f}, {102.f, 102.f});
-    touchCamRect_      = sf::FloatRect({rightEdge - 102.f, botEdge - 202.f}, {102.f, 84.f});
-    touchInteractRect_ = sf::FloatRect({rightEdge - 220.f, botEdge - 174.f}, {104.f, 86.f});
-    touchCrouchRect_   = sf::FloatRect({rightEdge - 220.f, botEdge - 76.f},  {104.f, 72.f});
-    touchPauseRect_    = sf::FloatRect({leftEdge + 128.f,  topEdge + 2.f},   {78.f,  52.f});
+    touchFlashRect_    = sf::FloatRect({rightEdge - flashW, botEdge - flashH}, {flashW, flashH});
+    touchCamRect_      = sf::FloatRect({rightEdge - camW,   botEdge - flashH - gap - camH}, {camW, camH});
+    touchCrouchRect_   = sf::FloatRect({rightEdge - flashW - gap - crW, botEdge - crH}, {crW, crH});
+    touchInteractRect_ = sf::FloatRect({rightEdge - flashW - gap - intW, botEdge - crH - gap - intH}, {intW, intH});
+    touchRunRect_      = sf::FloatRect({rightEdge - flashW - gap - runW, botEdge - crH - gap - intH - gap - runH}, {runW, runH});
+    touchPauseRect_    = sf::FloatRect({leftEdge + 128.f, topEdge + 2.f}, {pW, pH});
     touchCamCloseRect_ = sf::FloatRect({500.f,             botEdge - 64.f},  {280.f, 58.f});
     endingFlashBtnRect_ = sf::FloatRect({rightEdge - 112.f, botEdge - 154.f}, {108.f, 78.f});
     endingSkipBtnRect_  = sf::FloatRect({rightEdge - 228.f, uiTop_ + 8.f},    {106.f, 38.f});
@@ -904,6 +933,7 @@ void Game::resetTouchState() {
     endingMoveFinger_ = -1;
     endingLookFinger_ = -1;
     endingTouchForward_ = false;
+    touchRunToggled_ = false;
     touchStickVec_ = {0.f, 0.f};
 }
 
@@ -1736,7 +1766,7 @@ void Game::handleUiPrimaryPress(sf::Vector2f uiPos, bool fromTouch) {
                     settingsRow_ = 5 + static_cast<int>(t);
                     switch (t) {
                         case 0:
-                            if (!Platform::isIOS()) {
+                            if (!Platform::isMobile()) {
                                 applyDisplayMode(static_cast<DisplayMode>((static_cast<int>(displayMode_) + 1) % 3));
                             }
                             break;
@@ -2007,16 +2037,20 @@ void Game::processEvents() {
                 audio_.setPaused(true);
                 setMouseLocked(false);
                 appSuspendedAudio_ = false;
-            } else if (Platform::isIOS()) {
-                // Pause menu/ending/ambience audio cleanly while iOS app is backgrounded or interrupted by call
+            } else if (Platform::isMobile()) {
+                // Pause menu/ending/ambience audio cleanly while mobile app is backgrounded or interrupted by call
                 audio_.setPaused(true);
                 appSuspendedAudio_ = true;
             }
         }
         if (event->is<sf::Event::FocusGained>()) {
-            if (Platform::isIOS()) {
+            if (Platform::isMobile()) {
                 Platform::initAudioSession();
                 Platform::configureNativeWindow();
+                if (Platform::isAndroid()) {
+                    ObjModel::bumpContextEpoch();
+                    WorldMap::bumpContextEpoch();
+                }
                 setupViewport();
                 updateSafeAreaTouchLayout();
                 if (appSuspendedAudio_ && screen_ != Screen::Paused) {
@@ -2031,13 +2065,13 @@ void Game::processEvents() {
         }
 
         if (const auto* kp = event->getIf<sf::Event::KeyPressed>()) {
-            if (kp->code == sf::Keyboard::Key::F10 && !Platform::isIOS()) {
+            if (kp->code == sf::Keyboard::Key::F10 && !Platform::isMobile()) {
                 Platform::setDesktopTouchPreview(!Platform::isTouchControlsEnabled());
                 updateSafeAreaTouchLayout();
                 setMouseLocked(screen_ == Screen::Playing && !cameras_.isOpen() && !Platform::isTouchControlsEnabled());
                 continue;
             }
-            if (kp->code == sf::Keyboard::Key::F11 && !Platform::isIOS()) {
+            if (kp->code == sf::Keyboard::Key::F11 && !Platform::isMobile()) {
                 int next = (static_cast<int>(displayMode_) + 1) % 3;
                 applyDisplayMode(static_cast<DisplayMode>(next));
                 saveGraphicsSettings();
@@ -2231,7 +2265,7 @@ void Game::processEvents() {
                         }
                         saveGraphicsSettings();
                     } else if (settingsRow_ == 5) {
-                        if (!Platform::isIOS()) {
+                        if (!Platform::isMobile()) {
                             int next = (static_cast<int>(displayMode_) + 2) % 3;
                             applyDisplayMode(static_cast<DisplayMode>(next));
                             saveGraphicsSettings();
@@ -2285,7 +2319,7 @@ void Game::processEvents() {
                         }
                         saveGraphicsSettings();
                     } else if (settingsRow_ == 5) {
-                        if (!Platform::isIOS()) {
+                        if (!Platform::isMobile()) {
                             int next = (static_cast<int>(displayMode_) + 1) % 3;
                             applyDisplayMode(static_cast<DisplayMode>(next));
                             saveGraphicsSettings();
@@ -2523,6 +2557,11 @@ void Game::processEvents() {
                         performInteractAction();
                     } else if (touchCrouchRect_.contains(uiPos)) {
                         touchCrouchToggled_ = !touchCrouchToggled_;
+                        if (touchCrouchToggled_) touchRunToggled_ = false;
+                        Platform::triggerHaptic(HapticKind::Light);
+                    } else if (touchRunRect_.contains(uiPos)) {
+                        touchRunToggled_ = !touchRunToggled_;
+                        if (touchRunToggled_) touchCrouchToggled_ = false;
                         Platform::triggerHaptic(HapticKind::Light);
                     } else if (uiPos.x < 560.f && touchMoveFinger_ < 0) {
                         touchMoveFinger_ = fid;
@@ -2976,7 +3015,8 @@ void Game::update(float dt) {
         playerCrouching = crouch;
         float stickMag = std::hypot(touchStickVec_.x, touchStickVec_.y);
         bool touchAutoSprint = Platform::isTouchControlsEnabled() && (stickMag > 0.86f);
-        bool wantSprint = !crouch && (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) || touchAutoSprint);
+        bool touchBtnSprint  = Platform::isTouchControlsEnabled() && touchRunToggled_ && (stickMag > 0.14f);
+        bool wantSprint = !crouch && (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) || touchAutoSprint || touchBtnSprint);
         if (stamina_ <= 1.0f) {
             staminaExhausted_ = true;
         } else if (staminaExhausted_ && stamina_ >= 22.0f) {
@@ -3631,13 +3671,13 @@ void Game::renderRestroomMirrorPass(sf::Vector3f camPos,
     glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_ALWAYS);
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
     glDepthRange(1.0, 1.0);
 #else
     glDepthRangef(1.0f, 1.0f);
 #endif
     drawMirrorQuad();
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
     glDepthRange(0.0, 1.0);
 #else
     glDepthRangef(0.0f, 1.0f);
@@ -3749,7 +3789,7 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     glEnable(GL_LIGHTING);
     glEnable(GL_LIGHT0);
     glEnable(GL_COLOR_MATERIAL);
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
     glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
 #endif
 
@@ -4331,7 +4371,7 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
 }
 
 void Game::render() {
-#if defined(FNN_IOS)
+#if defined(FNN_MOBILE)
     {
         auto curDraw = getDrawableSize();
         if (curDraw != lastDrawableSize_) {
@@ -4512,7 +4552,7 @@ void Game::render() {
         glEnable(GL_LIGHTING);
         glEnable(GL_LIGHT0);
         glEnable(GL_COLOR_MATERIAL);
-    #if !defined(FNN_IOS)
+    #if !defined(FNN_GLES)
     glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
 #endif
         GLfloat scAmb[] = {0.18f, 0.10f, 0.10f, 1.f};
@@ -5339,7 +5379,7 @@ void Game::renderChapter1Ending() {
         glEnable(GL_LIGHTING);
         glEnable(GL_LIGHT0);
         glEnable(GL_COLOR_MATERIAL);
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
         glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
 #endif
         float cutT = std::clamp((endingPhaseTimer_ - static_cast<float>(endingBreachCut_) * 2.4f) / 2.4f, 0.f, 1.f);
@@ -5494,7 +5534,7 @@ void Game::renderChapter1Ending() {
         glEnable(GL_LIGHTING);
         glEnable(GL_LIGHT0);
         glEnable(GL_COLOR_MATERIAL);
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
         glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
 #endif
         glEnable(GL_FOG);
@@ -6285,7 +6325,7 @@ void Game::renderMainMenu() {
         glEnable(GL_LIGHT0);
         glEnable(GL_LIGHT1);
         glEnable(GL_COLOR_MATERIAL);
-    #if !defined(FNN_IOS)
+    #if !defined(FNN_GLES)
     glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
 #endif
 
@@ -7012,7 +7052,7 @@ void Game::renderExtras() {
         glEnable(GL_LIGHT0);
         glEnable(GL_LIGHT1);
         glEnable(GL_COLOR_MATERIAL);
-    #if !defined(FNN_IOS)
+    #if !defined(FNN_GLES)
     glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
 #endif
 
@@ -8045,10 +8085,10 @@ void Game::renderSettings() {
         window_.draw(vt);
     };
 
-    std::string dispShort = Platform::isIOS() ? "LANDSCAPE"
+    std::string dispShort = Platform::isMobile() ? "LANDSCAPE"
                           : ((displayMode_ == DisplayMode::Windowed) ? "WINDOWED"
                           : (displayMode_ == DisplayMode::WindowedFullscreen) ? "BORDERLESS" : "FULLSCREEN");
-    drawSettingRow(0, Platform::isIOS() ? "ORIENTATION" : "DISPLAY MODE [F11]", dispShort, false, false);
+    drawSettingRow(0, Platform::isMobile() ? "ORIENTATION" : "DISPLAY MODE [F11]", dispShort, false, false);
     drawSettingRow(1, "GRAPHICS QUALITY",   getGraphicsQualityLabel(), false, false);
     drawSettingRow(2, "FLOOR REFLECTION",   getReflectionLabel(), false, false);
     drawSettingRow(3, "RAY BOUNCE LIGHT",   graphics_.bounceLighting ? "ON" : "OFF", true, graphics_.bounceLighting);
@@ -8550,7 +8590,7 @@ void Game::renderCustomNight() {
     glEnable(GL_TEXTURE_2D);
     glEnable(GL_LIGHTING);
     glEnable(GL_COLOR_MATERIAL);
-#if !defined(FNN_IOS)
+#if !defined(FNN_GLES)
     glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
 #endif
     glEnable(GL_LIGHT0);
@@ -8574,7 +8614,7 @@ void Game::renderCustomNight() {
     for (size_t i = 0; i < 4; ++i) {
         const auto& r = customPortraitRects_[i];
         int x0 = 0, x1 = 1, yTop = 0, yBot = 1;
-#if defined(FNN_IOS)
+#if defined(FNN_MOBILE)
         {
             const float u0 = (r.position.x - uiLeft_) / std::max(1.f, uiRight_ - uiLeft_);
             const float u1 = (r.position.x + r.size.x - uiLeft_) / std::max(1.f, uiRight_ - uiLeft_);
@@ -8938,8 +8978,16 @@ void Game::renderTouchControlsHUD() {
     window_.setView(uiView_);
     if (!fontLoaded_) return;
 
+    const float alphaMul = std::clamp(touchBtnAlpha_, 0.45f, 1.0f);
+    auto scaleAlpha = [&](sf::Color c) -> sf::Color {
+        c.a = static_cast<std::uint8_t>(std::clamp(static_cast<float>(c.a) * alphaMul, 0.f, 255.f));
+        return c;
+    };
     auto drawTouchBtn = [&](const sf::FloatRect& r, const std::string& lbl, const std::string& sub,
                             sf::Color fill, sf::Color outline, sf::Color txtCol) {
+        fill = scaleAlpha(fill);
+        outline = scaleAlpha(outline);
+        txtCol = scaleAlpha(txtCol);
         sf::RectangleShape b(r.size);
         b.setPosition(r.position);
         b.setFillColor(fill);
@@ -9029,6 +9077,11 @@ void Game::renderTouchControlsHUD() {
                      touchCrouchToggled_ ? sf::Color(68, 26, 28, 205) : sf::Color(14, 18, 26, 165),
                      touchCrouchToggled_ ? sf::Color(238, 88, 92, 235) : sf::Color(78, 88, 108, 175),
                      touchCrouchToggled_ ? sf::Color(255, 190, 195) : sf::Color(196, 206, 220));
+
+        drawTouchBtn(touchRunRect_, "RUN", touchRunToggled_ ? "SPRINT" : "WALK",
+                     touchRunToggled_ ? sf::Color(74, 48, 14, 205) : sf::Color(14, 18, 26, 165),
+                     touchRunToggled_ ? sf::Color(245, 168, 42, 235) : sf::Color(78, 88, 108, 175),
+                     touchRunToggled_ ? sf::Color(255, 228, 165) : sf::Color(196, 206, 220));
 
         bool camAvail = (!powerOutage_ && !cameras_.isBlackedOut());
         drawTouchBtn(touchCamRect_, "CAM", camAvail ? "TABLET" : "OFFLINE",
