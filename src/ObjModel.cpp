@@ -189,6 +189,7 @@ void ObjModel::ensureBatchVBO(const ObjMaterialBatch& batch) const {
     const auto& glp = getGLBufferProcs();
     if (!glp.supported) return;
 
+    while (glGetError() != GL_NO_ERROR) {}
     GLuint id = 0;
     glp.genBuffers(1, &id);
     if (id != 0) {
@@ -200,8 +201,15 @@ void ObjModel::ensureBatchVBO(const ObjMaterialBatch& batch) const {
         glp.bindBuffer(kGLArrayBuffer, 0);
         if (glGetError() == GL_NO_ERROR) {
             batch.vboId = static_cast<unsigned int>(id);
-#if defined(FNN_MOBILE)
-            // Release duplicate CPU vertex array on mobile once uploaded to static GPU VBO (saves ~300MB+ RAM to prevent OOM!)
+#if defined(FNN_ANDROID)
+            // Release ALL duplicate CPU vertex arrays on Android once uploaded to GPU VBO (cloth uses static VBO on Android)
+            {
+                auto& mutVerts = const_cast<std::vector<ObjVertex>&>(batch.vertices);
+                mutVerts.clear();
+                mutVerts.shrink_to_fit();
+            }
+#elif defined(FNN_MOBILE)
+            // Release duplicate CPU vertex array on iOS once uploaded to static GPU VBO
             if (batch.part != "cloth" && batch.material != "tbl_cloth") {
                 auto& mutVerts = const_cast<std::vector<ObjVertex>&>(batch.vertices);
                 mutVerts.clear();
@@ -1000,7 +1008,11 @@ void ObjModel::render(const AnimatronicPalette& palette,
             glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, noEmit);
         }
 
-        if (isDynamicCloth && pose.clothWaveAmp > 0.004f) {
+#if defined(FNN_ANDROID)
+        if (false && isDynamicCloth && !batch.vertices.empty() && pose.clothWaveAmp > 0.004f) {
+#else
+        if (isDynamicCloth && !batch.vertices.empty() && pose.clothWaveAmp > 0.004f) {
+#endif
             static thread_local std::vector<ObjVertex> clothVerts;
             clothVerts = batch.vertices;
             const float invSpan = 1.f / std::max(0.18f, clothPivotY_ - clothMinY_);

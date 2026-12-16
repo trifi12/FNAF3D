@@ -67,6 +67,7 @@ struct WorldVboBatch {
     std::vector<WorldVertex> vertices;
     mutable unsigned int vboId = 0;
     mutable unsigned int vboEpoch = 0;
+    mutable size_t vboVertexCount = 0;
 };
 
 class WorldMap {
@@ -111,7 +112,7 @@ public:
     float getCurtainPanelWidth() const { return std::max(0.20f, 1.35f * (1.f - curtainOpenAnim_)); }
     bool isCurtainPassable() const { return curtainOpenAnim_ >= 0.62f; }
     void renderFloorOnly(float alpha = 1.0f, bool preserveVertexColor = false) const;
-    void render3D(float timeSec, float musicBoxLevel, bool flashlightOn, bool powerOutage, int installedBatteries, bool drawFloor = true, bool specularSheen = true) const;
+    void render3D(float timeSec, float musicBoxLevel, bool flashlightOn, bool powerOutage, int installedBatteries, bool drawFloor = true, bool specularSheen = true, const sf::Vector3f* cullCamPos = nullptr, float cullCamYawDeg = 0.f, float maxPropDist = 999.f) const;
     void renderAtmosphericOverlays(float timeSec, sf::Vector3f camPos, sf::Vector3f flashlightDir, bool flashlightOn, bool powerOutage) const;
     void renderShadowGeometry() const;
     bool raycastHit(sf::Vector3f origin, sf::Vector3f dir, float maxDist, sf::Vector3f& outHit) const;

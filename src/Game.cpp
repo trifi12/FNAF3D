@@ -544,6 +544,12 @@ void Game::loadGraphicsSettings() {
     if (in >> tAlpha) {
         touchBtnAlpha_ = std::clamp(tAlpha, 0.45f, 1.0f);
     }
+#if defined(FNN_ANDROID)
+    if (graphics_.quality == GraphicsQuality::Low) {
+        graphics_.floorReflection = 0;
+        graphics_.bounceLighting = false;
+    }
+#endif
 }
 
 void Game::saveGraphicsSettings() const {
@@ -4247,14 +4253,24 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
 
         // 4. Render normal upright scene above floor + dynamic contact shadows + real PCF shadow map
         bindWorldShaderPass(1.0f, true);
+#if defined(FNN_ANDROID)
+        const float androidPropDistRefl = (graphics_.quality == GraphicsQuality::Low) ? 15.0f : 22.0f;
+        const float androidAnimDistRefl = (graphics_.quality == GraphicsQuality::Low) ? 20.0f : 28.0f;
+        world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_, false, graphics_.specularSheen, &camPos, camYaw, androidPropDistRefl);
+#else
         world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_, false, graphics_.specularSheen);
+#endif
         ShaderProgram::unbind();
         if (graphics_.quality >= GraphicsQuality::Medium) {
             animatronics_.renderContactShadows(camPos, useFlashlight, graphics_.quality >= GraphicsQuality::High);
         }
         if (!s_loggedSteps) logStage("render3DWorld::animatronics");
         bindWorldShaderPass(1.0f, true);
+#if defined(FNN_ANDROID)
+        animatronics_.renderAll3D(&camPos, camYaw, androidAnimDistRefl);
+#else
         animatronics_.renderAll3D();
+#endif
         if (screen_ == Screen::Playing) {
             if (cameraLightMode) {
                 // Part 7 & Part 12: FULL live animated Hu Tao + real hand-held 3D flashlight visible on Security Cameras!
@@ -4273,23 +4289,44 @@ void Game::render3DWorld(sf::Vector3f camPos, float camYaw, float camPitch, floa
     } else {
         applyWorldBounceLight();
         bindWorldShaderPass(1.0f, true);
+#if defined(FNN_ANDROID)
+        const float androidPropDist = (graphics_.quality == GraphicsQuality::Low) ? 15.0f : 22.0f;
+        const float androidAnimDist = (graphics_.quality == GraphicsQuality::Low) ? 20.0f : 28.0f;
+        world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_, true, graphics_.specularSheen, &camPos, camYaw, androidPropDist);
+#else
         world_.render3D(elapsed_, musicBox_, useFlashlight, powerOutage_, installedBatteries_, true, graphics_.specularSheen);
+#endif
         ShaderProgram::unbind();
         if (graphics_.quality >= GraphicsQuality::Medium) {
             animatronics_.renderContactShadows(camPos, useFlashlight, graphics_.quality >= GraphicsQuality::High);
         }
         if (!s_loggedSteps) logStage("render3DWorld::animatronics");
         bindWorldShaderPass(1.0f, true);
+#if defined(FNN_ANDROID)
+        animatronics_.renderAll3D(&camPos, camYaw, androidAnimDist);
+#else
         animatronics_.renderAll3D();
+#endif
         if (screen_ == Screen::Playing) {
             if (cameraLightMode) {
                 renderHuTaoAt({playerPos_.x, 0.f, playerPos_.y}, 180.f - playerYaw_, false, true);
             } else {
+#if defined(FNN_ANDROID)
+                // On Android, skip rendering the 86k-triangle FP lower body unless the player is actually looking down
+                if (playerPitch_ < -16.f) {
+                    float rad = playerYaw_ * (kPi / 180.f);
+                    float lookDownT = std::clamp((-playerPitch_ - 10.f) / 60.f, 0.f, 1.f);
+                    float fpBack = 0.22f + 0.14f * lookDownT + 0.20f * playerCrouchBlend_;
+                    renderHuTaoAt({playerPos_.x - std::sin(rad) * fpBack, 0.f, playerPos_.y + std::cos(rad) * fpBack},
+                                  180.f - playerYaw_, true, false);
+                }
+#else
                 float rad = playerYaw_ * (kPi / 180.f);
                 float lookDownT = std::clamp((-playerPitch_ - 10.f) / 60.f, 0.f, 1.f);
                 float fpBack = 0.22f + 0.14f * lookDownT + 0.20f * playerCrouchBlend_;
                 renderHuTaoAt({playerPos_.x - std::sin(rad) * fpBack, 0.f, playerPos_.y + std::cos(rad) * fpBack},
                               180.f - playerYaw_, true, false);
+#endif
             }
         }
         ShaderProgram::unbind();

@@ -192,6 +192,7 @@ void WorldMap::releaseVBOs() {
         }
         b.vboId = 0;
         b.vboEpoch = 0;
+        b.vboVertexCount = 0;
     };
     del(floorBatch_);
     del(ceilingBatch_);
@@ -202,9 +203,11 @@ void WorldMap::ensureBatchVBO(const WorldVboBatch& batch) const {
     if (batch.vboEpoch == g_worldContextEpoch || batch.vertices.empty()) return;
     batch.vboEpoch = g_worldContextEpoch;
     batch.vboId = 0;
+    batch.vboVertexCount = batch.vertices.size();
     const auto& glp = getWorldGLProcs();
     if (!glp.supported) return;
 
+    while (glGetError() != GL_NO_ERROR) {}
     GLuint id = 0;
     glp.genBuffers(1, &id);
     if (id != 0) {
@@ -216,6 +219,11 @@ void WorldMap::ensureBatchVBO(const WorldVboBatch& batch) const {
         glp.bindBuffer(kGLArrayBuffer, 0);
         if (glGetError() == GL_NO_ERROR) {
             batch.vboId = static_cast<unsigned int>(id);
+#if defined(FNN_MOBILE)
+            auto& mutVerts = const_cast<std::vector<WorldVertex>&>(batch.vertices);
+            mutVerts.clear();
+            mutVerts.shrink_to_fit();
+#endif
         } else {
             glp.deleteBuffers(1, &id);
             batch.vboId = 0;
@@ -224,7 +232,8 @@ void WorldMap::ensureBatchVBO(const WorldVboBatch& batch) const {
 }
 
 void WorldMap::drawBatch(const WorldVboBatch& batch, bool useVertexColor) const {
-    if (batch.vertices.empty()) return;
+    const size_t vCount = (batch.vboId != 0 && batch.vboVertexCount > 0) ? batch.vboVertexCount : batch.vertices.size();
+    if (vCount == 0) return;
     ensureBatchVBO(batch);
     const auto& glp = getWorldGLProcs();
 
@@ -249,9 +258,9 @@ void WorldMap::drawBatch(const WorldVboBatch& batch, bool useVertexColor) const 
         if (useVertexColor) {
             glColorPointer(4, GL_FLOAT, sizeof(WorldVertex), reinterpret_cast<const void*>(offsetof(WorldVertex, r)));
         }
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.vertices.size()));
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.vboVertexCount > 0 ? batch.vboVertexCount : batch.vertices.size()));
         glp.bindBuffer(kGLArrayBuffer, 0);
-    } else {
+    } else if (!batch.vertices.empty()) {
         const auto* ptr = batch.vertices.data();
         glVertexPointer(3, GL_FLOAT, sizeof(WorldVertex), &ptr->x);
         glTexCoordPointer(2, GL_FLOAT, sizeof(WorldVertex), &ptr->u);
@@ -383,6 +392,14 @@ bool WorldMap::loadPropModels(const std::string& modelDir) {
         "props/kuromi.obj"
     };
     for (int i = 0; i < PropCount; ++i) {
+#if defined(FNN_ANDROID)
+        // vent_panel.obj is 21.1 MB / 82,232 tris instanced 17x (~1.4M tris/frame!);
+        // on Android we render a crisp lightweight 3D metal vent grille box instead to prevent GPU/OOM crash.
+        if (i == PropVentPanel) {
+            propLoaded_[static_cast<size_t>(i)] = false;
+            continue;
+        }
+#endif
         propLoaded_[static_cast<size_t>(i)] = propModels_[static_cast<size_t>(i)].loadFromFile(
             modelDir + "/" + kPropFiles[static_cast<size_t>(i)]);
     }
@@ -2075,7 +2092,7 @@ void WorldMap::renderShadowGeometry() const {
     drawBatch(floorBatch_, false);
     drawBatch(ceilingBatch_, false);
     for (size_t i = 0; i < staticBatches_.size(); ++i) {
-        if (!staticBatches_[i].vertices.empty()) {
+        if (!staticBatches_[i].vertices.empty() || staticBatches_[i].vboVertexCount > 0) {
             drawBatch(staticBatches_[i], false);
         }
     }
@@ -2092,7 +2109,7 @@ void WorldMap::renderShadowGeometry() const {
     }
 }
 
-void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOutage, int installedBatteries, bool drawFloor, bool specularSheen) const {
+void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOutage, int installedBatteries, bool drawFloor, bool specularSheen, const sf::Vector3f* cullCamPos, float cullCamYawDeg, float maxPropDist) const {
     glc::color3f(1.f, 1.f, 1.f);
 
     const float noSpec[4]    = {0.0f, 0.0f, 0.0f, 1.f};
@@ -2131,7 +2148,7 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
     const float graniteSpec[4]   = {0.38f, 0.38f, 0.42f, 1.f};
     const float mirrorSpec[4]    = {0.72f, 0.76f, 0.80f, 1.f};
     for (size_t i = 0; i < staticBatches_.size() && i < 13; ++i) {
-        if (staticBatches_[i].vertices.empty()) continue;
+        if (staticBatches_[i].vertices.empty() && staticBatches_[i].vboVertexCount == 0) continue;
         if (i == 3) {
             applySpec(metalSpec, 52.f);
         } else if (i == 12) {
@@ -2153,6 +2170,11 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
 
     // Draw all real 3D ObjModel Props extracted from newmodels/ (opaque pass first, then alpha-blended decals/cobwebs)
     if (!propInstances_.empty()) {
+        const float maxDist2 = maxPropDist * maxPropDist;
+        const float camYawRad = cullCamYawDeg * (3.14159265359f / 180.f);
+        const float camFwdX = std::sin(camYawRad);
+        const float camFwdZ = -std::cos(camYawRad);
+
         applySpec(woodSpec, 18.f);
         glc::color3f(1.f, 1.f, 1.f);
         for (int pass = 0; pass < 2; ++pass) {
@@ -2163,14 +2185,50 @@ void WorldMap::render3D(float timeSec, float musicBoxLevel, bool, bool powerOuta
             for (const auto& pi : propInstances_) {
                 if (pi.alphaBlend != alphaPass) continue;
                 if (pi.propId < 0 || pi.propId >= PropCount) continue;
-                if (!propLoaded_[static_cast<size_t>(pi.propId)]) continue;
+                if (cullCamPos != nullptr) {
+                    float dx = pi.x - cullCamPos->x;
+                    float dz = pi.z - cullCamPos->z;
+                    float d2 = dx * dx + dz * dz;
+                    if (d2 > maxDist2) continue;
+                    if (d2 > 10.24f) { // > 3.2m away: skip props well behind the camera
+                        float invD = 1.f / std::sqrt(d2);
+                        float dot = (dx * invD) * camFwdX + (dz * invD) * camFwdZ;
+                        if (dot < -0.25f) continue;
+                    }
+                }
+                if (!propLoaded_[static_cast<size_t>(pi.propId)]) {
+#if defined(FNN_ANDROID)
+                    if (pi.propId == PropVentPanel && !alphaPass) {
+                        glPushMatrix();
+                        glTranslatef(pi.x, pi.y, pi.z);
+                        if (std::abs(pi.yawDeg) > 0.01f) glRotatef(pi.yawDeg, 0.f, 1.f, 0.f);
+                        if (std::abs(pi.pitchDeg) > 0.01f) glRotatef(pi.pitchDeg, 1.f, 0.f, 0.f);
+                        glDisable(GL_TEXTURE_2D);
+                        bindWhiteTexture();
+                        glc::color3f(0.24f, 0.26f, 0.29f);
+                        glc::drawSolidBox(-0.34f * pi.sx, -0.22f * pi.sy, -0.025f * pi.sz,
+                                           0.68f * pi.sx,  0.44f * pi.sy,  0.050f * pi.sz);
+                        glc::color3f(0.08f, 0.09f, 0.10f);
+                        glc::drawSolidBox(-0.28f * pi.sx, -0.16f * pi.sy, -0.032f * pi.sz,
+                                           0.56f * pi.sx,  0.32f * pi.sy,  0.064f * pi.sz);
+                        glc::color3f(1.f, 1.f, 1.f);
+                        glEnable(GL_TEXTURE_2D);
+                        glPopMatrix();
+                    }
+#endif
+                    continue;
+                }
                 glPushMatrix();
                 glTranslatef(pi.x, pi.y, pi.z);
                 if (std::abs(pi.yawDeg) > 0.01f) glRotatef(pi.yawDeg, 0.f, 1.f, 0.f);
                 if (std::abs(pi.pitchDeg) > 0.01f) glRotatef(pi.pitchDeg, 1.f, 0.f, 0.f);
                 if (pi.propId == PropDiningTable) {
                     applySpec(matteSpec, 4.f);
+#if defined(FNN_ANDROID)
+                    propModels_[static_cast<size_t>(pi.propId)].renderProp(pi.sx, pi.sy, pi.sz, false);
+#else
                     propModels_[static_cast<size_t>(pi.propId)].renderClothProp(pi.sx, pi.sy, pi.sz, timeSec, pi.x * 0.7f + pi.z * 0.5f);
+#endif
                     applySpec(woodSpec, 18.f);
                 } else {
                     propModels_[static_cast<size_t>(pi.propId)].renderProp(pi.sx, pi.sy, pi.sz, alphaPass);

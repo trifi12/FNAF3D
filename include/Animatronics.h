@@ -180,7 +180,7 @@ public:
                                 std::string& outKillerName,
                                 int& outKillerIdx) const;
 
-    void renderAll3D() const;
+    void renderAll3D(const sf::Vector3f* cullCamPos = nullptr, float cullCamYawDeg = 0.f, float maxDist = 999.f) const;
     void renderContactShadows(sf::Vector3f lightOrigin, bool lightOn, bool directional) const;
     void renderKillerJumpscare(int idx, float progress, float shakeX, float shakeY) const;
     void renderCustomNightPortrait(int animIdx, float smoothLevel, float elapsed) const;

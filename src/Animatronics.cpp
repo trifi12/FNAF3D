@@ -3247,14 +3247,32 @@ void AnimatronicManager::renderContactShadows(sf::Vector3f lightOrigin, bool lig
     glEnable(GL_LIGHTING);
 }
 
-void AnimatronicManager::renderAll3D() const {
+void AnimatronicManager::renderAll3D(const sf::Vector3f* cullCamPos, float cullCamYawDeg, float maxDist) const {
     float freddyXZ, freddyY, bonnieXZ, bonnieY, chicaXZ, chicaY, foxyXZ, foxyY;
     computeModelScales(freddyModel_, kFreddyTargetH, kFreddyTargetW, freddyXZ, freddyY);
     computeModelScales(bonnieModel_, kBonnieTargetH, kBonnieTargetW, bonnieXZ, bonnieY);
     computeModelScales(chicaModel_,  kChicaTargetH,  kChicaTargetW,  chicaXZ,  chicaY);
     computeModelScales(foxyModel_,   kFoxyTargetH,   kFoxyTargetW,   foxyXZ,   foxyY);
 
-    {
+    const float maxDist2 = maxDist * maxDist;
+    const float camYawRad = cullCamYawDeg * (3.14159265359f / 180.f);
+    const float camFwdX = std::sin(camYawRad);
+    const float camFwdZ = -std::cos(camYawRad);
+    auto shouldRenderAnim = [&](sf::Vector2f pos) -> bool {
+        if (cullCamPos == nullptr) return true;
+        float dx = pos.x - cullCamPos->x;
+        float dz = pos.y - cullCamPos->z;
+        float d2 = dx * dx + dz * dz;
+        if (d2 > maxDist2) return false;
+        if (d2 > 20.25f) { // > 4.5m away: skip animatronics far behind the camera
+            float invD = 1.f / std::sqrt(d2);
+            float dot = (dx * invD) * camFwdX + (dz * invD) * camFwdZ;
+            if (dot < -0.35f) return false;
+        }
+        return true;
+    };
+
+    if (shouldRenderAnim(freddyPos_)) {
         const bool onStage = isFreddyOnStage();
         const bool laughing = (freddyState_ == FreddyState::SupportLaugh) || (freddyLaughAnimTimer_ > 0.f);
         const bool dormantStage = (freddyState_ == FreddyState::Inactive || freddyState_ == FreddyState::IdleOnStage);
@@ -3330,7 +3348,7 @@ void AnimatronicManager::renderAll3D() const {
         glPopMatrix();
     }
 
-    {
+    if (shouldRenderAnim(bonniePos_)) {
         bool bonnieHostile = (bonnieStage_ == BonnieStage::Stage4_ExtremeCloseUp ||
                               bonnieStage_ == BonnieStage::Stage4_FlickerWarning);
         float bonnieStageTwitch = (bonnieStage_ == BonnieStage::Stage1_HeadDown) ? 0.f
@@ -3365,7 +3383,7 @@ void AnimatronicManager::renderAll3D() const {
         glPopMatrix();
     }
 
-    {
+    if (shouldRenderAnim(chicaPos_)) {
         // Chica 5-phase smooth shutdown <-> activation pose (straight-down relaxed arms when inactive!)
         float act = std::clamp(chicaActiveBlend_, 0.f, 1.f);
         float eyePhase  = std::clamp(act / 0.35f, 0.f, 1.f);
@@ -3408,7 +3426,7 @@ void AnimatronicManager::renderAll3D() const {
         glPopMatrix();
     }
 
-    if (validateSingleFoxyInstance()) {
+    if (validateSingleFoxyInstance() && shouldRenderAnim(foxyPos_)) {
         AnimPose p;
         p.walkCycle = foxyWalkCycle_;
         p.walkBlend = foxyWalkBlend_;
