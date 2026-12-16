@@ -106,7 +106,7 @@ inline void drawTexturedQuad(float nx, float ny, float nz,
     glEnableClientState(GL_NORMAL_ARRAY);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
     glVertexPointer(3, GL_FLOAT, 0, pos);
-    glNormalPointer(3, GL_FLOAT, 0, nrm);
+    glNormalPointer(GL_FLOAT, 0, nrm);
     glTexCoordPointer(2, GL_FLOAT, 0, uv);
     glDrawArrays(GL_TRIANGLES, 0, 6);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -133,7 +133,7 @@ inline void drawSolidQuad(float nx, float ny, float nz,
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
     glVertexPointer(3, GL_FLOAT, 0, pos);
-    glNormalPointer(3, GL_FLOAT, 0, nrm);
+    glNormalPointer(GL_FLOAT, 0, nrm);
     glDrawArrays(GL_TRIANGLES, 0, 6);
     glDisableClientState(GL_NORMAL_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);
@@ -207,7 +207,7 @@ inline void drawSolidSphereApprox(float radius, int slices = 10, int stacks = 7)
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
     glVertexPointer(3, GL_FLOAT, 0, verts);
-    glNormalPointer(3, GL_FLOAT, 0, norms);
+    glNormalPointer(GL_FLOAT, 0, norms);
     glDrawArrays(GL_TRIANGLES, 0, n);
     glDisableClientState(GL_NORMAL_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);
