@@ -108,31 +108,37 @@ bool loadWorldTex(sf::Texture& tex, const std::string& path) {
 #if defined(FNN_MOBILE)
     sf::Image img;
     if (!img.loadFromFile(path)) return false;
+#if defined(FNN_ANDROID)
+    constexpr unsigned int kMaxWorldTexDim = 512u;
+#else
     constexpr unsigned int kMaxWorldTexDim = 1024u;
+#endif
     while (img.getSize().x > kMaxWorldTexDim || img.getSize().y > kMaxWorldTexDim) {
         const auto sz = img.getSize();
         const unsigned int nw = std::max(1u, sz.x / 2u);
         const unsigned int nh = std::max(1u, sz.y / 2u);
-        sf::Image half({nw, nh}, sf::Color::Transparent);
+        const std::uint8_t* src = img.getPixelsPtr();
+        std::vector<std::uint8_t> dst(static_cast<size_t>(nw) * nh * 4u);
         for (unsigned int y = 0; y < nh; ++y) {
             const unsigned int sy0 = y * 2u;
             const unsigned int sy1 = std::min(sz.y - 1u, sy0 + 1u);
+            const std::uint8_t* row0 = src + static_cast<size_t>(sy0) * sz.x * 4u;
+            const std::uint8_t* row1 = src + static_cast<size_t>(sy1) * sz.x * 4u;
+            std::uint8_t* outRow = dst.data() + static_cast<size_t>(y) * nw * 4u;
             for (unsigned int x = 0; x < nw; ++x) {
                 const unsigned int sx0 = x * 2u;
                 const unsigned int sx1 = std::min(sz.x - 1u, sx0 + 1u);
-                const sf::Color c00 = img.getPixel({sx0, sy0});
-                const sf::Color c10 = img.getPixel({sx1, sy0});
-                const sf::Color c01 = img.getPixel({sx0, sy1});
-                const sf::Color c11 = img.getPixel({sx1, sy1});
-                half.setPixel({x, y}, sf::Color(
-                    static_cast<std::uint8_t>((c00.r + c10.r + c01.r + c11.r + 2) >> 2),
-                    static_cast<std::uint8_t>((c00.g + c10.g + c01.g + c11.g + 2) >> 2),
-                    static_cast<std::uint8_t>((c00.b + c10.b + c01.b + c11.b + 2) >> 2),
-                    static_cast<std::uint8_t>((c00.a + c10.a + c01.a + c11.a + 2) >> 2)
-                ));
+                const std::uint8_t* p00 = row0 + static_cast<size_t>(sx0) * 4u;
+                const std::uint8_t* p10 = row0 + static_cast<size_t>(sx1) * 4u;
+                const std::uint8_t* p01 = row1 + static_cast<size_t>(sx0) * 4u;
+                const std::uint8_t* p11 = row1 + static_cast<size_t>(sx1) * 4u;
+                outRow[x * 4u + 0u] = static_cast<std::uint8_t>((p00[0] + p10[0] + p01[0] + p11[0] + 2u) >> 2);
+                outRow[x * 4u + 1u] = static_cast<std::uint8_t>((p00[1] + p10[1] + p01[1] + p11[1] + 2u) >> 2);
+                outRow[x * 4u + 2u] = static_cast<std::uint8_t>((p00[2] + p10[2] + p01[2] + p11[2] + 2u) >> 2);
+                outRow[x * 4u + 3u] = static_cast<std::uint8_t>((p00[3] + p10[3] + p01[3] + p11[3] + 2u) >> 2);
             }
         }
-        img = std::move(half);
+        img = sf::Image(sf::Vector2u{nw, nh}, dst.data());
     }
     return tex.loadFromImage(img);
 #else

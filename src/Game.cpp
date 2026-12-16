@@ -24,10 +24,7 @@ void setPerspective(float fovDeg, float aspect, float zNear, float zFar) {
 }
 
 void logStage(const char* stage) {
-    std::ofstream out(Platform::savePath("crash_log.txt"), std::ios::app);
-    if (out.is_open()) {
-        out << "[STAGE] " << stage << "\n";
-    }
+    Platform::logMessage("STAGE", stage);
 }
 
 bool isValidGLProc(sf::GlFunctionPointer fn) {
@@ -285,6 +282,49 @@ Game::Game()
         fontLoaded_ = true;
     }
 
+    auto drawBootProgress = [&](float pct, const char* label) {
+        if (!window_.isOpen()) return;
+        while (const auto ev = window_.pollEvent()) {
+            if (ev->is<sf::Event::Resized>()) {
+                setupViewport();
+            }
+        }
+        window_.clear(sf::Color(5, 4, 7));
+        window_.setView(uiView_);
+        drawFullScreenBg(sf::Color(6, 5, 9));
+
+        const float barW = 540.f, barH = 14.f;
+        const float barX = 640.f - barW * 0.5f, barY = 392.f;
+        sf::RectangleShape track({barW, barH});
+        track.setPosition({barX, barY});
+        track.setFillColor(sf::Color(22, 24, 34));
+        track.setOutlineThickness(1.5f);
+        track.setOutlineColor(sf::Color(110, 32, 38));
+        window_.draw(track);
+
+        sf::RectangleShape fill({barW * std::clamp(pct, 0.04f, 1.f), barH});
+        fill.setPosition({barX, barY});
+        fill.setFillColor(sf::Color(225, 36, 48));
+        window_.draw(fill);
+
+        if (fontLoaded_) {
+            sf::Text title(font_, "FIVE NIGHTS AT NIGHTMARES", 36);
+            title.setFillColor(sf::Color(238, 240, 246));
+            sf::FloatRect tb = title.getLocalBounds();
+            title.setPosition({640.f - tb.size.x * 0.5f - tb.position.x, 310.f - tb.position.y});
+            window_.draw(title);
+
+            sf::Text sub(monoLoaded_ ? monoFont_ : font_,
+                         std::string(label) + "  [" + std::to_string(static_cast<int>(pct * 100.f)) + "%]", 15);
+            sub.setFillColor(sf::Color(185, 192, 206));
+            sf::FloatRect sb = sub.getLocalBounds();
+            sub.setPosition({640.f - sb.size.x * 0.5f - sb.position.x, 424.f - sb.position.y});
+            window_.draw(sub);
+        }
+        window_.display();
+    };
+
+    drawBootProgress(0.08f, "INITIALIZING UI & SHADERS");
     (void)menuBgTex_.loadFromFile(Platform::assetPath("assets/textures/menu_bg.png"));
     if (staticTex_.loadFromFile(Platform::assetPath("assets/textures/static_noise.png"))) {
         staticTex_.setRepeated(true);
@@ -292,16 +332,31 @@ Game::Game()
     initProceduralVignette();
 
     logStage("Game::loadAudio");
+    drawBootProgress(0.18f, "LOADING 3D AUDIO");
     audio_.loadAll(Platform::assetPath("assets/audio"));
+
+    logStage("Game::loadWorldTextures");
+    drawBootProgress(0.32f, "LOADING ENVIRONMENT TEXTURES");
     world_.loadTextures(Platform::assetPath("assets/textures"));
+
+    logStage("Game::loadPropModels");
+    drawBootProgress(0.48f, "LOADING PIZZERIA PROPS");
     world_.loadPropModels(Platform::assetPath("assets/models"));
     world_.buildFNAF1Pizzeria();
     cameras_.init(Platform::assetPath("assets/textures"));
-    logStage("Game::loadModels");
+
+    logStage("Game::loadAnimatronics");
+    drawBootProgress(0.64f, "LOADING ANIMATRONICS");
     animatronics_.loadModelsAndTextures(Platform::assetPath("assets/models"), Platform::assetPath("assets/textures"));
+
+    logStage("Game::loadCharacters");
+    drawBootProgress(0.78f, "LOADING PLAYER & CHARACTERS");
     flashlightModelLoaded_ = flashlightModel_.loadFromFile(Platform::assetPath("assets/models/flashlight.obj"));
     hutaoLoaded_ = hutaoModel_.loadFromFile(Platform::assetPath("assets/models/props/hutao.obj"));
+#if !defined(FNN_ANDROID)
     fredbearLoaded_ = fredbearModel_.loadFromFile(Platform::assetPath("assets/models/props/fredbear.obj"));
+
+    drawBootProgress(0.88f, "LOADING VENT & FOREST ASSETS");
     {
         bool v1 = vent4mModel_.loadFromFile(Platform::assetPath("assets/models/props/vent_4m.obj"));
         bool v2 = vent2mModel_.loadFromFile(Platform::assetPath("assets/models/props/vent_2m.obj"));
@@ -314,10 +369,13 @@ Game::Game()
     forestTreesLoaded_[1] = forestTreeModels_[1].loadFromFile(Platform::assetPath("assets/models/props/tree_large_b.obj"));
     forestTreesLoaded_[2] = forestTreeModels_[2].loadFromFile(Platform::assetPath("assets/models/props/tree_med_a.obj"));
     forestTreesLoaded_[3] = forestTreeModels_[3].loadFromFile(Platform::assetPath("assets/models/props/tree_bush.obj"));
+#endif
+    drawBootProgress(1.00f, "READY");
     applyAnisotropySettings();
 
     std::uniform_real_distribution<float> rx(2.f, 39.f), ry(0.4f, 3.6f), rz(1.f, 37.f), rv(-0.08f, 0.08f);
-    for (int i = 0; i < 180; ++i) {
+    const int dustCount = Platform::isAndroid() ? 40 : 180;
+    for (int i = 0; i < dustCount; ++i) {
         dust_.push_back({rx(rng_), ry(rng_), rz(rng_), rv(rng_), rv(rng_) * 0.4f, rv(rng_)});
     }
 
@@ -417,10 +475,16 @@ void Game::saveProgress() const {
 }
 
 void Game::loadGraphicsSettings() {
-    applyGraphicsPreset(Platform::isMobile() ? GraphicsQuality::Medium : GraphicsQuality::High);
-    if (Platform::isMobile()) {
-        graphics_.fpsCapMode = 1; // 60 FPS default on mobile to prevent thermal throttling
+    if (Platform::isAndroid()) {
+        applyGraphicsPreset(GraphicsQuality::Low);
+        graphics_.fpsCapMode = 2; // 30 FPS smooth default on Android (user can switch to 60 FPS / Medium / High in Settings)
         graphics_.floorReflection = 0;
+    } else if (Platform::isIOS()) {
+        applyGraphicsPreset(GraphicsQuality::Medium);
+        graphics_.fpsCapMode = 1; // 60 FPS default on iOS to prevent thermal throttling
+        graphics_.floorReflection = 0;
+    } else {
+        applyGraphicsPreset(GraphicsQuality::High);
     }
     std::ifstream in(Platform::savePath("save_graphics.dat"));
     if (!in.is_open()) return;
@@ -2047,10 +2111,7 @@ void Game::processEvents() {
             if (Platform::isMobile()) {
                 Platform::initAudioSession();
                 Platform::configureNativeWindow();
-                if (Platform::isAndroid()) {
-                    ObjModel::bumpContextEpoch();
-                    WorldMap::bumpContextEpoch();
-                }
+
                 setupViewport();
                 updateSafeAreaTouchLayout();
                 if (appSuspendedAudio_ && screen_ != Screen::Paused) {
@@ -4862,6 +4923,24 @@ void Game::triggerDevSkipTo6AM() {
 }
 
 void Game::startChapter1Ending() {
+#if defined(FNN_ANDROID)
+    // Lazy-load Chapter 1 Ending models on Android to save ~100MB+ RAM during Nights 1-5
+    if (!fredbearLoaded_) {
+        fredbearLoaded_ = fredbearModel_.loadFromFile(Platform::assetPath("assets/models/props/fredbear.obj"));
+    }
+    if (!ventPackLoaded_) {
+        bool v1 = vent4mModel_.loadFromFile(Platform::assetPath("assets/models/props/vent_4m.obj"));
+        bool v2 = vent2mModel_.loadFromFile(Platform::assetPath("assets/models/props/vent_2m.obj"));
+        bool v3 = ventCornerModel_.loadFromFile(Platform::assetPath("assets/models/props/vent_corner.obj"));
+        bool v4 = ventGrateModel_.loadFromFile(Platform::assetPath("assets/models/props/vent_grate.obj"));
+        bool v5 = ventFanModel_.loadFromFile(Platform::assetPath("assets/models/props/vent_fan.obj"));
+        ventPackLoaded_ = v1 && v2 && v3 && v4 && v5;
+    }
+    if (!forestTreesLoaded_[0]) forestTreesLoaded_[0] = forestTreeModels_[0].loadFromFile(Platform::assetPath("assets/models/props/tree_large_a.obj"));
+    if (!forestTreesLoaded_[1]) forestTreesLoaded_[1] = forestTreeModels_[1].loadFromFile(Platform::assetPath("assets/models/props/tree_large_b.obj"));
+    if (!forestTreesLoaded_[2]) forestTreesLoaded_[2] = forestTreeModels_[2].loadFromFile(Platform::assetPath("assets/models/props/tree_med_a.obj"));
+    if (!forestTreesLoaded_[3]) forestTreesLoaded_[3] = forestTreeModels_[3].loadFromFile(Platform::assetPath("assets/models/props/tree_bush.obj"));
+#endif
     screen_ = Screen::Chapter1Ending;
     endingPhase_ = 0;
     endingTimer_ = 0.f;

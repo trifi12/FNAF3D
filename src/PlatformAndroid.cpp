@@ -13,6 +13,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace fnn {
 
@@ -26,30 +27,28 @@ ANativeActivity* getActivity() {
 std::string normalizeAssetPath(const std::string& path) {
     std::string out = path;
     std::replace(out.begin(), out.end(), '\\', '/');
-    while (out.size() >= 2 && out[0] == '.' && out[1] == '/') {
-        out.erase(0, 2);
-    }
-    while (!out.empty() && out[0] == '/') {
-        out.erase(0, 1);
-    }
-    // Gradle packages ../../assets directly into the APK assets/ root, so strip leading "assets/"
-    if (out.rfind("assets/", 0) == 0) {
-        out.erase(0, 7);
-    } else if (out == "assets") {
-        out.clear();
-    }
-    // Collapse any duplicate slashes (e.g. "assets//models/freddy.obj")
-    std::string clean;
-    clean.reserve(out.size());
-    bool prevSlash = false;
-    for (char c : out) {
-        if (c == '/') {
-            if (!prevSlash) clean.push_back(c);
-            prevSlash = true;
-        } else {
-            clean.push_back(c);
-            prevSlash = false;
+    // Split into segments and resolve "." and ".." (critical for APK AAssetManager which does not resolve "../textures/...")
+    std::vector<std::string> segs;
+    size_t start = 0;
+    while (start <= out.size()) {
+        size_t slash = out.find('/', start);
+        std::string tok = (slash == std::string::npos) ? out.substr(start) : out.substr(start, slash - start);
+        if (tok == "..") {
+            if (!segs.empty()) segs.pop_back();
+        } else if (!tok.empty() && tok != ".") {
+            segs.push_back(std::move(tok));
         }
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+    }
+    // Gradle packages ../../assets directly into the APK assets/ root, so strip leading "assets"
+    if (!segs.empty() && segs.front() == "assets") {
+        segs.erase(segs.begin());
+    }
+    std::string clean;
+    for (size_t i = 0; i < segs.size(); ++i) {
+        if (i > 0) clean.push_back('/');
+        clean += segs[i];
     }
     return clean;
 }

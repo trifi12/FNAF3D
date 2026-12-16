@@ -165,6 +165,7 @@ public class FnanActivity extends NativeActivity {
     // Called from C++ PlatformAndroid.cpp via JNI
     public float[] getSafeAreaInsetsNormalized() {
         float[] res = new float[]{0f, 0f, 0f, 0f};
+        try {
         View decor = getWindow() != null ? getWindow().getDecorView() : null;
         if (decor == null) return res;
         int w = decor.getWidth();
@@ -192,6 +193,7 @@ public class FnanActivity extends NativeActivity {
         res[1] = Math.min(0.12f, (float) right / (float) w);
         res[2] = Math.min(0.12f, (float) top / (float) h);
         res[3] = Math.min(0.12f, (float) bottom / (float) h);
+        } catch (Throwable ignored) {}
         return res;
     }
 

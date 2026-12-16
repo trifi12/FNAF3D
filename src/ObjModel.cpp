@@ -92,26 +92,28 @@ bool loadTextureCappedMobile(sf::Texture& tex, const std::string& path, unsigned
         const auto sz = img.getSize();
         const unsigned int nw = std::max(1u, sz.x / 2u);
         const unsigned int nh = std::max(1u, sz.y / 2u);
-        sf::Image half({nw, nh}, sf::Color::Transparent);
+        const std::uint8_t* src = img.getPixelsPtr();
+        std::vector<std::uint8_t> dst(static_cast<size_t>(nw) * nh * 4u);
         for (unsigned int y = 0; y < nh; ++y) {
             const unsigned int sy0 = y * 2u;
             const unsigned int sy1 = std::min(sz.y - 1u, sy0 + 1u);
+            const std::uint8_t* row0 = src + static_cast<size_t>(sy0) * sz.x * 4u;
+            const std::uint8_t* row1 = src + static_cast<size_t>(sy1) * sz.x * 4u;
+            std::uint8_t* outRow = dst.data() + static_cast<size_t>(y) * nw * 4u;
             for (unsigned int x = 0; x < nw; ++x) {
                 const unsigned int sx0 = x * 2u;
                 const unsigned int sx1 = std::min(sz.x - 1u, sx0 + 1u);
-                const sf::Color c00 = img.getPixel({sx0, sy0});
-                const sf::Color c10 = img.getPixel({sx1, sy0});
-                const sf::Color c01 = img.getPixel({sx0, sy1});
-                const sf::Color c11 = img.getPixel({sx1, sy1});
-                half.setPixel({x, y}, sf::Color(
-                    static_cast<std::uint8_t>((c00.r + c10.r + c01.r + c11.r + 2) >> 2),
-                    static_cast<std::uint8_t>((c00.g + c10.g + c01.g + c11.g + 2) >> 2),
-                    static_cast<std::uint8_t>((c00.b + c10.b + c01.b + c11.b + 2) >> 2),
-                    static_cast<std::uint8_t>((c00.a + c10.a + c01.a + c11.a + 2) >> 2)
-                ));
+                const std::uint8_t* p00 = row0 + static_cast<size_t>(sx0) * 4u;
+                const std::uint8_t* p10 = row0 + static_cast<size_t>(sx1) * 4u;
+                const std::uint8_t* p01 = row1 + static_cast<size_t>(sx0) * 4u;
+                const std::uint8_t* p11 = row1 + static_cast<size_t>(sx1) * 4u;
+                outRow[x * 4u + 0u] = static_cast<std::uint8_t>((p00[0] + p10[0] + p01[0] + p11[0] + 2u) >> 2);
+                outRow[x * 4u + 1u] = static_cast<std::uint8_t>((p00[1] + p10[1] + p01[1] + p11[1] + 2u) >> 2);
+                outRow[x * 4u + 2u] = static_cast<std::uint8_t>((p00[2] + p10[2] + p01[2] + p11[2] + 2u) >> 2);
+                outRow[x * 4u + 3u] = static_cast<std::uint8_t>((p00[3] + p10[3] + p01[3] + p11[3] + 2u) >> 2);
             }
         }
-        img = std::move(half);
+        img = sf::Image(sf::Vector2u{nw, nh}, dst.data());
     }
     return tex.loadFromImage(img);
 }
@@ -198,8 +200,8 @@ void ObjModel::ensureBatchVBO(const ObjMaterialBatch& batch) const {
         glp.bindBuffer(kGLArrayBuffer, 0);
         if (glGetError() == GL_NO_ERROR) {
             batch.vboId = static_cast<unsigned int>(id);
-#if defined(FNN_IOS)
-            // Release duplicate CPU vertex array on iOS once uploaded to static GPU VBO (saves ~100MB+ RAM to prevent Jetsam OOM!)
+#if defined(FNN_MOBILE)
+            // Release duplicate CPU vertex array on mobile once uploaded to static GPU VBO (saves ~300MB+ RAM to prevent OOM!)
             if (batch.part != "cloth" && batch.material != "tbl_cloth") {
                 auto& mutVerts = const_cast<std::vector<ObjVertex>&>(batch.vertices);
                 mutVerts.clear();
@@ -242,13 +244,22 @@ void ObjModel::loadMtlFile(const std::string& mtlPath, const std::string& objDir
             std::getline(iss, texRel);
             texRel = trimLeft(texRel);
             if (!texRel.empty() && texRel.back() == '\r') texRel.pop_back();
-            std::string fullPath = objDir + "/" + texRel;
+            std::string fullPath = Platform::assetPath(objDir + "/" + texRel);
 #if defined(FNN_MOBILE)
-            // Cap texture dimensions on iOS/Android (1024px for hero characters, 512px for props/wires/foliage) -> prevents mobile OOM!
             const bool isHeroTex = (fullPath.find("hutao") != std::string::npos ||
+                                    fullPath.find("freddy") != std::string::npos ||
+                                    fullPath.find("bonnie") != std::string::npos ||
+                                    fullPath.find("chica") != std::string::npos ||
+                                    fullPath.find("foxy") != std::string::npos ||
+                                    fullPath.find("flashlight") != std::string::npos ||
                                     fullPath.find("fredbear") != std::string::npos ||
                                     fullPath.find("kuromi") != std::string::npos);
+#if defined(FNN_ANDROID)
+            // Tighter VRAM cap on Android (512px hero, 256px props) for smooth FPS & zero OOM on low-end phones
+            const unsigned int mobileCap = isHeroTex ? 512u : 256u;
+#else
             const unsigned int mobileCap = isHeroTex ? 1024u : 512u;
+#endif
             if (loadTextureCappedMobile(materials_[curMat].texture, fullPath, mobileCap)) {
 #else
             if (materials_[curMat].texture.loadFromFile(fullPath)) {
