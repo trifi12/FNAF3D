@@ -3,7 +3,7 @@ name: Build Android APK & AAB (FNAN)
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, android-port ]
 
 jobs:
   build-android:
